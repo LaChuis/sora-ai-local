@@ -13,6 +13,13 @@ from urllib.parse import quote_plus
 
 from memory.memory_store import MemoryStore
 from memory.reminder_manager import ReminderManager
+from tools.catalogs import (
+    APP_ALIASES,
+    KNOWN_BROWSERS,
+    SITE_URLS,
+    discover_start_menu_apps,
+    resolve_browser_order,
+)
 from tools.app_interaction_tools import (
     enfocar_ventana,
     enviar_atajo_teclado,
@@ -41,106 +48,55 @@ logger = logging.getLogger(__name__)
 
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 
-# Mapeo seguro de nombres comunes en Windows a ejecutables reales
-APP_ALIASES: dict[str, list[str]] = {
-    "word": [
-        r"C:\Program Files\Microsoft Office\Office16\WINWORD.EXE",
-        r"C:\Program Files (x86)\Microsoft Office\Office16\WINWORD.EXE",
-        r"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE",
-        "winword.exe",
-        "winword",
-    ],
-    "microsoft word": [
-        r"C:\Program Files\Microsoft Office\Office16\WINWORD.EXE",
-        r"C:\Program Files (x86)\Microsoft Office\Office16\WINWORD.EXE",
-        "winword.exe",
-        "winword",
-    ],
-    "excel": [
-        r"C:\Program Files\Microsoft Office\Office16\EXCEL.EXE",
-        r"C:\Program Files (x86)\Microsoft Office\Office16\EXCEL.EXE",
-        r"C:\Program Files\Microsoft Office\root\Office16\EXCEL.EXE",
-        "excel.exe",
-        "excel",
-    ],
-    "microsoft excel": [
-        r"C:\Program Files\Microsoft Office\Office16\EXCEL.EXE",
-        r"C:\Program Files (x86)\Microsoft Office\Office16\EXCEL.EXE",
-        "excel.exe",
-        "excel",
-    ],
-    "powerpoint": [
-        r"C:\Program Files\Microsoft Office\Office16\POWERPNT.EXE",
-        r"C:\Program Files (x86)\Microsoft Office\Office16\POWERPNT.EXE",
-        "powerpnt.exe",
-        "powerpnt",
-    ],
-    "onenote": ["onenote.exe", "onenote"],
-    "outlook": [
-        r"C:\Program Files\Microsoft Office\Office16\OUTLOOK.EXE",
-        "outlook.exe",
-        "outlook",
-    ],
-    "chrome": [
-        "chrome",
-        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-    ],
-    "google chrome": [
-        "chrome",
-        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-    ],
-    "edge": ["msedge", r"C:\Program Files (x86)\Microsoft Edge\Application\msedge.exe"],
-    "notepad": ["notepad.exe"],
-    "bloc de notas": ["notepad.exe"],
-    "calculadora": ["calc.exe"],
-    "calc": ["calc.exe"],
-    "explorador": ["explorer.exe"],
-    "explorer": ["explorer.exe"],
-    "vscode": ["code"],
-    "visual studio code": ["code"],
-    "code": ["code"],
-    "cursor": ["cursor"],
-    "terminal": ["wt.exe", "powershell.exe"],
-    "windows terminal": ["wt.exe"],
-    "powershell": ["powershell.exe"],
-    "cmd": ["cmd.exe"],
-    "spotify": ["spotify:", "spotify"],
-    "discord": ["discord:", "discord"],
-    "whatsapp": ["whatsapp:"],
-    "steam": ["steam:", "steam"],
-    "configuracion": ["ms-settings:"],
-    "ajustes": ["ms-settings:"],
-    "opera": [
-        os.path.expandvars(r"%LOCALAPPDATA%\Programs\Opera GX\opera.exe"),
-        os.path.expandvars(r"%LOCALAPPDATA%\Programs\Opera\launcher.exe"),
-        os.path.expandvars(r"%LOCALAPPDATA%\Programs\Opera\opera.exe"),
-        r"C:\Program Files\Opera GX\opera.exe",
-        r"C:\Program Files\Opera\launcher.exe",
-        "opera.exe",
-        "opera",
-    ],
-    "opera gx": [
-        os.path.expandvars(r"%LOCALAPPDATA%\Programs\Opera GX\opera.exe"),
-        r"C:\Program Files\Opera GX\opera.exe",
-        "opera.exe",
-    ],
-    "navegador": [
-        os.path.expandvars(r"%LOCALAPPDATA%\Programs\Opera GX\opera.exe"),
-        "chrome",
-        "msedge",
-    ],
-    "browser": [
-        os.path.expandvars(r"%LOCALAPPDATA%\Programs\Opera GX\opera.exe"),
-        "chrome",
-        "msedge",
-    ],
+TOOL_DOMAINS: dict[str, tuple[str, ...]] = {
+    "abrir_aplicacion": ("os_control", "app_control"),
+    "buscar_en_web": ("os_control", "app_control", "browser_use"),
+    "guardar_recuerdo": ("memory",),
+    "actualizar_perfil": ("memory",),
+    "buscar_recuerdos": ("memory",),
+    "olvidar_recuerdo": ("memory",),
+    "exportar_memoria": ("memory",),
+    "importar_memoria": ("memory",),
+    "crear_recordatorio": ("memory", "reminders"),
+    "iniciar_pomodoro": ("memory", "reminders"),
+    "listar_recordatorios": ("memory", "reminders"),
+    "cancelar_recordatorio": ("memory", "reminders"),
+    "escribir_archivo": ("filesystem_code",),
+    "leer_archivo": ("filesystem_code",),
+    "ejecutar_comando": ("filesystem_code", "terminal_runner"),
+    "agendar_en_web": ("browser_use",),
+    "capturar_y_analizar_pantalla": ("vision_screen",),
+    "ejecutar_y_autocorregir": ("filesystem_code", "terminal_runner"),
+    "estado_sistema_y_puertos": ("os_control", "terminal_runner"),
+    "crear_documento_word": ("documents",),
+    "crear_hoja_calculo_excel": ("documents",),
+    "leer_documento_completo": ("documents",),
+    "escribir_texto_en_aplicacion": ("app_control", "os_control"),
+    "enviar_atajo_teclado": ("app_control", "os_control"),
+    "hacer_clic_pantalla": ("app_control", "os_control"),
+    "enfocar_ventana": ("app_control", "os_control"),
+    "listar_ventanas_abiertas": ("app_control", "os_control"),
+    "ejecutar_plan_de_tareas": ("task_planner",),
+}
+
+TOOL_FEATURE_MAP: dict[str, str] = {
+    "ejecutar_comando": "terminal",
+    "ejecutar_y_autocorregir": "terminal",
+    "agendar_en_web": "web_agent",
+    "capturar_y_analizar_pantalla": "vision",
+    "crear_documento_word": "documents",
+    "crear_hoja_calculo_excel": "documents",
+    "leer_documento_completo": "documents",
+    "escribir_texto_en_aplicacion": "gui_control",
+    "enviar_atajo_teclado": "gui_control",
+    "hacer_clic_pantalla": "gui_control",
+    "enfocar_ventana": "gui_control",
+    "listar_ventanas_abiertas": "gui_control",
 }
 
 
 class LocalTools:
-    """Expone definiciones JSON Schema para Ollama y ejecuta acciones locales seguras."""
+    """Expone definiciones JSON Schema filtrables por dominio y ejecuta acciones locales seguras."""
 
     def __init__(
         self,
@@ -152,10 +108,14 @@ class LocalTools:
         architect: Any = None,
         reminders: ReminderManager | None = None,
         confirmations: ConfirmationManager | None = None,
+        preferred_browser: str = "auto",
+        enabled_features: dict[str, bool] | None = None,
     ) -> None:
         self.memory = memory
         self.reminders = reminders or ReminderManager(memory.memory_dir)
         self.confirmations = confirmations
+        self.preferred_browser = preferred_browser
+        self.enabled_features = dict(enabled_features or {})
         self.workspace_dir = workspace_dir
         self.ollama_base_url = ollama_base_url
         self.ollama_model = ollama_model
@@ -165,8 +125,32 @@ class LocalTools:
         self.publish_state: Any = None
         self.planner = ComplexTaskPlanner(self.execute_async)
 
+    def is_tool_enabled(self, name: str) -> bool:
+        feat = TOOL_FEATURE_MAP.get(name)
+        if not feat:
+            return True
+        return bool(self.enabled_features.get(feat, True))
+
+    def get_schemas(self, domains: list[str] | None = None) -> list[dict[str, Any]]:
+        """Filtra schemas por dominio solicitado y capacidades activas en sora_settings.json."""
+        all_schemas = [s for s in self._raw_schemas() if self.is_tool_enabled(s["function"]["name"])]
+        if not domains:
+            return all_schemas
+        clean_domains = {d for d in domains if d and d != "none"}
+        if not clean_domains:
+            return all_schemas
+        filtered = [
+            s
+            for s in all_schemas
+            if any(dom in clean_domains for dom in TOOL_DOMAINS.get(s["function"]["name"], ()))
+        ]
+        return filtered or all_schemas
+
     @property
     def schemas(self) -> list[dict[str, Any]]:
+        return self.get_schemas(None)
+
+    def _raw_schemas(self) -> list[dict[str, Any]]:
         return [
             {
                 "type": "function",
@@ -796,6 +780,9 @@ class LocalTools:
         ]
 
     async def execute_async(self, name: str, arguments: dict[str, Any]) -> str:
+        if not self.is_tool_enabled(name):
+            return f"La capacidad '{name}' está desactivada en la configuración del usuario."
+
         if name == "ejecutar_comando" and self.confirmations is not None:
             cmd = str(arguments.get("comando", ""))
             dangerous, reason = is_dangerous_command(cmd)
@@ -879,6 +866,8 @@ class LocalTools:
 
     def execute(self, name: str, arguments: dict[str, Any]) -> str:
         logger.info("Ejecutando herramienta '%s' con args=%s", name, arguments)
+        if not self.is_tool_enabled(name):
+            return f"La capacidad '{name}' está desactivada en la configuración del usuario."
         try:
             if name in (
                 "abrir_aplicacion",
@@ -1051,43 +1040,21 @@ class LocalTools:
         clean = target.strip()
         browser_clean = browser.strip().lower()
 
-        # Sitios web conocidos directos
-        sites_map = {
-            "youtube": "https://www.youtube.com",
-            "google": "https://www.google.com",
-            "github": "https://github.com",
-            "chatgpt": "https://chatgpt.com",
-            "gmail": "https://mail.google.com",
-            "facebook": "https://www.facebook.com",
-            "instagram": "https://www.instagram.com",
-            "tiktok": "https://www.tiktok.com",
-            "twitch": "https://www.twitch.tv",
-            "netflix": "https://www.netflix.com",
-            "reddit": "https://www.reddit.com",
-            "whatsapp": "https://web.whatsapp.com",
-            "spotify": "https://open.spotify.com",
-            "twitter": "https://x.com",
-            "x": "https://x.com",
-        }
-
-        # Extraer si target contiene navegador + URL (ej. 'opera https://youtube.com' o 'opera youtube')
         parts = clean.split()
-        if len(parts) >= 2 and parts[0].lower() in ("opera", "opera gx", "chrome", "edge", "firefox", "brave"):
+        if len(parts) >= 2 and parts[0].lower() in KNOWN_BROWSERS:
             browser_clean = parts[0].lower()
             clean = " ".join(parts[1:]).strip()
 
-        # Si target es un alias de sitio conocido
-        if clean.lower() in sites_map:
-            clean = sites_map[clean.lower()]
+        if clean.lower() in SITE_URLS:
+            clean = SITE_URLS[clean.lower()]
 
-        # Si se pidió abrir un navegador específico con una URL
         if browser_clean and (clean.startswith(("http://", "https://")) or "." in clean):
             url_to_open = clean if clean.startswith(("http://", "https://")) else f"https://{clean}"
             candidates = APP_ALIASES.get(browser_clean, [browser_clean])
             for candidate in candidates:
                 if Path(candidate).exists() or shutil.which(candidate):
                     try:
-                        subprocess.Popen([candidate, url_to_open], shell=False)
+                        subprocess.Popen([candidate, url_to_open], shell=False, creationflags=NO_WINDOW)
                         return f"Abriendo {url_to_open} en {browser_clean.capitalize()}."
                     except Exception as b_exc:
                         logger.warning("Fallo al abrir con %s: %s", candidate, b_exc)
@@ -1095,20 +1062,18 @@ class LocalTools:
         if not clean and browser_clean:
             clean = browser_clean
 
-        if not clean:
-            # Si no se pasó nada, abrir el navegador predeterminado u Opera
-            candidates = APP_ALIASES.get("opera", ["opera"])
-            for candidate in candidates:
-                if Path(candidate).exists() or shutil.which(candidate):
-                    subprocess.Popen([candidate], shell=False)
-                    return "Abriendo navegador Opera."
-            return "No se especificó qué aplicación o sitio web abrir."
+        if not clean or clean.lower() in ("navegador", "browser"):
+            for b_alias in resolve_browser_order(self.preferred_browser):
+                for candidate in APP_ALIASES.get(b_alias, [b_alias]):
+                    if Path(candidate).exists() or shutil.which(candidate):
+                        subprocess.Popen([candidate], shell=False, creationflags=NO_WINDOW)
+                        return f"Abriendo navegador {b_alias.capitalize()}."
+            return "No se encontró ningún navegador instalado."
 
         if clean.startswith(("http://", "https://")):
             self._launch_url(clean)
             return f"Abriendo URL en el navegador: {clean}"
 
-        # Si parece dominio web (ej. github.com, youtube.com), abrir como URL
         if "/" not in clean and "\\" not in clean and "." in clean and not clean.lower().endswith(".exe"):
             url = f"https://{clean}"
             self._launch_url(url)
@@ -1131,21 +1096,11 @@ class LocalTools:
                 subprocess.Popen([candidate], shell=False)
                 return f"Aplicación abierta correctamente: {clean}"
 
-        # Buscar acceso directo en Menú Inicio de Windows antes de fallback
-        start_dirs = [
-            Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs",
-            Path(os.environ.get("ProgramData", r"C:\ProgramData"))
-            / "Microsoft"
-            / "Windows"
-            / "Start Menu"
-            / "Programs",
-        ]
-        for sdir in start_dirs:
-            if sdir.exists():
-                for lnk in sdir.rglob("*.lnk"):
-                    if key in lnk.stem.lower():
-                        os.startfile(str(lnk))
-                        return f"Aplicación abierta desde Menú Inicio: {lnk.stem}"
+        # Índice cacheado de Menú Inicio de Windows (adaptable a cualquier software instalado)
+        for app_name, lnk_path in discover_start_menu_apps().items():
+            if key in app_name:
+                os.startfile(str(lnk_path))
+                return f"Aplicación abierta desde Menú Inicio: {lnk_path.stem}"
 
         # Último intento vía shell Start-Process en Windows
         proc = subprocess.run(
@@ -1161,9 +1116,8 @@ class LocalTools:
         return f"No se pudo abrir '{clean}': {proc.stderr.strip() or 'no encontrada'}"
 
     def _launch_url(self, url: str) -> None:
-        """Abre una URL de forma ultra-robusta en Windows evitando PermissionError y sin ventanas emergentes de cmd."""
-        # 1. Intentar con los navegadores instalados (Opera GX / Opera / Chrome / Edge)
-        for b_alias in ("opera", "opera gx", "chrome", "edge"):
+        """Abre una URL respetando el navegador preferido o el predeterminado de Windows."""
+        for b_alias in resolve_browser_order(self.preferred_browser):
             for candidate in APP_ALIASES.get(b_alias, []):
                 if Path(candidate).exists() or shutil.which(candidate):
                     try:
@@ -1172,7 +1126,6 @@ class LocalTools:
                     except Exception:
                         pass
 
-        # 2. Intentar con webbrowser de la biblioteca estándar
         import webbrowser
         try:
             if webbrowser.open(url):
@@ -1180,7 +1133,6 @@ class LocalTools:
         except Exception:
             pass
 
-        # 3. Fallback directo a os.startfile en Windows (sin invocar cmd.exe)
         try:
             os.startfile(url)
             return

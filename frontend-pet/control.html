@@ -1145,7 +1145,6 @@
         <div class="row">
           <label for="voiceSelect">Voz activa instalada:</label>
           <select id="voiceSelect" style="flex: 1.5;">
-            <option value="es_MX-claude-high|4.0">Sora / Anime (tono +4)</option>
             <option value="es_MX-claude-high|0">Claude es_MX (natural)</option>
             <option value="es_ES-davefx-medium|0">DaveFX es_ES (masculina)</option>
           </select>
@@ -1240,8 +1239,7 @@
           <div class="card-subtitle">Datos y preferencias registradas por el asistente.</div>
         </div>
         <div id="waifuMemoriesList" class="memories-container">
-          <div class="memory-tag">Preferencia: programación nocturna</div>
-          <div class="memory-tag">Preferencia: comida italiana</div>
+          <div class="memory-tag">Sin registros todavía</div>
         </div>
         <div style="display: flex; gap: 9px;">
           <input id="newMemoryInput" type="text" placeholder="Añadir nueva preferencia o nota..." style="flex: 1;" />
@@ -1268,6 +1266,63 @@
 
     <!-- 5. PESTAÑA CONSOLA & SISTEMA -->
     <div id="tab-system" class="tab-content">
+      <div class="card">
+        <div class="card-header">
+          <h2>Perfil del Equipo y Preferencias</h2>
+          <div id="hwSummaryText" class="card-subtitle">Detectando hardware del sistema...</div>
+        </div>
+        <div class="row">
+          <label for="cfgBrowser">Navegador preferido:</label>
+          <select id="cfgBrowser" style="flex: 1.5;">
+            <option value="auto">Automático (predeterminado de Windows)</option>
+            <option value="chrome">Google Chrome</option>
+            <option value="edge">Microsoft Edge</option>
+            <option value="opera gx">Opera GX</option>
+            <option value="opera">Opera</option>
+            <option value="brave">Brave</option>
+            <option value="firefox">Firefox</option>
+          </select>
+        </div>
+        <div class="row">
+          <label for="cfgOllamaModel">Modelo IA (Ollama):</label>
+          <input id="cfgOllamaModel" type="text" placeholder="qwen2.5:3b" style="flex: 1.5;" />
+        </div>
+        <div class="row">
+          <label for="cfgNumCtx">Ventana de contexto:</label>
+          <select id="cfgNumCtx" style="flex: 1.5;">
+            <option value="2048">2048 tokens (PC modesta)</option>
+            <option value="4096">4096 tokens (Recomendado)</option>
+            <option value="8192">8192 tokens (GPU 8+ GB)</option>
+          </select>
+        </div>
+        <div class="row" style="flex-wrap: wrap; gap: 12px; padding-top: 6px;">
+          <label class="switch-wrap">
+            <div class="switch"><input id="featTerminal" type="checkbox" checked /><span class="slider"></span></div>
+            <span>Terminal</span>
+          </label>
+          <label class="switch-wrap">
+            <div class="switch"><input id="featGui" type="checkbox" checked /><span class="slider"></span></div>
+            <span>Control GUI</span>
+          </label>
+          <label class="switch-wrap">
+            <div class="switch"><input id="featWeb" type="checkbox" checked /><span class="slider"></span></div>
+            <span>Agente Web</span>
+          </label>
+          <label class="switch-wrap">
+            <div class="switch"><input id="featVision" type="checkbox" checked /><span class="slider"></span></div>
+            <span>Visión</span>
+          </label>
+          <label class="switch-wrap">
+            <div class="switch"><input id="featDocs" type="checkbox" checked /><span class="slider"></span></div>
+            <span>Documentos</span>
+          </label>
+        </div>
+        <div class="row" style="justify-content: flex-end;">
+          <span id="cfgSaveHint" class="hint" style="margin-right: auto;">Se guarda en sora_settings.json</span>
+          <button id="btnSaveSettings" class="primary">Guardar Preferencias</button>
+        </div>
+      </div>
+
       <div class="card">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
           <div>

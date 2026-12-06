@@ -13,8 +13,11 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
+from core.environment import detect_hardware_profile
+from core.settings import load_or_create_settings
 from memory.memory_store import MemoryStore
 from memory.reminder_manager import ReminderManager
+from tools.catalogs import resolve_browser_order
 from tools.confirmation_manager import (
     ConfirmationManager,
     is_dangerous_command,
@@ -68,6 +71,43 @@ class TestMemoryStore(unittest.TestCase):
 
             imp2 = mem2.import_memory(backup)
             self.assertIn("0 recuerdos nuevos", imp2)
+
+    def test_clean_companion_defaults(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            mem = MemoryStore(Path(tmp))
+            self.assertEqual(mem.companion.memories, [])
+
+
+class TestSettingsAndDomainFiltering(unittest.TestCase):
+    def test_hardware_detection_and_browser_order(self) -> None:
+        hw = detect_hardware_profile()
+        self.assertIn(hw.tier, ("eco", "medio", "alto"))
+        self.assertGreater(hw.ram_gb, 0)
+
+        order = resolve_browser_order("chrome")
+        self.assertEqual(order[0], "chrome")
+        self.assertGreater(len(order), 3)
+
+    def test_settings_creation_and_tool_domain_filtering(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            base = Path(tmp)
+            cfg = load_or_create_settings(base, base)
+            self.assertTrue((base / "sora_settings.json").exists())
+            self.assertIn("ollama", cfg)
+
+            mem = MemoryStore(base / "mem")
+            tools = LocalTools(
+                memory=mem,
+                workspace_dir=base / "ws",
+                enabled_features={"terminal": False},
+            )
+            mem_schemas = {s["function"]["name"] for s in tools.get_schemas(["memory"])}
+            self.assertIn("buscar_recuerdos", mem_schemas)
+            self.assertNotIn("ejecutar_comando", mem_schemas)
+            self.assertNotIn("agendar_en_web", mem_schemas)
+
+            blocked = tools.execute("ejecutar_comando", {"comando": "echo ok"})
+            self.assertIn("desactivada", blocked.lower())
 
 
 class TestReminderManagerAndFastRouter(unittest.TestCase):

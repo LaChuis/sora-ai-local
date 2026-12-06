@@ -47,11 +47,13 @@ class OllamaClient:
         tools: list[dict[str, Any]] | None = None,
         tool_executor: ToolExecutor | None = None,
         system_prompt_provider: SystemPromptProvider | None = None,
+        tool_schema_provider: Callable[[list[str] | None], list[dict[str, Any]]] | None = None,
     ) -> None:
         self.cfg = cfg
         self._tools = tools or []
         self._tool_executor = tool_executor
         self._system_prompt_provider = system_prompt_provider
+        self._tool_schema_provider = tool_schema_provider
         self._history: list[dict[str, Any]] = []
         self._client = httpx.AsyncClient(
             base_url=cfg.base_url,
@@ -106,7 +108,18 @@ class OllamaClient:
     def needs_tools(self, user_text: str) -> bool:
         return bool(self._tools and self._tool_executor and _TOOL_HINT_RE.search(user_text))
 
-    async def _post_chat(self, messages: list[dict[str, Any]], use_tools: bool, model: str) -> dict[str, Any]:
+    def _resolve_tools(self, tool_domains: list[str] | None = None) -> list[dict[str, Any]]:
+        if self._tool_schema_provider is not None:
+            return self._tool_schema_provider(tool_domains)
+        return self._tools
+
+    async def _post_chat(
+        self,
+        messages: list[dict[str, Any]],
+        use_tools: bool,
+        model: str,
+        tool_domains: list[str] | None = None,
+    ) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "model": model,
             "stream": False,
@@ -114,8 +127,10 @@ class OllamaClient:
             "options": {"num_ctx": self.cfg.num_ctx},
             "messages": messages,
         }
-        if use_tools and self._tools:
-            payload["tools"] = self._tools
+        if use_tools:
+            selected = self._resolve_tools(tool_domains)
+            if selected:
+                payload["tools"] = selected
 
         try:
             resp = await self._client.post("/api/chat", json=payload)
@@ -265,6 +280,7 @@ class OllamaClient:
         force_tools: bool = False,
         model_override: str | None = None,
         max_steps: int = 8,
+        tool_domains: list[str] | None = None,
     ) -> str:
         """Ejecuta consulta con herramientas (soporta Nivel 1, 2 y 3 con múltiples pasos)."""
         self._history.append({"role": "user", "content": user_text})
@@ -272,12 +288,18 @@ class OllamaClient:
             self._history = self._history[-self.cfg.max_history_messages :]
 
         system_msg = {"role": "system", "content": self._get_system_prompt(user_text)}
-        use_tools = bool(self._tools and self._tool_executor) and (force_tools or self.needs_tools(user_text))
+        has_tools = bool((self._tools or self._tool_schema_provider) and self._tool_executor)
+        use_tools = has_tools and (force_tools or self.needs_tools(user_text))
         chosen_model = model_override or (self.cfg.heavy_model if use_tools else self.cfg.model)
 
         last_tool_summary = ""
         for _ in range(max_steps):
-            data = await self._post_chat([system_msg, *self._history], use_tools=use_tools, model=chosen_model)
+            data = await self._post_chat(
+                [system_msg, *self._history],
+                use_tools=use_tools,
+                model=chosen_model,
+                tool_domains=tool_domains,
+            )
             message = data.get("message", {})
             tool_calls = message.get("tool_calls") or []
 

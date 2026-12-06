@@ -130,10 +130,12 @@ class CognitiveOrchestrator:
             return clean_fast
 
         # 1. Nivel 0: Corteza Prefrontal (Router Semántico JSON)
+        t_router = time.perf_counter()
         decision: RoutingDecision = await self.router.classify(user_text)
+        router_ms = (time.perf_counter() - t_router) * 1000.0
         logger.info(
-            "Router Nivel 0 (%.2fs) -> %s (complejidad=%d, tools=%s)",
-            time.perf_counter() - t0,
+            "[PERF] Router Nivel 0 (%.0fms) -> %s (complejidad=%d, tools=%s)",
+            router_ms,
             decision.ruta_seleccionada,
             decision.complejidad_logica,
             decision.requiere_herramientas,
@@ -147,13 +149,14 @@ class CognitiveOrchestrator:
                 raw_reply = await speak_stream()
                 streamed = bool(raw_reply.strip())
                 if not raw_reply.strip():
-                    raw_reply = await self.fast_brain.chat(user_text)
+                    raw_reply = await self.fast_brain.chat(user_text, tool_domains=decision.requiere_herramientas)
             elif self.fast_brain.needs_tools(user_text):
-                raw_reply = await self.fast_brain.chat(user_text)
-                if "error" in raw_reply.lower() or "traceback" in raw_reply.lower():
+                raw_reply = await self.fast_brain.chat(user_text, tool_domains=decision.requiere_herramientas)
+                low_res = raw_reply.lower()
+                if "traceback" in low_res or "código de salida: 1" in low_res or "error al ejecutar " in low_res:
                     raw_reply = await self.architect.escalate(user_text, raw_reply)
             else:
-                raw_reply = await self.fast_brain.chat(user_text)
+                raw_reply = await self.fast_brain.chat(user_text, tool_domains=decision.requiere_herramientas)
 
             visual_state, clean_reply = self._parse_emotion(raw_reply)
             self._update_companion_affection(user_text, clean_reply)
@@ -217,16 +220,24 @@ class CognitiveOrchestrator:
                         force_tools=True,
                         model_override=self.architect.cfg.local_model,
                         max_steps=8,
+                        tool_domains=decision.requiere_herramientas,
                     )
-                    if "código de salida: 1" in res.lower() or "traceback" in res.lower():
+                    low_res = res.lower()
+                    if "código de salida: 1" in low_res or "traceback" in low_res:
                         return await self.architect.escalate(user_text, res)
                     return res
                 return await self.architect.solve(user_text)
 
-            # Nivel 2 Operativo: siempre con TODAS las herramientas habilitadas
+            # Nivel 2 Operativo: herramientas filtradas por dominio para máxima precisión
             try:
-                res = await self.fast_brain.chat(user_text, force_tools=True, max_steps=8)
-                if "error" in res.lower() or "traceback" in res.lower():
+                res = await self.fast_brain.chat(
+                    user_text,
+                    force_tools=True,
+                    max_steps=8,
+                    tool_domains=decision.requiere_herramientas,
+                )
+                low_res = res.lower()
+                if "traceback" in low_res or "código de salida: 1" in low_res or "error al ejecutar " in low_res:
                     return await self.architect.escalate(user_text, res)
                 return res
             except OllamaError as exc:

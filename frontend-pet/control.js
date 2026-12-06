@@ -46,6 +46,7 @@ const btnClearLogs = document.getElementById("btnClearLogs");
 const STORAGE_KEY = "sora_style_v2";
 let micMuted = false;
 let isBackendRunning = false;
+let runtimeWsUrl = "ws://127.0.0.1:8765";
 
 // --- GESTIÓN DE PESTAÑAS ---
 document.querySelectorAll(".tab-btn").forEach((btn) => {
@@ -222,7 +223,7 @@ function setupDirectWs() {
     if (directWs) {
       try { directWs.close(); } catch {}
     }
-    directWs = new WebSocket("ws://127.0.0.1:8765");
+    directWs = new WebSocket(runtimeWsUrl);
     directWs.onopen = () => {
       appendLog("Conexión WebSocket directa establecida con Sora.");
       statusPill?.classList.add("online");
@@ -489,19 +490,19 @@ async function refreshHfVoices(selectVoiceId = null) {
     const prevValue = selectVoiceId || voiceSelect.value || getSaved().voice;
     voiceSelect.innerHTML = "";
 
-    const hasClaude = installed.some((v) => v.id === "es_MX-claude-high");
-    if (hasClaude) {
-      const animeOpt = document.createElement("option");
-      animeOpt.value = "es_MX-claude-high|4.0";
-      animeOpt.textContent = "Sora / Anime (+4 st sobre Claude es_MX)";
-      voiceSelect.appendChild(animeOpt);
-    }
-
     for (const v of installed) {
       const opt = document.createElement("option");
       opt.value = `${v.id}|0`;
       opt.textContent = `${v.label} (${v.size_mb} MB)`;
       voiceSelect.appendChild(opt);
+    }
+
+    const hasClaude = installed.some((v) => v.id === "es_MX-claude-high");
+    if (hasClaude) {
+      const animeOpt = document.createElement("option");
+      animeOpt.value = "es_MX-claude-high|4.0";
+      animeOpt.textContent = "Claude es_MX (tono agudo +4, opcional)";
+      voiceSelect.appendChild(animeOpt);
     }
 
     if (prevValue && [...voiceSelect.options].some((o) => o.value === prevValue)) {
@@ -655,9 +656,20 @@ function updateCompanionUI(data) {
   }
 
   if (memoriesList && Array.isArray(memories)) {
-    memoriesList.innerHTML = memories.length
-      ? memories.map((m) => `<div class="memory-tag">${m}</div>`).join("")
-      : '<div class="memory-tag">Sin registros</div>';
+    memoriesList.textContent = "";
+    if (memories.length === 0) {
+      const emptyTag = document.createElement("div");
+      emptyTag.className = "memory-tag";
+      emptyTag.textContent = "Sin registros todavía";
+      memoriesList.appendChild(emptyTag);
+    } else {
+      for (const m of memories) {
+        const tag = document.createElement("div");
+        tag.className = "memory-tag";
+        tag.textContent = String(m);
+        memoriesList.appendChild(tag);
+      }
+    }
   }
 }
 
@@ -722,7 +734,76 @@ coworkerToggleCheck?.addEventListener("change", () => {
   );
 });
 
-loadSavedStyle();
-refreshAvatarList();
-refreshHfVoices();
-setupDirectWs();
+async function loadSystemSettings() {
+  try {
+    const rt = await window.controlAPI?.getRuntimeConfig?.();
+    if (!rt) return;
+    if (rt.wsUrl) runtimeWsUrl = rt.wsUrl;
+    const s = rt.settings || {};
+    const hw = s.hardware || {};
+    const hwEl = document.getElementById("hwSummaryText");
+    if (hwEl && hw.tier) {
+      const vramLabel = hw.vram_mb ? `${hw.vram_mb} MB VRAM` : "Sin GPU dedicada";
+      hwEl.textContent = `Perfil detectado: ${String(hw.tier).toUpperCase()} (${hw.gpu_name || "CPU"}, ${vramLabel}, ${hw.ram_gb || "?"} GB RAM)`;
+    }
+    const cfgBrowser = document.getElementById("cfgBrowser");
+    const cfgModel = document.getElementById("cfgOllamaModel");
+    const cfgCtx = document.getElementById("cfgNumCtx");
+    if (cfgBrowser && s.browser?.preferred) cfgBrowser.value = s.browser.preferred;
+    if (cfgModel && s.ollama?.model) cfgModel.value = s.ollama.model;
+    if (cfgCtx && s.ollama?.num_ctx) cfgCtx.value = String(s.ollama.num_ctx);
+
+    const feat = s.features || {};
+    const setChk = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.checked = val !== false;
+    };
+    setChk("featTerminal", feat.terminal);
+    setChk("featGui", feat.gui_control);
+    setChk("featWeb", feat.web_agent);
+    setChk("featVision", feat.vision);
+    setChk("featDocs", feat.documents);
+  } catch (err) {
+    appendLog(`No se pudo cargar perfil del sistema: ${err.message}`);
+  }
+}
+
+document.getElementById("btnSaveSettings")?.addEventListener("click", async () => {
+  const modelName = (document.getElementById("cfgOllamaModel")?.value || "qwen2.5:3b").trim();
+  const numCtx = parseInt(document.getElementById("cfgNumCtx")?.value || "4096", 10);
+  const browserPref = document.getElementById("cfgBrowser")?.value || "auto";
+  const partial = {
+    browser: { preferred: browserPref },
+    ollama: {
+      router_model: modelName,
+      model: modelName,
+      heavy_model: modelName,
+      num_ctx: numCtx,
+    },
+    architect: { local_model: modelName },
+    tts: { voice: voiceSelect.value || "es_MX-claude-high|0" },
+    features: {
+      terminal: Boolean(document.getElementById("featTerminal")?.checked),
+      gui_control: Boolean(document.getElementById("featGui")?.checked),
+      web_agent: Boolean(document.getElementById("featWeb")?.checked),
+      vision: Boolean(document.getElementById("featVision")?.checked),
+      documents: Boolean(document.getElementById("featDocs")?.checked),
+    },
+  };
+  const res = await window.controlAPI?.saveAppSettings?.(partial);
+  const hint = document.getElementById("cfgSaveHint");
+  if (res?.ok) {
+    if (hint) hint.textContent = "Guardado en sora_settings.json (reinicia el motor para aplicar).";
+    appendLog("Preferencias del equipo actualizadas en sora_settings.json.");
+  } else if (hint) {
+    hint.textContent = `Error al guardar: ${res?.error || "desconocido"}`;
+  }
+});
+
+(async function initControlPanel() {
+  loadSavedStyle();
+  await loadSystemSettings();
+  refreshAvatarList();
+  refreshHfVoices();
+  setupDirectWs();
+})();

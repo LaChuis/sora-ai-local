@@ -35,7 +35,7 @@ function showDialog(text, durationMs = 8000) {
   }, durationMs);
 }
 
-const WS_URL = "ws://127.0.0.1:8765";
+let WS_URL = "ws://127.0.0.1:8765";
 const IDLE_HIDE_DELAY_MS = 6000;
 
 let backendState = "idle";
@@ -1948,6 +1948,10 @@ window.addEventListener("keydown", (e) => {
 
 // --- Arranque Autónomo del Avatar y Restauración de Estado ---
 async function bootstrapInitialAvatar() {
+  try {
+    const rt = await window.petAPI?.getRuntimeConfig?.();
+    if (rt && rt.wsUrl) WS_URL = rt.wsUrl;
+  } catch {}
   buildFallback3DAvatar();
   connectWebSocket();
   updateStateUI();

@@ -47,14 +47,26 @@ class VoiceTimbreConverter:
             return False
 
         try:
-            # Intento de carga modular usando rvc o inferencia de voz si la librería está disponible
-            logger.info("Cargando modelo de timbre neuronal desde %s...", self.model_path.name)
-            # Placeholder seguro para integración con rvc_python o torch.load
+            import importlib.util
+
+            if importlib.util.find_spec("rvc_python") is None:
+                logger.info(
+                    "Timbre RVC encontrado en '%s', pero falta el paquete opcional 'rvc_python'; usando voz base.",
+                    self.model_path.name,
+                )
+                self._is_loaded = False
+                return False
+            from rvc_python.infer import RVCInference
+
+            logger.info("Cargando modelo RVC desde %s...", self.model_path.name)
+            rvc = RVCInference(device=self.device)
+            rvc.load_model(str(self.model_path))
+            self._rvc_instance = rvc
             self._is_loaded = True
-            logger.info("Modelo de timbre neuronal activo.")
+            logger.info("Modelo RVC activo correctamente.")
             return True
         except Exception as exc:
-            logger.warning("No se pudo inicializar el conversor de timbre: %s", exc)
+            logger.warning("No se pudo inicializar el conversor RVC (%s); usando voz base.", exc)
             self._is_loaded = False
             return False
 

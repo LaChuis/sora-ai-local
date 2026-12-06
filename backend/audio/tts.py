@@ -224,6 +224,9 @@ class PiperTTSEngine:
 
         async def producer() -> None:
             buffer = ""
+            first_min = max(6, int(getattr(self.cfg, "first_chunk_min_chars", 10)))
+            next_min = max(12, int(getattr(self.cfg, "next_chunk_min_chars", 20)))
+            is_first_chunk = True
             try:
                 async for chunk in token_or_sentence_stream:
                     if self._interrupted:
@@ -237,9 +240,11 @@ class PiperTTSEngine:
                             break
                         end = match.end()
                         candidate = buffer[:end].strip()
-                        if len(candidate) >= 20 or "\n" in candidate:
+                        threshold = first_min if is_first_chunk else next_min
+                        if len(candidate) >= threshold or "\n" in candidate:
                             buffer = buffer[end:]
                             collected.append(candidate)
+                            is_first_chunk = False
                             audio_data = await asyncio.to_thread(self._synthesize_pcm_sync, candidate)
                             await audio_queue.put(audio_data)
                         else:

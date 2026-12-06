@@ -8,9 +8,10 @@ __pycache__/
 # Node / Electron
 node_modules/
 
-# Logs y variables locales
+# Logs, configuración por equipo y variables locales
 *.log
 .env
+sora_settings.json
 
 # Modelos pesados y activos generados
 backend/models/

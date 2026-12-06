@@ -77,12 +77,21 @@ async def run_assistant() -> None:
         architect=architect,
         reminders=reminders,
         confirmations=confirmations,
+        preferred_browser=config.browser.preferred,
+        enabled_features={
+            "terminal": config.features.terminal,
+            "gui_control": config.features.gui_control,
+            "web_agent": config.features.web_agent,
+            "vision": config.features.vision,
+            "documents": config.features.documents,
+        },
     )
     fast_brain = OllamaClient(
         cfg=config.ollama,
         tools=tools.schemas,
         tool_executor=tools.execute_async,
         system_prompt_provider=memory.build_system_prompt,
+        tool_schema_provider=tools.get_schemas,
     )
     router = SemanticRouter(
         base_url=config.ollama.base_url,
@@ -270,61 +279,64 @@ async def run_assistant() -> None:
 
     tools.publish_state = publish_state
 
+    turn_lock = asyncio.Lock()
+
     async def process_user_turn(user_text: str, source: str = "voz") -> str:
         nonlocal awaiting_command, speech_started_in_window, mic_muted, restore_mute_after_turn, coworker_continuous_mic
-        cancel_awaiting_timer()
-        logger.info("[TURNO %s] Usuario: %s", source.upper(), user_text)
-        await ws_server.broadcast_state("pensando", user_message=user_text)
-
-        # Si NO estamos en modo compañero continuo, pausamos el mic temporalmente durante el turno
-        if stt is not None and not coworker_continuous_mic:
-            stt.set_microphone(False)
-
-        reply_result = ""
-        try:
-            reply_result = await orchestrator.handle_turn(
-                user_text=user_text,
-                publish_state=publish_state,
-                speak_text=tts.speak,
-                speak_stream=lambda: tts.speak_stream(fast_brain.chat_stream(user_text)),
-                play_wav=tts.play_wav_file,
-            )
-            # Notificar respuesta completa para los clientes de chat
-            await ws_server.broadcast_state("chat_respuesta", texto=reply_result)
-        except OllamaError as exc:
-            logger.error("Fallo del cerebro local: %s", exc)
-            reply_result = "No pude comunicarme bien con el modelo local de Ollama."
-            await ws_server.broadcast_state("confundido", texto=reply_result)
-            await asyncio.sleep(2.0)
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("Error procesando turno del usuario")
-            reply_result = f"Ocurrió un error inesperado: {exc}"
-            await ws_server.broadcast_state("confundido", texto=reply_result)
-        finally:
+        async with turn_lock:
             cancel_awaiting_timer()
-            speech_started_in_window = False
-            await broadcast_companion_state()
-            if coworker_continuous_mic:
-                # El micrófono se queda abierto para seguir hablando mientras trabaja
-                awaiting_command = True
-                mic_muted = False
-                if stt is not None:
-                    stt.clear_queue()
-                    stt.set_microphone(True)
-                logger.info("[ESTADO] -> escuchando (Modo Compañero activo)")
-                await ws_server.broadcast_state("escuchando", texto="🎙️ Micrófono abierto")
-            else:
-                awaiting_command = False
-                if restore_mute_after_turn:
-                    mic_muted = True
-                    restore_mute_after_turn = False
-                if stt is not None:
-                    stt.clear_queue()
-                    if not mic_muted and not gaming_mode:
+            logger.info("[TURNO %s] Usuario: %s", source.upper(), user_text)
+            await ws_server.broadcast_state("pensando", user_message=user_text)
+
+            # Si NO estamos en modo compañero continuo, pausamos el mic temporalmente durante el turno
+            if stt is not None and not coworker_continuous_mic:
+                stt.set_microphone(False)
+
+            reply_result = ""
+            try:
+                reply_result = await orchestrator.handle_turn(
+                    user_text=user_text,
+                    publish_state=publish_state,
+                    speak_text=tts.speak,
+                    speak_stream=lambda: tts.speak_stream(fast_brain.chat_stream(user_text)),
+                    play_wav=tts.play_wav_file,
+                )
+                # Notificar respuesta completa para los clientes de chat
+                await ws_server.broadcast_state("chat_respuesta", texto=reply_result)
+            except OllamaError as exc:
+                logger.error("Fallo del cerebro local: %s", exc)
+                reply_result = "No pude comunicarme bien con el modelo local de Ollama."
+                await ws_server.broadcast_state("confundido", texto=reply_result)
+                await asyncio.sleep(2.0)
+            except Exception as exc:  # noqa: BLE001
+                logger.exception("Error procesando turno del usuario")
+                reply_result = f"Ocurrió un error inesperado: {exc}"
+                await ws_server.broadcast_state("confundido", texto=reply_result)
+            finally:
+                cancel_awaiting_timer()
+                speech_started_in_window = False
+                await broadcast_companion_state()
+                if coworker_continuous_mic:
+                    # El micrófono se queda abierto para seguir hablando mientras trabaja
+                    awaiting_command = True
+                    mic_muted = False
+                    if stt is not None:
+                        stt.clear_queue()
                         stt.set_microphone(True)
-                logger.info("[ESTADO] -> idle")
-                await ws_server.broadcast_state("idle")
-        return reply_result
+                    logger.info("[ESTADO] -> escuchando (Modo Compañero activo)")
+                    await ws_server.broadcast_state("escuchando", texto="Micrófono abierto")
+                else:
+                    awaiting_command = False
+                    if restore_mute_after_turn:
+                        mic_muted = True
+                        restore_mute_after_turn = False
+                    if stt is not None:
+                        stt.clear_queue()
+                        if not mic_muted and not gaming_mode:
+                            stt.set_microphone(True)
+                    logger.info("[ESTADO] -> idle")
+                    await ws_server.broadcast_state("idle")
+            return reply_result
 
     async def on_listening() -> None:
         nonlocal speech_started_in_window
@@ -385,6 +397,10 @@ async def run_assistant() -> None:
         ollama_base_url=config.ollama.base_url,
         on_gaming_change=on_gaming_change,
         on_ram_alert=on_ram_alert,
+        ram_threshold=config.guardian.ram_threshold,
+        poll_interval=config.guardian.poll_interval,
+        extra_ides=config.guardian.extra_ides,
+        extra_games=config.guardian.extra_games,
     )
     guardian_task: asyncio.Task[None] | None = None
     heartbeat_task: asyncio.Task[None] | None = None

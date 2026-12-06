@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import ctypes
 import logging
+import os
 import subprocess
 import time
 from collections.abc import Awaitable, Callable
@@ -108,12 +109,16 @@ class SystemGuardian:
         on_ram_alert: Callable[[float], Awaitable[None]],
         ram_threshold: float = 85.0,
         poll_interval: float = 15.0,
+        extra_ides: tuple[str, ...] = (),
+        extra_games: tuple[str, ...] = (),
     ) -> None:
         self.ollama_base_url = ollama_base_url
         self.on_gaming_change = on_gaming_change
         self.on_ram_alert = on_ram_alert
         self.ram_threshold = ram_threshold
         self.poll_interval = poll_interval
+        self.ide_processes = IDE_PROCESSES | {p.lower() for p in extra_ides if p}
+        self.game_processes = GAME_PROCESSES | {p.lower() for p in extra_games if p}
         self.gaming_active = False
         self.active_ide = ""
         self._last_ram_alert = 0.0

@@ -11,12 +11,80 @@ app.commandLine.appendSwitch("no-sandbox");
 const PET_WIDTH = 620;
 const PET_HEIGHT = 760;
 const PROJECT_ROOT = path.resolve(__dirname, "..");
+const SETTINGS_PATH = path.join(PROJECT_ROOT, "sora_settings.json");
 
 let petWindow = null;
 let controlWindow = null;
 let backendProc = null;
 let currentStyle = null;
 let dropAnimInterval = null;
+
+function readSettingsFile() {
+  try {
+    if (fs.existsSync(SETTINGS_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(SETTINGS_PATH, "utf8"));
+      if (parsed && typeof parsed === "object") return parsed;
+    }
+  } catch {}
+  return {};
+}
+
+function getRuntimeConfig() {
+  const s = readSettingsFile();
+  const wsHost = s.ws?.host || "127.0.0.1";
+  const wsPort = Number(s.ws?.port) || 8765;
+  const ollamaBaseUrl = (s.ollama?.base_url || "http://127.0.0.1:11434").replace(/\/+$/, "");
+  const defaultVoice = s.tts?.voice || "es_MX-claude-high|0";
+  return {
+    wsHost,
+    wsPort,
+    wsUrl: `ws://${wsHost}:${wsPort}`,
+    ollamaBaseUrl,
+    defaultVoice,
+    settings: s,
+  };
+}
+
+function formatAvatarLabel(filename) {
+  return filename
+    .replace(/\.vrm$/i, "")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function scanVrmFiles(dir) {
+  if (!dir || !fs.existsSync(dir)) return [];
+  let results = [];
+  try {
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        results = results.concat(scanVrmFiles(fullPath));
+      } else if (entry.name.toLowerCase().endsWith(".vrm")) {
+        results.push({
+          name: formatAvatarLabel(entry.name),
+          filename: entry.name,
+          path: fullPath,
+        });
+      }
+    }
+  } catch {}
+  return results;
+}
+
+function deepMerge(target, source) {
+  const out = { ...target };
+  for (const [k, v] of Object.entries(source || {})) {
+    if (v && typeof v === "object" && !Array.isArray(v) && out[k] && typeof out[k] === "object") {
+      out[k] = deepMerge(out[k], v);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
 
 function sendLog(msg) {
   if (controlWindow && !controlWindow.isDestroyed()) {
@@ -31,6 +99,7 @@ function sendStatus(running) {
 }
 
 function checkWsServerUp() {
+  const { wsHost, wsPort } = getRuntimeConfig();
   return new Promise((resolve) => {
     const socket = new net.Socket();
     socket.setTimeout(800);
@@ -43,13 +112,14 @@ function checkWsServerUp() {
       socket.destroy();
       resolve(false);
     });
-    socket.connect(8765, "127.0.0.1");
+    socket.connect(wsPort, wsHost);
   });
 }
 
 function checkOllamaUp() {
+  const { ollamaBaseUrl } = getRuntimeConfig();
   return new Promise((resolve) => {
-    const req = http.get("http://127.0.0.1:11434/api/tags", { timeout: 1500 }, (res) => {
+    const req = http.get(`${ollamaBaseUrl}/api/tags`, { timeout: 1500 }, (res) => {
       res.resume();
       resolve(res.statusCode === 200);
     });
@@ -64,6 +134,7 @@ function checkOllamaUp() {
 async function ensureOllama() {
   if (await checkOllamaUp()) return true;
 
+  const { ollamaBaseUrl } = getRuntimeConfig();
   const localAppData = process.env.LOCALAPPDATA || "";
   const ollamaExe = path.join(localAppData, "Programs", "Ollama", "ollama.exe");
   const exe = fs.existsSync(ollamaExe) ? ollamaExe : "ollama";
@@ -80,11 +151,11 @@ async function ensureOllama() {
   for (let i = 0; i < 15; i++) {
     await new Promise((r) => setTimeout(r, 1000));
     if (await checkOllamaUp()) {
-      sendLog("Ollama activo en 127.0.0.1:11434.");
+      sendLog(`Ollama activo en ${ollamaBaseUrl}.`);
       return true;
     }
   }
-  sendLog("Ollama no respondió a tiempo en 127.0.0.1:11434.");
+  sendLog(`Ollama no respondió a tiempo en ${ollamaBaseUrl}.`);
   return false;
 }
 
@@ -99,14 +170,15 @@ function stopBackend() {
 }
 
 async function startBackend(opts) {
+  const cfg = getRuntimeConfig();
   const isWsUp = await checkWsServerUp();
   if (backendProc || isWsUp) {
-    sendLog("Sora ya está en ejecución (servidor WebSocket activo en 127.0.0.1:8765).");
+    sendLog(`Sora ya está en ejecución (servidor WebSocket activo en ${cfg.wsUrl}).`);
     sendStatus(true);
     return;
   }
 
-  const voice = typeof opts === "string" ? opts : opts?.voice || "es_MX-claude-high|4.0";
+  const voice = typeof opts === "string" ? opts : opts?.voice || cfg.defaultVoice;
   const wakeWordEnabled = typeof opts === "object" && opts?.wakeWordEnabled === false ? "0" : "1";
 
   const ok = await ensureOllama();
@@ -226,15 +298,8 @@ function createPetWindow() {
     if (currentStyle) {
       petWindow.webContents.send("pet-style-updated", currentStyle);
     } else {
-      // Envío inmediato del modelo por defecto para que no dependa de controlWindow
-      const avatarsDir = path.resolve(PROJECT_ROOT, "avatars");
-      let defaultVrm = "";
-      if (fs.existsSync(avatarsDir)) {
-        const vrms = fs.readdirSync(avatarsDir).filter((f) => f.toLowerCase().endsWith(".vrm"));
-        const miku = vrms.find((f) => f.toLowerCase().includes("miku"));
-        const chosen = miku || vrms[0];
-        if (chosen) defaultVrm = path.join(avatarsDir, chosen);
-      }
+      const avatars = scanVrmFiles(path.resolve(PROJECT_ROOT, "avatars"));
+      const defaultVrm = avatars.length > 0 ? avatars[0].path : "";
       currentStyle = {
         vrmPath: defaultVrm,
         cameraMode: "full",
@@ -244,6 +309,22 @@ function createPetWindow() {
         autoHide: false,
       };
       petWindow.webContents.send("pet-style-updated", currentStyle);
+    }
+  });
+}
+
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (controlWindow && !controlWindow.isDestroyed()) {
+      if (controlWindow.isMinimized()) controlWindow.restore();
+      controlWindow.show();
+      controlWindow.focus();
+    }
+    if (petWindow && !petWindow.isDestroyed()) {
+      petWindow.showInactive();
     }
   });
 }
@@ -381,6 +462,34 @@ app.whenReady().then(() => {
     }
   });
 
+  ipcMain.handle("get-runtime-config", () => {
+    if (!fs.existsSync(SETTINGS_PATH)) {
+      // Generar sora_settings.json con autodetección de hardware si no existe todavía
+      try {
+        const pythonExe = path.join(PROJECT_ROOT, ".venv", "Scripts", "python.exe");
+        if (fs.existsSync(pythonExe)) {
+          require("child_process").execFileSync(
+            pythonExe,
+            ["-c", "import sys; sys.path.insert(0, 'backend'); import config"],
+            { cwd: PROJECT_ROOT, windowsHide: true, timeout: 6000 }
+          );
+        }
+      } catch {}
+    }
+    return getRuntimeConfig();
+  });
+
+  ipcMain.handle("save-app-settings", (_e, partial) => {
+    try {
+      const current = readSettingsFile();
+      const updated = deepMerge(current, partial || {});
+      fs.writeFileSync(SETTINGS_PATH, JSON.stringify(updated, null, 2), "utf8");
+      return { ok: true, settings: updated };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
+
   ipcMain.handle("pick-vrm-model", async () => {
     const res = await dialog.showOpenDialog(controlWindow, {
       title: "Selecciona un modelo VTuber 3D (.vrm)",
@@ -402,57 +511,20 @@ app.whenReady().then(() => {
       }
     }
     if (!resolved || !fs.existsSync(resolved)) {
-      const avatarsDir = path.resolve(PROJECT_ROOT, "avatars");
-      if (fs.existsSync(avatarsDir)) {
-        const vrms = fs.readdirSync(avatarsDir).filter((f) => f.toLowerCase().endsWith(".vrm"));
-        const miku = vrms.find((f) => f.toLowerCase().includes("miku"));
-        const fallbackVrm = miku || vrms[0];
-        if (fallbackVrm) resolved = path.join(avatarsDir, fallbackVrm);
-      }
+      const avatars = scanVrmFiles(path.resolve(PROJECT_ROOT, "avatars"));
+      if (avatars.length > 0) resolved = avatars[0].path;
     }
     if (!resolved || !fs.existsSync(resolved)) return null;
     return fs.readFileSync(resolved);
   });
 
   ipcMain.handle("get-default-vrm-path", () => {
-    const avatarsDir = path.resolve(PROJECT_ROOT, "avatars");
-    if (fs.existsSync(avatarsDir)) {
-      const vrms = fs.readdirSync(avatarsDir).filter((f) => f.toLowerCase().endsWith(".vrm"));
-      const miku = vrms.find((f) => f.toLowerCase().includes("miku"));
-      const chosen = miku || vrms[0];
-      if (chosen) return path.join(avatarsDir, chosen);
-    }
-    return null;
+    const avatars = scanVrmFiles(path.resolve(PROJECT_ROOT, "avatars"));
+    return avatars.length > 0 ? avatars[0].path : null;
   });
 
   ipcMain.handle("list-avatars", () => {
-    const avatarsDir = path.resolve(PROJECT_ROOT, "avatars");
-    if (!fs.existsSync(avatarsDir)) return [];
-    try {
-      function scanDir(dir) {
-        let results = [];
-        const entries = fs.readdirSync(dir, { withFileTypes: true });
-        for (const entry of entries) {
-          const fullPath = path.join(dir, entry.name);
-          if (entry.isDirectory()) {
-            results = results.concat(scanDir(fullPath));
-          } else if (entry.name.toLowerCase().endsWith(".vrm")) {
-            let label = entry.name.replace(/\.vrm$/i, "");
-            if (label.toLowerCase().includes("miku")) label = "Hatsune Miku (v6)";
-            else if (label.toLowerCase().includes("rakkun")) label = "Rakkun VTuber";
-            else if (label.toLowerCase().includes("alice")) label = "Alice Chan (Uniforme)";
-            else if (label === "1387880372248538184") label = "Anime Girl (Avatar 1)";
-            else if (label === "4638934083462534908") label = "Anime Girl (Avatar 2)";
-            else if (label === "REPO_VRM") label = "Avatar Estándar";
-            results.push({ name: label, filename: entry.name, path: fullPath });
-          }
-        }
-        return results;
-      }
-      return scanDir(avatarsDir);
-    } catch {
-      return [];
-    }
+    return scanVrmFiles(path.resolve(PROJECT_ROOT, "avatars"));
   });
 
   ipcMain.handle("list-animations", () => {

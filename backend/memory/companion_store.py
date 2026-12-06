@@ -14,11 +14,8 @@ DEFAULT_COMPANION_STATE: dict[str, Any] = {
     "affection": 50,
     "mood": "alegre",
     "energy": 90,
-    "lastInteraction": "2026-11-13T01:20:00",
-    "userMemories": [
-        "Le gusta programar de noche",
-        "Su comida favorita es la pizza de pepperoni",
-    ],
+    "lastInteraction": "",
+    "userMemories": [],
 }
 
 

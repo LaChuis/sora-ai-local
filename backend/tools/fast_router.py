@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-from tools.local_tools import APP_ALIASES, LocalTools
+from tools.catalogs import APP_ALIASES, KNOWN_BROWSERS, SITE_URLS
+from tools.local_tools import LocalTools
 
 _DAYS_ES = (
     "lunes",
@@ -30,26 +31,6 @@ _MONTHS_ES = (
     "noviembre",
     "diciembre",
 )
-
-SITE_URLS: dict[str, str] = {
-    "youtube": "https://www.youtube.com",
-    "google": "https://www.google.com",
-    "github": "https://github.com",
-    "chatgpt": "https://chatgpt.com",
-    "gmail": "https://mail.google.com",
-    "facebook": "https://www.facebook.com",
-    "instagram": "https://www.instagram.com",
-    "tiktok": "https://www.tiktok.com",
-    "twitch": "https://www.twitch.tv",
-    "netflix": "https://www.netflix.com",
-    "reddit": "https://www.reddit.com",
-    "wikipedia": "https://es.wikipedia.org",
-    "whatsapp web": "https://web.whatsapp.com",
-    "whatsapp": "https://web.whatsapp.com",
-    "spotify web": "https://open.spotify.com",
-    "x": "https://x.com",
-    "twitter": "https://x.com",
-}
 
 
 def try_fast_intent(text: str, tools: LocalTools) -> str | None:
@@ -151,7 +132,7 @@ def try_fast_intent(text: str, tools: LocalTools) -> str | None:
     # 2. Casos combinados de navegador + sitio web
     # ej: "abre el navegador de opera y abras youtube", "abre opera y abre youtube", "abre youtube en opera"
     detected_browser = ""
-    for b in ("opera gx", "opera", "chrome", "edge", "firefox", "brave"):
+    for b in KNOWN_BROWSERS:
         if re.search(rf"\b{b}\b", core):
             detected_browser = b
             break
@@ -223,10 +204,10 @@ def try_fast_intent(text: str, tools: LocalTools) -> str | None:
             )
             return f"[alegre] Abriendo {disp}."
 
-        for alias in ("opera", "word", "excel", "powerpoint", "notepad", "bloc de notas", "calculadora", "chrome", "edge", "spotify", "discord", "whatsapp", "terminal", "powershell", "vscode"):
+        for alias in (*KNOWN_BROWSERS, "word", "excel", "powerpoint", "notepad", "bloc de notas", "calculadora", "spotify", "discord", "whatsapp", "terminal", "powershell", "vscode"):
             if re.search(rf"\b{alias}\b", target):
                 tools.execute("abrir_aplicacion", {"aplicacion": alias})
-                disp = "Opera" if "opera" in alias else ("Microsoft Word" if alias == "word" else ("Microsoft Excel" if alias == "excel" else alias.capitalize()))
+                disp = "Microsoft Word" if alias == "word" else ("Microsoft Excel" if alias == "excel" else alias.capitalize())
                 return f"[alegre] Abriendo {disp}."
 
     return None
