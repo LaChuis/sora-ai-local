@@ -16,8 +16,8 @@ Ejecuta los pasos en este orden desde PowerShell en la carpeta donde quieras ins
 ### 1. Clonar el repositorio
 
 ```powershell
-git clone <URL_DEL_REPOSITORIO>
-cd asistente
+git clone https://github.com/LaChuis/sora-ai-local.git
+cd sora-ai-local
 ```
 
 ### 2. Descargar los modelos de Ollama
