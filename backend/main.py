@@ -1,0 +1,546 @@
+"""Orquestador Sora: Router Jerárquico 3 Niveles + STT + Piper Lip-Sync + WebSocket."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+from typing import Any
+
+from audio.stt import SpeechToTextListener
+from audio.tts import PiperTTSEngine
+from brain.architect_client import ArchitectBrain
+from brain.ollama_client import OllamaClient, OllamaError
+from brain.orchestrator import CognitiveOrchestrator
+from brain.semantic_router import SemanticRouter
+from brain.vram_manager import unload_all_models
+from config import config
+from memory.memory_store import MemoryStore
+from memory.reminder_manager import ReminderManager
+from server.ws_server import PetWebSocketServer
+from tools.confirmation_manager import ConfirmationManager
+from tools.local_tools import LocalTools
+from tools.system_guardian import SystemGuardian
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+logger = logging.getLogger("sora")
+
+
+def get_active_window_title() -> str:
+    """Obtiene el título de la ventana activa en Windows sin dependencias externas."""
+    try:
+        import ctypes
+        hwnd = ctypes.windll.user32.GetForegroundWindow()
+        if hwnd:
+            length = ctypes.windll.user32.GetWindowTextLengthW(hwnd)
+            if length > 0:
+                buff = ctypes.create_unicode_buffer(length + 1)
+                ctypes.windll.user32.GetWindowTextW(hwnd, buff, length + 1)
+                return buff.value
+    except Exception:
+        pass
+    return ""
+
+
+def extract_wake_command(text: str, wake_words: tuple[str, ...]) -> tuple[bool, str]:
+    """Detecta si el texto incluye el nombre 'Sora' y devuelve el comando limpio."""
+    lowered = text.lower().strip()
+    names = "|".join(re.escape(w) for w in sorted(wake_words, key=len, reverse=True))
+    pattern = rf"(?:^|[\s¡¿,.:;!?-]+)(?:(?:oye|hey|hola)[\s,.:;!?¡¿-]+)?(?:{names})\b[\s,.:;!?¡¿-]*"
+    match = re.search(pattern, lowered)
+    if match:
+        cleaned = (text[: match.start()] + " " + text[match.end() :]).strip(" ,.:;!?¡¿-")
+        return True, cleaned
+    return False, text
+
+
+async def run_assistant() -> None:
+    loop = asyncio.get_running_loop()
+
+    memory = MemoryStore(config.memory.memory_dir)
+    reminders = ReminderManager(config.memory.memory_dir)
+    confirmations = ConfirmationManager(default_timeout=30.0)
+    architect = ArchitectBrain(
+        cfg=config.architect,
+        ollama_base_url=config.ollama.base_url,
+        workspace_dir=config.tools.workspace_dir,
+    )
+    tools = LocalTools(
+        memory=memory,
+        workspace_dir=config.tools.workspace_dir,
+        ollama_base_url=config.ollama.base_url,
+        ollama_model=config.ollama.heavy_model,
+        vision_model=config.ollama.vision_model,
+        architect=architect,
+        reminders=reminders,
+        confirmations=confirmations,
+    )
+    fast_brain = OllamaClient(
+        cfg=config.ollama,
+        tools=tools.schemas,
+        tool_executor=tools.execute_async,
+        system_prompt_provider=memory.build_system_prompt,
+    )
+    router = SemanticRouter(
+        base_url=config.ollama.base_url,
+        model=config.ollama.router_model,
+        keep_alive=config.ollama.keep_alive,
+    )
+    orchestrator = CognitiveOrchestrator(
+        router=router,
+        fast_brain=fast_brain,
+        architect=architect,
+        tools=tools,
+        companion=memory.companion,
+    )
+
+    wake_word_enabled = config.stt.wake_word_enabled
+    awaiting_command = False
+    speech_started_in_window = False
+    mic_muted = False
+    restore_mute_after_turn = False
+    gaming_mode = False
+    coworker_continuous_mic = False
+    stt: SpeechToTextListener | None = None
+    awaiting_timeout_task: asyncio.Task[None] | None = None
+
+    def cancel_awaiting_timer() -> None:
+        nonlocal awaiting_timeout_task
+        if awaiting_timeout_task is not None and not awaiting_timeout_task.done():
+            awaiting_timeout_task.cancel()
+        awaiting_timeout_task = None
+
+    def start_awaiting_timer() -> None:
+        nonlocal awaiting_timeout_task
+        cancel_awaiting_timer()
+
+        async def _timeout_watcher() -> None:
+            nonlocal awaiting_command, speech_started_in_window, coworker_continuous_mic
+            try:
+                await asyncio.sleep(config.stt.followup_window_seconds)
+                # Si está en modo compañero continuo con Alt+S, NUNCA se agota la escucha
+                if awaiting_command and not speech_started_in_window and not coworker_continuous_mic:
+                    logger.info("Ventana de escucha agotada sin petición; volviendo a reposo.")
+                    awaiting_command = False
+                    if stt is not None and stt.is_listening:
+                        await asyncio.to_thread(stt.abort_wait)
+                    await ws_server.broadcast_state("idle")
+            except asyncio.CancelledError:
+                pass
+
+        awaiting_timeout_task = asyncio.create_task(_timeout_watcher())
+
+    async def broadcast_companion_state() -> None:
+        await ws_server.broadcast_state(
+            "companion_state",
+            afecto=memory.companion.affection,
+            humor=memory.companion.mood,
+            energia=memory.companion.energy,
+            etiqueta=memory.companion.get_affection_label(),
+            recuerdos=memory.companion.memories,
+        )
+
+    async def on_client_command(data: dict[str, Any]) -> None:
+        nonlocal wake_word_enabled, awaiting_command, speech_started_in_window
+        nonlocal mic_muted, restore_mute_after_turn, gaming_mode, coworker_continuous_mic
+        action = data.get("accion")
+        if action == "activar":
+            # Toggle Alt+S: Si ya está en modo continuo, lo apaga; si está apagado, lo abre permanentemente
+            coworker_continuous_mic = not coworker_continuous_mic
+            if coworker_continuous_mic:
+                cancel_awaiting_timer()
+                mic_muted = False
+                awaiting_command = True
+                speech_started_in_window = True
+                if stt is not None:
+                    stt.set_microphone(True)
+                    stt.clear_queue()
+                    await asyncio.to_thread(stt.force_start)
+                logger.info("Modo Compañero / Micrófono Abierto ACTIVADO con Alt+S.")
+                await ws_server.broadcast_state(
+                    "escuchando",
+                    texto="🎙️ Micrófono abierto continuo (Modo Compañero). Habla cuando quieras o pulsa Alt+S para silenciar.",
+                )
+            else:
+                cancel_awaiting_timer()
+                awaiting_command = False
+                speech_started_in_window = False
+                if stt is not None and stt.is_recording:
+                    await asyncio.to_thread(stt.force_stop)
+                mic_muted = True
+                if stt is not None:
+                    stt.set_microphone(False)
+                logger.info("Modo Compañero / Micrófono DESACTIVADO con Alt+S.")
+                await ws_server.broadcast_state("idle", texto="Micrófono silenciado (Alt+S para hablar).")
+        elif action == "mic":
+            enabled = bool(data.get("activo", True))
+            mic_muted = not enabled
+            restore_mute_after_turn = False
+            if not enabled:
+                cancel_awaiting_timer()
+                awaiting_command = False
+            if stt is not None:
+                stt.set_microphone(enabled)
+            logger.info("Micrófono %s.", "activado" if enabled else "silenciado")
+            await ws_server.broadcast_state("idle")
+        elif action == "wake_word":
+            wake_word_enabled = bool(data.get("activo", True))
+            cancel_awaiting_timer()
+            awaiting_command = False
+            logger.info(
+                "Activación por nombre ('Hey Sora' / 'Sora'): %s.",
+                "ACTIVA" if wake_word_enabled else "DESACTIVADA (micrófono continuo)",
+            )
+        elif action == "cambiar_voz":
+            voice_spec = str(data.get("voz", "")).strip()
+            if voice_spec:
+                try:
+                    loaded_name = await asyncio.to_thread(tts.reload_voice, voice_spec)
+                    logger.info("Voz actualizada en caliente: %s", loaded_name)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("No se pudo cambiar la voz a '%s': %s", voice_spec, exc)
+        elif action == "gaming":
+            gaming_mode = bool(data.get("activo", False))
+            if gaming_mode:
+                cancel_awaiting_timer()
+                awaiting_command = False
+                freed = await unload_all_models(config.ollama.base_url)
+                logger.info("Modo Gaming activado. VRAM liberada: %s", freed or "ninguna")
+                await ws_server.broadcast_state("modo_gaming_dormida")
+            else:
+                logger.info("Modo Gaming desactivado.")
+                await ws_server.broadcast_state("idle")
+        elif action in ("enviar_texto", "chat"):
+            raw_text = str(data.get("texto", "")).strip()
+            if raw_text:
+                logger.info("Texto recibido desde interfaz: %s", raw_text)
+                await ws_server.broadcast_state("chat_usuario", texto=raw_text)
+                handled, _approved = confirmations.try_resolve_from_text(raw_text)
+                if handled:
+                    return
+                asyncio.create_task(process_user_turn(raw_text, source="texto"))
+        elif action == "confirmar_accion":
+            req_id = data.get("id")
+            aprobado = bool(data.get("aprobado", False))
+            resolved = confirmations.resolve(aprobado, str(req_id) if req_id else None)
+            logger.info("Confirmación recibida por WebSocket (id=%s, aprobado=%s, resuelta=%s)", req_id, aprobado, resolved)
+        elif action == "afecto_evento":
+            puntos = int(data.get("puntos", 0))
+            tipo = str(data.get("tipo", "evento"))
+            nuevo = memory.companion.adjust_affection(puntos, tipo)
+            logger.info("Evento de afecto recibido de Electron: %+d por '%s' (total: %d)", puntos, tipo, nuevo)
+            await broadcast_companion_state()
+        elif action == "interaccion_anatomica":
+            zona = str(data.get("zona", "cuerpo"))
+            reaccion = str(data.get("reaccion", "contacto"))
+            puntos = int(data.get("puntos", 0))
+            if puntos != 0:
+                nuevo = memory.companion.adjust_affection(puntos, f"tacto_{zona}_{reaccion}")
+                logger.info("Interacción anatómica en '%s' (%s): %+d (afecto total: %d)", zona, reaccion, puntos, nuevo)
+            else:
+                logger.info("Interacción anatómica en '%s' (%s)", zona, reaccion)
+            await broadcast_companion_state()
+        elif action == "obtener_estado_waifu":
+            await broadcast_companion_state()
+        elif action == "guardar_recuerdo_waifu":
+            rec_texto = str(data.get("texto", "")).strip()
+            if rec_texto:
+                memory.companion.add_user_memory(rec_texto)
+                await broadcast_companion_state()
+
+    ws_server = PetWebSocketServer(config.ws, on_client_command=on_client_command)
+
+    async def on_audio_level(level: float, onset: bool = False) -> None:
+        await ws_server.broadcast_state(
+            "hablando",
+            nivel=round(level, 3),
+            onset=bool(onset),
+        )
+
+    tts = PiperTTSEngine(config.tts, loop=loop, on_audio_level=on_audio_level)
+
+    async def publish_state(estado: str, texto: str | None) -> None:
+        if texto is not None:
+            await ws_server.broadcast_state(estado, texto=texto)
+        else:
+            await ws_server.broadcast_state(estado)
+
+    tools.publish_state = publish_state
+
+    async def process_user_turn(user_text: str, source: str = "voz") -> str:
+        nonlocal awaiting_command, speech_started_in_window, mic_muted, restore_mute_after_turn, coworker_continuous_mic
+        cancel_awaiting_timer()
+        logger.info("[TURNO %s] Usuario: %s", source.upper(), user_text)
+        await ws_server.broadcast_state("pensando", user_message=user_text)
+
+        # Si NO estamos en modo compañero continuo, pausamos el mic temporalmente durante el turno
+        if stt is not None and not coworker_continuous_mic:
+            stt.set_microphone(False)
+
+        reply_result = ""
+        try:
+            reply_result = await orchestrator.handle_turn(
+                user_text=user_text,
+                publish_state=publish_state,
+                speak_text=tts.speak,
+                speak_stream=lambda: tts.speak_stream(fast_brain.chat_stream(user_text)),
+                play_wav=tts.play_wav_file,
+            )
+            # Notificar respuesta completa para los clientes de chat
+            await ws_server.broadcast_state("chat_respuesta", texto=reply_result)
+        except OllamaError as exc:
+            logger.error("Fallo del cerebro local: %s", exc)
+            reply_result = "No pude comunicarme bien con el modelo local de Ollama."
+            await ws_server.broadcast_state("confundido", texto=reply_result)
+            await asyncio.sleep(2.0)
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("Error procesando turno del usuario")
+            reply_result = f"Ocurrió un error inesperado: {exc}"
+            await ws_server.broadcast_state("confundido", texto=reply_result)
+        finally:
+            cancel_awaiting_timer()
+            speech_started_in_window = False
+            await broadcast_companion_state()
+            if coworker_continuous_mic:
+                # El micrófono se queda abierto para seguir hablando mientras trabaja
+                awaiting_command = True
+                mic_muted = False
+                if stt is not None:
+                    stt.clear_queue()
+                    stt.set_microphone(True)
+                logger.info("[ESTADO] -> escuchando (Modo Compañero activo)")
+                await ws_server.broadcast_state("escuchando", texto="🎙️ Micrófono abierto")
+            else:
+                awaiting_command = False
+                if restore_mute_after_turn:
+                    mic_muted = True
+                    restore_mute_after_turn = False
+                if stt is not None:
+                    stt.clear_queue()
+                    if not mic_muted and not gaming_mode:
+                        stt.set_microphone(True)
+                logger.info("[ESTADO] -> idle")
+                await ws_server.broadcast_state("idle")
+        return reply_result
+
+    async def on_listening() -> None:
+        nonlocal speech_started_in_window
+        # Soporte para Barge-In: Si el usuario habla mientras Sora está hablando, interrumpe el audio
+        if tts.is_speaking:
+            logger.info("[BARGE-IN] Interrupción de voz detectada; deteniendo síntesis de audio.")
+            tts.interrupt()
+            await ws_server.broadcast_state("escuchando")
+            return
+
+        if not gaming_mode and (not wake_word_enabled or awaiting_command):
+            if awaiting_command:
+                speech_started_in_window = True
+                cancel_awaiting_timer()
+            logger.info("[ESTADO] -> escuchando")
+            await ws_server.broadcast_state("escuchando")
+
+    async def on_thinking() -> None:
+        if not gaming_mode and (not wake_word_enabled or awaiting_command):
+            logger.info("[ESTADO] -> pensando")
+            await ws_server.broadcast_state("pensando")
+
+    async def on_user_audio_level(level: float) -> None:
+        """Nivel de voz del usuario: permite que el avatar asienta al escuchar."""
+        await ws_server.broadcast_extra(nivel_usuario=round(level, 3))
+
+    stt = SpeechToTextListener(
+        cfg=config.stt,
+        loop=loop,
+        on_speech_start=on_listening,
+        on_speech_end=on_thinking,
+        on_audio_level=on_user_audio_level,
+    )
+
+    async def on_gaming_change(is_gaming: bool) -> None:
+        nonlocal gaming_mode
+        gaming_mode = is_gaming
+        if stt is not None:
+            stt.set_microphone(False if is_gaming else not mic_muted)
+        await ws_server.broadcast_state("modo_gaming_dormida" if is_gaming else "idle")
+
+    async def on_ram_alert(ram_pct: float) -> None:
+        if gaming_mode:
+            return
+        aviso = f"Alerta del sistema: el uso de memoria RAM subió a {ram_pct:.0f} por ciento."
+        logger.warning(aviso)
+        await ws_server.broadcast_state("alerta_sistema", texto=aviso)
+        if stt is not None:
+            stt.set_microphone(False)
+        try:
+            await tts.speak(aviso)
+        finally:
+            if stt is not None and not mic_muted and not gaming_mode:
+                stt.set_microphone(True)
+            await ws_server.broadcast_state("idle")
+
+    guardian = SystemGuardian(
+        ollama_base_url=config.ollama.base_url,
+        on_gaming_change=on_gaming_change,
+        on_ram_alert=on_ram_alert,
+    )
+    guardian_task: asyncio.Task[None] | None = None
+    heartbeat_task: asyncio.Task[None] | None = None
+
+    async def companion_heartbeat_loop() -> None:
+        """Verifica cada 15 min si Sora debe tomar iniciativa propia proactiva."""
+        while True:
+            try:
+                await asyncio.sleep(900)  # Cada 15 minutos
+                if gaming_mode or mic_muted:
+                    continue
+                active_title = await asyncio.to_thread(get_active_window_title)
+                initiative = memory.companion.check_heartbeat_initiative(active_title)
+                if initiative:
+                    estado, frase = initiative
+                    logger.info("[HEARTBEAT] Iniciativa proactiva de Sora (%s): %s", estado, frase)
+                    await ws_server.broadcast_state(estado, texto=frase)
+                    await ws_server.broadcast_state("chat_respuesta", texto=frase)
+                    if stt is not None:
+                        stt.set_microphone(False)
+                    try:
+                        await tts.speak(frase)
+                    finally:
+                        if stt is not None and not mic_muted and not gaming_mode:
+                            stt.set_microphone(True)
+                        await ws_server.broadcast_state("idle")
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Error en bucle de iniciativa de compañera: %s", exc)
+
+    async def on_confirmation_prompt(payload: dict[str, Any]) -> None:
+        resumen = payload.get("resumen", "acción crítica")
+        detalles = payload.get("detalles", "")
+        aviso = f"Necesito tu confirmación para {resumen}. Responde sí o no."
+        texto_chat = f"⚠️ Confirmación requerida: {resumen}\n{detalles}\nResponde 'sí' para aprobar o 'no' para cancelar."
+        await ws_server.broadcast_state("alerta_sistema", texto=texto_chat, confirmacion=payload)
+        await ws_server.broadcast_state("chat_respuesta", texto=texto_chat)
+        if not gaming_mode:
+            if stt is not None:
+                stt.set_microphone(False)
+            try:
+                await tts.speak(aviso)
+            finally:
+                if stt is not None and not mic_muted and not gaming_mode:
+                    stt.set_microphone(True)
+
+    confirmations.on_prompt = on_confirmation_prompt
+
+    async def on_reminder_due(item: dict[str, Any]) -> None:
+        estado, frase = ReminderManager.format_due_announcement(item)
+        await ws_server.broadcast_state(estado, texto=frase)
+        await ws_server.broadcast_state("chat_respuesta", texto=frase)
+        if gaming_mode:
+            return
+        if stt is not None:
+            stt.set_microphone(False)
+        try:
+            await tts.speak(frase)
+        finally:
+            if stt is not None and not mic_muted and not gaming_mode:
+                stt.set_microphone(True)
+            await ws_server.broadcast_state("idle")
+
+    reminder_task: asyncio.Task[None] | None = None
+
+    try:
+        await ws_server.start()
+        await fast_brain.health_check()
+        await asyncio.to_thread(tts.load)
+        # Pre-generar muletillas de voz en segundo plano para latencia 0 en tareas pesadas
+        asyncio.create_task(asyncio.to_thread(orchestrator.filler_manager.ensure_fillers, tts))
+        await stt.start()
+        guardian_task = asyncio.create_task(guardian.monitor_loop())
+        heartbeat_task = asyncio.create_task(companion_heartbeat_loop())
+        reminder_task = asyncio.create_task(reminders.monitor_loop(on_reminder_due))
+        await ws_server.broadcast_state("idle")
+
+        logger.info(
+            "Modo de escucha -> activacion_por_nombre=%s | ventana_espera=%.0fs",
+            "ACTIVA" if wake_word_enabled else "DESACTIVADA",
+            config.stt.followup_window_seconds,
+        )
+        if wake_word_enabled:
+            logger.info("Sora lista en reposo (di 'Hey Sora' / 'Sora' o pulsa Alt+S para hablarle).")
+        else:
+            logger.info("Sora lista en micrófono continuo (Ctrl+C para salir).")
+
+        while True:
+            if gaming_mode:
+                await ws_server.broadcast_state("modo_gaming_dormida")
+                await asyncio.sleep(2.0)
+                continue
+
+            user_text = await stt.listen_once()
+            if not user_text:
+                await ws_server.broadcast_state("idle")
+                continue
+
+            if confirmations.has_pending():
+                handled, approved = confirmations.try_resolve_from_text(user_text)
+                if handled:
+                    logger.info("Confirmación resuelta por voz: %s", "APROBADA" if approved else "CANCELADA")
+                    await ws_server.broadcast_state("chat_usuario", texto=user_text)
+                    continue
+
+            if wake_word_enabled:
+                triggered, command_text = extract_wake_command(user_text, config.stt.wake_words)
+                if not triggered and not awaiting_command:
+                    logger.info("Ignorado (sin 'Sora'): %s", user_text)
+                    await ws_server.broadcast_state("idle")
+                    continue
+
+                if triggered and not command_text:
+                    logger.info("Sora activada por voz ('Hey Sora'): esperando petición...")
+                    cancel_awaiting_timer()
+                    stt.set_microphone(False)
+                    stt.clear_queue()
+                    await ws_server.broadcast_state("hablando", texto="¿Sí? Te escucho.")
+                    try:
+                        await tts.speak("¿Sí? Te escucho.")
+                    finally:
+                        stt.clear_queue()
+                        awaiting_command = True
+                        speech_started_in_window = False
+                        if not mic_muted and not gaming_mode:
+                            stt.set_microphone(True)
+                        await ws_server.broadcast_state("escuchando", texto="Te escucho...")
+                        start_awaiting_timer()
+                    continue
+
+                if triggered:
+                    user_text = command_text
+
+            cancel_awaiting_timer()
+            await ws_server.broadcast_state("chat_usuario", texto=user_text)
+            await process_user_turn(user_text, source="voz")
+
+    except KeyboardInterrupt:
+        logger.info("Deteniendo a Sora por solicitud del usuario...")
+    finally:
+        cancel_awaiting_timer()
+        if guardian_task is not None:
+            guardian_task.cancel()
+            await asyncio.gather(guardian_task, return_exceptions=True)
+        if heartbeat_task is not None:
+            heartbeat_task.cancel()
+            await asyncio.gather(heartbeat_task, return_exceptions=True)
+        if reminder_task is not None:
+            reminder_task.cancel()
+            await asyncio.gather(reminder_task, return_exceptions=True)
+        stt.shutdown()
+        await orchestrator.close()
+        await ws_server.stop()
+
+
+if __name__ == "__main__":
+    # Obligatorio en Windows para multiprocessing interno de RealtimeSTT
+    asyncio.run(run_assistant())

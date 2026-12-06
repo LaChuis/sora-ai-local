@@ -1,0 +1,31 @@
+# Entornos virtuales y Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Node / Electron
+node_modules/
+
+# Logs y variables locales
+*.log
+.env
+
+# Modelos pesados y activos generados
+backend/models/
+backend/assets/fillers/*.wav
+avatars/
+*.unitypackage
+*.backup.js
+
+# Memoria personal y datos de usuario
+backend/memory/perfil_usuario.json
+backend/memory/companion_state.json
+backend/memory/*.db
+backend/memory/backup_*.json
+
+# Carpetas temporales y de trabajo local
+scratch/
+workspace/
+workspace_proyectos/

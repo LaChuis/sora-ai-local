@@ -1,0 +1,71 @@
+"""Pruebas WebSocket de extremo a extremo para PetWebSocketServer."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+import unittest
+from pathlib import Path
+from typing import Any
+
+import websockets
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from config import WebSocketConfig
+from server.ws_server import PetWebSocketServer
+
+
+class TestPetWebSocketServer(unittest.IsolatedAsyncioTestCase):
+    async def test_handshake_broadcast_extra_and_client_commands(self) -> None:
+        received_commands: list[dict[str, Any]] = []
+        cmd_event = asyncio.Event()
+
+        async def on_cmd(data: dict[str, Any]) -> None:
+            received_commands.append(data)
+            cmd_event.set()
+
+        cfg = WebSocketConfig(host="127.0.0.1", port=0)
+        srv = PetWebSocketServer(cfg, on_client_command=on_cmd)
+        await srv.start()
+        try:
+            assert srv._server is not None
+            port = srv._server.sockets[0].getsockname()[1]
+            uri = f"ws://127.0.0.1:{port}"
+
+            async with websockets.connect(uri, proxy=None) as ws:
+                # 1. Handshake inicial
+                first = json.loads(await asyncio.wait_for(ws.recv(), timeout=2.0))
+                self.assertEqual(first.get("estado"), "idle")
+
+                # 2. Broadcast de estado con payload extra
+                await srv.broadcast_state("hablando", texto="Hola mundo", nivel=0.5)
+                msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=2.0))
+                self.assertEqual(msg["estado"], "hablando")
+                self.assertEqual(msg["texto"], "Hola mundo")
+                self.assertEqual(msg["nivel"], 0.5)
+
+                # 3. broadcast_extra mantiene estado=None sin pisar _current_state
+                await srv.broadcast_extra(nivel_usuario=0.33)
+                extra = json.loads(await asyncio.wait_for(ws.recv(), timeout=2.0))
+                self.assertIsNone(extra["estado"])
+                self.assertEqual(extra["nivel_usuario"], 0.33)
+                self.assertEqual(srv._current_state, "hablando")
+
+                # 4. Mensaje no-JSON no tumba el servidor; luego comando JSON válido sí llega
+                await ws.send("esto no es json")
+                await ws.send(json.dumps({"accion": "confirmar_accion", "id": "req1", "aprobado": True}))
+                await asyncio.wait_for(cmd_event.wait(), timeout=2.0)
+
+                self.assertEqual(len(received_commands), 1)
+                self.assertEqual(received_commands[0]["accion"], "confirmar_accion")
+                self.assertTrue(received_commands[0]["aprobado"])
+        finally:
+            await srv.stop()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sora</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./node_modules/three/build/three.module.js",
+          "three/addons/": "./node_modules/three/examples/jsm/",
+          "@pixiv/three-vrm": "./node_modules/@pixiv/three-vrm/lib/three-vrm.module.min.js",
+          "@pixiv/three-vrm-animation": "./node_modules/@pixiv/three-vrm-animation/lib/three-vrm-animation.module.min.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="stage" class="visible">
+      <canvas id="petCanvas" width="620" height="760"></canvas>
+      
+      <!-- Burbuja flotante de diálogo estilo anime/manga -->
+      <div id="dialogBubble" class="dialog-bubble hidden">
+        <div id="dialogText" class="dialog-text"></div>
+      </div>
+
+      <!-- Insignia de estado del agente -->
+      <div id="stateBadge" class="badge hidden">Escuchando...</div>
+
+      <!-- HUD de telemetría y depuración en vivo (Tecla D) -->
+      <div id="debugHud" class="debug-hud hidden">
+        <div class="debug-title">Sora Live Telemetry</div>
+        <div id="debugContent" class="debug-content"></div>
+      </div>
+
+      <!-- Barra de escritura rápida flotante -->
+      <div id="quickChatBar" class="chat-bar collapsed">
+        <button id="btnToggleChat" class="chat-toggle-btn" title="Escribir instrucción">
+          <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+        </button>
+        <div class="chat-input-wrapper">
+          <input
+            id="quickTextInput"
+            type="text"
+            placeholder="Escribe una instrucción... (Enter)"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button id="btnSendText" class="chat-send-btn" title="Enviar instrucción">
+            <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="renderer.js"></script>
+  </body>
+</html>

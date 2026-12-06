@@ -1,0 +1,17 @@
+{
+  "name": "asistente-frontend-pet",
+  "version": "1.0.0",
+  "description": "Mascota 2D transparente de escritorio en Electron para el asistente local",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^33.2.0"
+  },
+  "dependencies": {
+    "@pixiv/three-vrm": "^3.5.5",
+    "@pixiv/three-vrm-animation": "^3.5.5",
+    "three": "^0.187.0"
+  }
+}

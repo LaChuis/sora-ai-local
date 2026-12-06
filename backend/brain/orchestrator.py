@@ -1,0 +1,253 @@
+"""Orquestador cognitivo jerárquico (Niveles 0, 1, 2 y 3) con fillers paralelos y estado sentimental."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import time
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+
+from audio.filler_manager import FillerManager
+from brain.architect_client import ArchitectBrain
+from brain.ollama_client import OllamaClient, OllamaError
+from brain.semantic_router import RoutingDecision, SemanticRouter
+from memory.companion_store import CompanionStore
+from tools.fast_router import try_fast_intent
+from tools.local_tools import LocalTools
+
+logger = logging.getLogger(__name__)
+
+StatePublisher = Callable[[str, str | None], Awaitable[None]]
+SpeakFn = Callable[[str], Awaitable[None]]
+
+_EMOTION_REGEX = re.compile(r"^\s*\[([a-zA-Z0-9_]+)\]\s*")
+
+_VALID_EMOTIONS: dict[str, str] = {
+    "alegre": "celebrando",
+    "celebrando": "celebrando",
+    "victoria": "celebrando",
+    "feliz": "celebrando",
+    "pensando": "pensando",
+    "pensando_arquitectura": "pensando_arquitectura",
+    "timida": "timida",
+    "tímida": "timida",
+    "apenada": "timida",
+    "explicando": "explicando",
+    "senalar": "explicando",
+    "señalar": "explicando",
+    "confundido": "confundido",
+    "confundida": "confundido",
+    "asentir": "asentir",
+    "negar": "negar",
+    "hablando": "hablando",
+    "programando": "programando",
+    "navegando_web": "navegando_web",
+    "alerta_sistema": "alerta_sistema",
+    "dormida": "modo_gaming_dormida",
+    "modo_gaming_dormida": "modo_gaming_dormida",
+    "neutral": "hablando",
+}
+
+
+class CognitiveOrchestrator:
+    """Coordina Fast-Router -> Nivel 0 Triage -> Nivel 1/2/3 con muletillas y estado sentimental."""
+
+    def __init__(
+        self,
+        router: SemanticRouter,
+        fast_brain: OllamaClient,
+        architect: ArchitectBrain,
+        tools: LocalTools,
+        companion: CompanionStore | None = None,
+        base_dir: Path | None = None,
+    ) -> None:
+        self.router = router
+        self.fast_brain = fast_brain
+        self.architect = architect
+        self.tools = tools
+        self.companion = companion
+        base = base_dir or Path(__file__).resolve().parent.parent
+        self.filler_manager = FillerManager(base)
+
+    async def close(self) -> None:
+        await self.router.close()
+        await self.fast_brain.close()
+        await self.architect.close()
+
+    def _parse_emotion(self, text: str) -> tuple[str, str]:
+        match = _EMOTION_REGEX.match(text)
+        if match:
+            raw_tag = match.group(1).lower()
+            visual_state = _VALID_EMOTIONS.get(raw_tag, "hablando")
+            clean_text = text[match.end() :].strip()
+            return visual_state, clean_text
+        return "hablando", text.strip()
+
+    def _update_companion_affection(self, user_text: str, reply: str) -> None:
+        if not self.companion:
+            return
+        self.companion.record_interaction()
+        lowered = user_text.lower()
+        if any(
+            c in lowered
+            for c in (
+                "gracias",
+                "te quiero",
+                "linda",
+                "hermosa",
+                "buen trabajo",
+                "excelente",
+                "te amo",
+                "eres genial",
+                "genial",
+            )
+        ):
+            self.companion.adjust_affection(3, "cumplido")
+        else:
+            self.companion.adjust_affection(1, "conversacion")
+
+    async def handle_turn(
+        self,
+        user_text: str,
+        publish_state: StatePublisher,
+        speak_text: SpeakFn,
+        speak_stream: Callable[[], Awaitable[str]] | None = None,
+        play_wav: Callable[[Path], Awaitable[None]] | None = None,
+    ) -> str:
+        """Procesa un turno completo minimizando silencios > 1s."""
+        t0 = time.perf_counter()
+
+        # 0. Atajo determinista (<5 ms)
+        fast_reply = try_fast_intent(user_text, self.tools)
+        if fast_reply is not None:
+            logger.info("FastRouter (%.2fs): %s", time.perf_counter() - t0, fast_reply)
+            visual_state, clean_fast = self._parse_emotion(fast_reply)
+            self._update_companion_affection(user_text, clean_fast)
+            await publish_state(visual_state, clean_fast)
+            await speak_text(clean_fast)
+            return clean_fast
+
+        # 1. Nivel 0: Corteza Prefrontal (Router Semántico JSON)
+        decision: RoutingDecision = await self.router.classify(user_text)
+        logger.info(
+            "Router Nivel 0 (%.2fs) -> %s (complejidad=%d, tools=%s)",
+            time.perf_counter() - t0,
+            decision.ruta_seleccionada,
+            decision.complejidad_logica,
+            decision.requiere_herramientas,
+        )
+
+        # 2. Nivel 1: Charla rápida o herramientas simples (streaming directo)
+        if decision.ruta_seleccionada == "NIVEL_1_RAPIDO":
+            streamed = False
+            if speak_stream is not None and not self.fast_brain.needs_tools(user_text):
+                # La conversación simple puede empezar a hablar mientras Ollama genera.
+                raw_reply = await speak_stream()
+                streamed = bool(raw_reply.strip())
+                if not raw_reply.strip():
+                    raw_reply = await self.fast_brain.chat(user_text)
+            elif self.fast_brain.needs_tools(user_text):
+                raw_reply = await self.fast_brain.chat(user_text)
+                if "error" in raw_reply.lower() or "traceback" in raw_reply.lower():
+                    raw_reply = await self.architect.escalate(user_text, raw_reply)
+            else:
+                raw_reply = await self.fast_brain.chat(user_text)
+
+            visual_state, clean_reply = self._parse_emotion(raw_reply)
+            self._update_companion_affection(user_text, clean_reply)
+            # Publicar estado visual inmediato (< 50ms)
+            await publish_state(visual_state, clean_reply)
+            if not streamed:
+                await speak_text(clean_reply)
+            return clean_reply
+
+        # 3. Nivel 2 (Operativo) o Nivel 3 (Arquitecto): disparar filler instantáneo
+        cat = (
+            "programando"
+            if (
+                "browser_use" in decision.requiere_herramientas
+                or "filesystem_code" in decision.requiere_herramientas
+                or self.fast_brain.needs_tools(user_text)
+            )
+            else "pensando"
+        )
+        visual_state = (
+            "pensando_arquitectura"
+            if decision.ruta_seleccionada == "NIVEL_3_ARQUITECTO"
+            else ("navegando_web" if "browser_use" in decision.requiere_herramientas else "programando")
+        )
+        await publish_state(visual_state, decision.respuesta_filler)
+
+        # Reproducir muletilla de audio al milisegundo 0 para ocultar el retraso de computación
+        filler_wav = self.filler_manager.get_filler_path(cat)
+        filler_task: asyncio.Task[None] | None = None
+        if filler_wav and play_wav is not None:
+            filler_task = asyncio.create_task(play_wav(filler_wav))
+        elif decision.respuesta_filler:
+            filler_task = asyncio.create_task(speak_text(decision.respuesta_filler))
+
+        async def run_heavy() -> str:
+            if decision.ruta_seleccionada == "NIVEL_3_ARQUITECTO":
+                # En Nivel 3 siempre mantenemos acceso real a herramientas
+                if (
+                    any(
+                        t in decision.requiere_herramientas
+                        for t in (
+                            "filesystem_code",
+                            "terminal_runner",
+                            "os_control",
+                            "browser_use",
+                            "vision_screen",
+                            "documents",
+                            "app_control",
+                            "task_planner",
+                        )
+                    )
+                    or self.fast_brain.needs_tools(user_text)
+                    or self.architect.cfg.mode == "local_ollama"
+                ):
+                    if "browser_use" in decision.requiere_herramientas:
+                        await publish_state("navegando_web", None)
+                    else:
+                        await publish_state("programando", None)
+                    res = await self.fast_brain.chat(
+                        user_text,
+                        force_tools=True,
+                        model_override=self.architect.cfg.local_model,
+                        max_steps=8,
+                    )
+                    if "código de salida: 1" in res.lower() or "traceback" in res.lower():
+                        return await self.architect.escalate(user_text, res)
+                    return res
+                return await self.architect.solve(user_text)
+
+            # Nivel 2 Operativo: siempre con TODAS las herramientas habilitadas
+            try:
+                res = await self.fast_brain.chat(user_text, force_tools=True, max_steps=8)
+                if "error" in res.lower() or "traceback" in res.lower():
+                    return await self.architect.escalate(user_text, res)
+                return res
+            except OllamaError as exc:
+                return await self.architect.escalate(user_text, str(exc))
+
+        heavy_task = asyncio.create_task(run_heavy())
+        raw_final_reply = await heavy_task
+
+        if filler_task is not None and not filler_task.done():
+            # Esperar pacíficamente que el audio de la muletilla concluya
+            await asyncio.gather(filler_task, return_exceptions=True)
+
+        visual_state, clean_final = self._parse_emotion(raw_final_reply)
+        self._update_companion_affection(user_text, clean_final)
+        logger.info(
+            "Respuesta %s (%.2fs) [Emoción: %s]: %s",
+            decision.ruta_seleccionada,
+            time.perf_counter() - t0,
+            visual_state,
+            clean_final,
+        )
+        await publish_state(visual_state, clean_final)
+        await speak_text(clean_final)
+        return clean_final
