@@ -5,8 +5,18 @@ import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import { VRMAnimationLoaderPlugin, createVRMAnimationClip } from "@pixiv/three-vrm-animation";
 import { VrmPoseAnimator } from "./vrm_animator.js";
 import { AudioEnvelope } from "./anim/audio.js";
+import { Avatar2DRenderer } from "./anim/avatar2d.js";
+import { Live2DRenderer } from "./anim/live2d.js";
+import { MorphExpressionController } from "./anim/morph_expressions.js";
+import { createUniversalVrmAdapter } from "./anim/rig_adapter.js";
+import { isDollLimbZone } from "./anim/doll_ik.js";
 
 const canvas = document.getElementById("petCanvas");
+const canvas2d = document.getElementById("pet2dCanvas");
+const canvasLive2d = document.getElementById("petLive2dCanvas");
+const avatar2d = new Avatar2DRenderer(canvas2d);
+const live2d = new Live2DRenderer(canvasLive2d);
+const morphController = new MorphExpressionController();
 const stage = document.getElementById("stage");
 const stateBadge = document.getElementById("stateBadge");
 const dialogBubble = document.getElementById("dialogBubble");
@@ -103,7 +113,7 @@ let style = {
 };
 
 // --- Escena Three.js con encuadre amplio de alta definición ---
-const VIEW_WIDTH = 620;
+const VIEW_WIDTH = 800;
 const VIEW_HEIGHT = 760;
 
 const renderer = new THREE.WebGLRenderer({
@@ -197,11 +207,14 @@ avatarRoot.add(hitboxMesh);
 let currentVrm = null;
 let loadedVrmPath = "";
 let fallbackRig = null;
+let genericBoneRig = null;
 const vrmAnimator = new VrmPoseAnimator();
 
 function clearAvatarRoot() {
+  morphController.clear();
+  genericBoneRig = null;
   if (currentVrm) {
-    VRMUtils.deepDispose(currentVrm.scene);
+    try { VRMUtils.deepDispose(currentVrm.scene); } catch {}
     currentVrm = null;
   }
   while (avatarRoot.children.length > 0) {
@@ -345,9 +358,21 @@ function updateCameraAndFraming() {
 
   avatarRoot.scale.setScalar(scale);
   avatarRoot.updateMatrixWorld(true);
+  vrmAnimator?.setRuntimeScale?.(scale);
 
-  const aspect = camera.aspect || (620 / 760);
+  const aspect = camera.aspect || (VIEW_WIDTH / VIEW_HEIGHT);
   const vFovRad = THREE.MathUtils.degToRad(camera.fov);
+
+  // Ajustar desplazamiento lateral permitido de la caminata según el modo de cámara y zoom
+  let roamLimit = 0.14;
+  if (cameraMode === "portrait" || zoom > 1.35) {
+    roamLimit = 0.0;
+  } else if (cameraMode === "medium") {
+    roamLimit = 0.045;
+  } else {
+    roamLimit = Math.max(0.03, 0.14 / Math.max(1.0, zoom));
+  }
+  vrmAnimator?.setRoamBounds?.(roamLimit);
 
   if (currentVrm) {
     currentVrm.scene.updateMatrixWorld(true);
@@ -382,6 +407,8 @@ function updateCameraAndFraming() {
       localHipsY = (hp.y - avatarRoot.position.y) / (avatarRoot.scale.y || 1.0);
     }
 
+    const restHalfWidth = currentVrm.scene.userData.restHalfWidth || 0.46;
+
     // Coordenadas absolutas escaladas
     const headWorldY = localHeadY * scale;
     const headTop = (localHeadY + 0.24) * scale; // Coronilla y peinado superior
@@ -391,22 +418,25 @@ function updateCameraAndFraming() {
     let targetBottom, targetTop, baseDist, centerY;
 
     if (cameraMode === "portrait") {
-      // Modo Retrato / Primer Plano: Enfocado al rostro y hombros
-      targetBottom = headWorldY - 0.28 * scale;
-      targetTop = headTop + 0.08 * scale;
+      // Modo Retrato / Primer Plano: Enfocado al rostro y hombros con margen lateral amplio
+      targetBottom = headWorldY - 0.30 * scale;
+      targetTop = headTop + 0.10 * scale;
       const neededHeight = targetTop - targetBottom;
-      baseDist = (neededHeight / 2) / Math.tan(vFovRad / 2);
+      const neededWidth = Math.max(0.78 * scale, neededHeight * 0.95);
+      const distH = (neededHeight / 2) / Math.tan(vFovRad / 2);
+      const distW = (neededWidth / 2) / (Math.tan(vFovRad / 2) * aspect);
+      baseDist = Math.max(distH, distW);
       const finalDist = baseDist / zoom;
       const halfH = finalDist * Math.tan(vFovRad / 2);
       centerY = targetBottom + halfH + offsetY;
       camera.position.set(0, centerY, finalDist);
       camera.lookAt(0, centerY, 0);
     } else if (cameraMode === "medium") {
-      // Modo Plano Medio / Busto: Cintura hacia arriba
+      // Modo Plano Medio / Busto: Cintura hacia arriba sin recortar hombros ni coletas
       targetBottom = hipsWorldY - 0.14 * scale;
       targetTop = headTop + 0.10 * scale;
       const neededHeight = targetTop - targetBottom;
-      const neededWidth = neededHeight * 0.58;
+      const neededWidth = Math.max(1.06 * scale, restHalfWidth * 2.10 * scale, neededHeight * 0.85);
       const distH = (neededHeight / 2) / Math.tan(vFovRad / 2);
       const distW = (neededWidth / 2) / (Math.tan(vFovRad / 2) * aspect);
       baseDist = Math.max(distH, distW);
@@ -417,10 +447,9 @@ function updateCameraAndFraming() {
       camera.lookAt(0, centerY, 0);
     } else {
       // Modo Cuerpo Completo (Default): Suelo apoyado exactamente en la barra de tareas
-      // Calculamos la distancia base para escala nominal 1.0x para que variar la escala
-      // realmente reduzca o amplíe el tamaño del personaje en la ventana sin que la cámara compense
-      const nominalHeight = Math.max(1.35, localHeadY + 0.36 - localFeetY);
-      const nominalWidth = Math.max(0.85, nominalHeight * 0.46);
+      // Calculamos ancho real del avatar + margen para coletas/brazos para evitar cortes contra los bordes
+      const nominalHeight = Math.max(1.38, localHeadY + 0.38 - localFeetY);
+      const nominalWidth = Math.max(1.18, restHalfWidth * 2.25, nominalHeight * 0.64);
 
       const distH = (nominalHeight / 2) / Math.tan(vFovRad / 2);
       const distW = (nominalWidth / 2) / (Math.tan(vFovRad / 2) * aspect);
@@ -527,6 +556,13 @@ const MIXAMO_TO_VRM_MAP = {
   RightToeBase: "rightToes",
 };
 
+function cleanMixamoBoneName(name) {
+  return (name || "")
+    .replace(/^[^:|]*:/, "")
+    .replace(/^mixamorig[:_]?/i, "")
+    .replace(/^armature[:_]?/i, "");
+}
+
 function retargetMixamoClip(fbxAsset, vrm) {
   if (!fbxAsset || !vrm) return null;
   const fbxClip = fbxAsset.animations ? fbxAsset.animations[0] : fbxAsset;
@@ -536,16 +572,20 @@ function retargetMixamoClip(fbxAsset, vrm) {
   const isVRM0 = (vrm.meta?.metaVersion === "0");
   const retargetedTracks = [];
 
-  // Mapeo dinámico del inverso de la pose de reposo (bind pose) de cada hueso Mixamo.
-  // En Mixamo, huesos como UpLeg (muslos) tienen una rotación en reposo de 180° en Z y hombros/pies
-  // tienen compensaciones de ejes. Sin este delta (Q * Q_rest^-1), las extremidades se retuercen.
+  // Precomputar bind-pose local inversa y rotación mundial del padre para conjugar
+  // los ejes locales propios de Mixamo (ej. UpLeg a 180° en Z, Arm a 90°) al espacio Y-up de VRM.
   const restQuatInverses = new Map();
+  const parentWorldRests = new Map();
   if (fbxGroup) {
+    fbxGroup.updateMatrixWorld(true);
     fbxGroup.traverse((obj) => {
-      if (obj.isBone && /mixamorig/i.test(obj.name)) {
-        const cleanName = obj.name.replace(/^mixamorig[:_]?/i, "").replace(/^(armature[:_]?)/i, "");
+      if (obj.isBone) {
+        const cleanName = cleanMixamoBoneName(obj.name);
         if (!restQuatInverses.has(cleanName)) {
           restQuatInverses.set(cleanName, obj.quaternion.clone().invert());
+          const pWorld = new THREE.Quaternion();
+          if (obj.parent) obj.parent.getWorldQuaternion(pWorld);
+          parentWorldRests.set(cleanName, pWorld);
         }
       }
     });
@@ -565,17 +605,18 @@ function retargetMixamoClip(fbxAsset, vrm) {
   }
 
   // Las coordenadas de posición de Mixamo siempre vienen en centímetros.
-  // Convertimos a metros (0.01) y escalamos proporcionalmente según la altura de cadera del VRM
   const fbxHipsYMeters = Math.abs(fbxFirstHipsY) * 0.01;
   const motionHeightScale = fbxHipsYMeters > 0.35 ? (vrmHipsY / fbxHipsYMeters) : (vrmHipsY / 1.0);
 
+  const q = new THREE.Quaternion();
+  const pWorldInv = new THREE.Quaternion();
+
   for (const track of fbxClip.tracks) {
-    const rawBone = track.name.split(".")[0].replace(/^mixamorig[:_]?/i, "").replace(/^(armature[:_]?)/i, "");
+    const rawBone = cleanMixamoBoneName(track.name.split(".")[0]);
     let vrmBoneName = MIXAMO_TO_VRM_MAP[rawBone];
     if (!vrmBoneName) continue;
 
     let boneNode = vrm.humanoid?.getNormalizedBoneNode(vrmBoneName);
-    // Si el avatar no tiene upperChest (común en VRM 0 y 1 básicos), transferimos el movimiento al chest
     if (!boneNode && vrmBoneName === "upperChest") {
       vrmBoneName = "chest";
       boneNode = vrm.humanoid?.getNormalizedBoneNode("chest");
@@ -585,16 +626,18 @@ function retargetMixamoClip(fbxAsset, vrm) {
     const prop = track.name.split(".").pop();
     if (prop === "quaternion") {
       const restInv = restQuatInverses.get(rawBone);
+      const pWorld = parentWorldRests.get(rawBone);
+      if (pWorld) pWorldInv.copy(pWorld).invert();
       const values = new Float32Array(track.values.length);
-      const q = new THREE.Quaternion();
 
       for (let i = 0; i < track.values.length; i += 4) {
         q.set(track.values[i], track.values[i + 1], track.values[i + 2], track.values[i + 3]);
         if (restInv) {
-          // Descontar la pose de reposo del hueso Mixamo para obtener la rotación humana neta
           q.multiply(restInv);
         }
-        // En VRM 0.0, el rig normalizado invierte los ejes X y Z (convención oficial three-vrm)
+        if (pWorld) {
+          q.premultiply(pWorld).multiply(pWorldInv);
+        }
         if (isVRM0) {
           q.x = -q.x;
           q.z = -q.z;
@@ -619,7 +662,6 @@ function retargetMixamoClip(fbxAsset, vrm) {
         const y = track.values[i + 1] * 0.01 * motionHeightScale;
         const z = track.values[i + 2] * 0.01 * motionHeightScale;
 
-        // En VRM 0.0, la traslación de cadera en X y Z se invierte para coincidir con la orientación frontal
         values[i] = isVRM0 ? -x : x;
         values[i + 1] = y;
         values[i + 2] = isVRM0 ? -z : z;
@@ -785,6 +827,7 @@ function stopVrmaAnimation(crossFadeDuration = 0.3) {
         currentPlayingClipName = "";
         if (vrmAnimator) {
           vrmAnimator.isAnimationClipPlaying = false;
+          if (currentVrm) vrmAnimator.syncSpringsFromPose(currentVrm);
         }
       }
     }, crossFadeDuration * 1000);
@@ -805,13 +848,241 @@ function syncAnimationWithState(state) {
   }
 }
 
+function isLive2dModelPath(filePath) {
+  return Boolean(filePath && filePath.toLowerCase().endsWith(".model3.json"));
+}
+
+function isGeneric3dModelPath(filePath) {
+  if (!filePath) return false;
+  const lower = filePath.toLowerCase();
+  return lower.endsWith(".fbx") || lower.endsWith(".glb");
+}
+
+function is2dAvatarPath(filePath) {
+  if (!filePath || isLive2dModelPath(filePath) || isGeneric3dModelPath(filePath)) return false;
+  const lower = filePath.toLowerCase();
+  if (/\.(png|webp|gif|jpg|jpeg|json)$/i.test(lower)) return true;
+  if (!lower.endsWith(".vrm")) return true;
+  return false;
+}
+
 async function loadVrmFromPath(filePath) {
   if (!filePath) {
+    avatar2d.clear();
+    live2d.clear();
+    if (canvas2d) canvas2d.style.display = "none";
+    if (canvasLive2d) canvasLive2d.style.display = "none";
     loadedVrmPath = "";
     buildFallback3DAvatar();
     showSora();
     return;
   }
+
+  if (isLive2dModelPath(filePath)) {
+    try {
+      const desc = await window.petAPI?.loadLive2dModel?.(filePath);
+      const res = await live2d.loadModel(desc);
+      if (res?.ok) {
+        avatar2d.clear();
+        clearAvatarRoot();
+        renderer.clear();
+        if (canvas2d) canvas2d.style.display = "none";
+        if (canvasLive2d) canvasLive2d.style.display = "block";
+        loadedVrmPath = filePath;
+        showSora();
+        console.log(`[PET] Modelo Live2D cargado exitosamente: ${filePath.split(/[\\/]/).pop()}`);
+        return;
+      }
+      if (res?.missingCore) {
+        showDialog("Falta live2dcubismcore.min.js para modelos Live2D (.moc3). Instálalo desde el Panel de Control.", 6500);
+      } else {
+        showDialog(`No se pudo cargar Live2D: ${res?.error || "error desconocido"}`, 5000);
+      }
+    } catch (err) {
+      console.warn("No se pudo cargar modelo Live2D:", err);
+    }
+    if (!avatarRoot && !avatar2d.active) buildFallback3DAvatar();
+    showSora();
+    return;
+  }
+
+  if (is2dAvatarPath(filePath)) {
+    try {
+      const desc = await window.petAPI?.load2dAvatar?.(filePath);
+      const ok = await avatar2d.loadFromDescriptor(desc);
+      if (ok) {
+        live2d.clear();
+        clearAvatarRoot();
+        renderer.clear();
+        if (canvasLive2d) canvasLive2d.style.display = "none";
+        if (canvas2d) canvas2d.style.display = "block";
+        loadedVrmPath = filePath;
+        showSora();
+        console.log(`[PET] Avatar 2D cargado exitosamente: ${filePath.split(/[\\/]/).pop()}`);
+        return;
+      }
+    } catch (err) {
+      console.warn("No se pudo cargar como avatar 2D:", err);
+    }
+    buildFallback3DAvatar();
+    showSora();
+    return;
+  }
+
+  avatar2d.clear();
+  live2d.clear();
+  if (canvas2d) canvas2d.style.display = "none";
+  if (canvasLive2d) canvasLive2d.style.display = "none";
+
+  if (isGeneric3dModelPath(filePath)) {
+    try {
+      const info = await window.petAPI?.load3dAssetInfo?.(filePath);
+      if (!info?.url) throw new Error("No se pudo resolver el archivo 3D.");
+
+      const manager = new THREE.LoadingManager();
+      const texMap = info.textureMap || {};
+      manager.setURLModifier((reqUrl) => {
+        if (!reqUrl || reqUrl.startsWith("data:") || reqUrl.startsWith("blob:") || reqUrl.startsWith("file:")) {
+          return reqUrl;
+        }
+        const cleanBase = reqUrl.split(/[\\/]/).pop()?.split("?")[0]?.toLowerCase();
+        if (cleanBase && texMap[cleanBase]) return texMap[cleanBase];
+        return reqUrl;
+      });
+
+      let root = null;
+      if (info.ext === ".fbx") {
+        root = await new FBXLoader(manager).loadAsync(info.url);
+      } else {
+        const gltf = await new GLTFLoader(manager).loadAsync(info.url);
+        root = gltf.scene;
+      }
+
+      clearAvatarRoot();
+      const matMap = info.materialMap || {};
+      const texLoader = new THREE.TextureLoader(manager);
+      const texCache = new Map();
+      const getTex = (url) => {
+        if (!url) return null;
+        if (!texCache.has(url)) {
+          const t = texLoader.load(url);
+          t.colorSpace = THREE.SRGBColorSpace;
+          texCache.set(url, t);
+        }
+        return texCache.get(url);
+      };
+
+      const box = new THREE.Box3().setFromObject(root);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+      const targetHeight = 1.55;
+      const scaleFactor = size.y > 0.001 ? targetHeight / size.y : 1.0;
+      root.scale.multiplyScalar(scaleFactor);
+      root.position.set(-center.x * scaleFactor, -box.min.y * scaleFactor, -center.z * scaleFactor);
+
+      const bonesFound = { hips: null, spine: null, chest: null, neck: null, head: null, armL: null, armR: null };
+      root.traverse((obj) => {
+        obj.frustumCulled = false;
+
+        if (obj.isBone) {
+          const bname = (obj.name || "").toLowerCase();
+          if (/(left_?upper_?arm|upperarm_?l|leftarm|arm_?l|l_?upperarm|shoulder\.l|upper_arm\.l)/i.test(bname)) {
+            obj.rotation.z += 1.16;
+            if (!bonesFound.armL) bonesFound.armL = obj;
+          } else if (/(right_?upper_?arm|upperarm_?r|rightarm|arm_?r|r_?upperarm|shoulder\.r|upper_arm\.r)/i.test(bname)) {
+            obj.rotation.z -= 1.16;
+            if (!bonesFound.armR) bonesFound.armR = obj;
+          } else if (!bonesFound.hips && /\bhips?\b|pelvis/i.test(bname)) {
+            bonesFound.hips = obj;
+          } else if (!bonesFound.spine && /\bspine\b/i.test(bname)) {
+            bonesFound.spine = obj;
+          } else if (!bonesFound.chest && /chest|upper_?chest|spine2/i.test(bname)) {
+            bonesFound.chest = obj;
+          } else if (!bonesFound.neck && /\bneck\b/i.test(bname)) {
+            bonesFound.neck = obj;
+          } else if (!bonesFound.head && /\bhead\b/i.test(bname)) {
+            bonesFound.head = obj;
+          }
+        }
+
+        if (obj.isMesh && obj.material) {
+          const origMats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          const fixedMats = origMats.map((m) => {
+            const key = (m.name || "").trim().toLowerCase();
+            const unityMat = matMap[key];
+            const map = (unityMat?.texUrl ? getTex(unityMat.texUrl) : null) || m.map || null;
+            const col = unityMat?.color
+              ? new THREE.Color(unityMat.color[0], unityMat.color[1], unityMat.color[2])
+              : (map ? new THREE.Color(1, 1, 1) : (m.color ? m.color.clone() : new THREE.Color(0.85, 0.85, 0.85)));
+            if (!map && col.r < 0.05 && col.g < 0.05 && col.b < 0.05) {
+              col.setRGB(0.82, 0.82, 0.85);
+            }
+            return new THREE.MeshStandardMaterial({
+              name: m.name,
+              map,
+              color: col,
+              roughness: 0.88,
+              metalness: 0.0,
+              transparent: Boolean(m.transparent || map),
+              alphaTest: map ? 0.15 : 0.0,
+              side: THREE.DoubleSide,
+            });
+          });
+          obj.material = Array.isArray(obj.material) ? fixedMats : fixedMats[0];
+        }
+      });
+
+      const snapshotBaseRot = (bone) => (bone ? bone.rotation.clone() : null);
+      genericBoneRig = {
+        root,
+        bones: bonesFound,
+        baseRot: {
+          hips: snapshotBaseRot(bonesFound.hips),
+          spine: snapshotBaseRot(bonesFound.spine),
+          chest: snapshotBaseRot(bonesFound.chest),
+          neck: snapshotBaseRot(bonesFound.neck),
+          head: snapshotBaseRot(bonesFound.head),
+          armL: snapshotBaseRot(bonesFound.armL),
+          armR: snapshotBaseRot(bonesFound.armR),
+        },
+      };
+
+      avatarRoot.add(root);
+      loadedVrmPath = filePath;
+      const boundCount = morphController.bind(root);
+
+      // Conectar al adaptador humanoide universal para heredar todas las poses, caminata, Doll IK y caída
+      const adapter = createUniversalVrmAdapter(root);
+      if (adapter) {
+        currentVrm = adapter;
+        genericBoneRig = null;
+        try {
+          root.updateMatrixWorld(true);
+          const rawBox = new THREE.Box3().setFromObject(root);
+          root.userData.restHalfWidth = THREE.MathUtils.clamp((rawBox.max.x - rawBox.min.x) * 0.42, 0.44, 0.68);
+        } catch {
+          root.userData.restHalfWidth = 0.48;
+        }
+        vrmAnimator.attachVrm(adapter, scene, camera, typeof style.scale === "number" ? style.scale : 1.0);
+        vrmAnimator.triggerAppear();
+        console.log(`[PET] Modelo ${info.ext.toUpperCase()} conectado al animador humanoide universal (${boundCount} blendshapes).`);
+      } else {
+        console.log(`[PET] Modelo ${info.ext.toUpperCase()} cargado en modo básico (${boundCount} blendshapes faciales).`);
+      }
+
+      updateCameraAndFraming();
+      showSora();
+      return;
+    } catch (err) {
+      console.warn("Error cargando modelo FBX/GLB:", err);
+      buildFallback3DAvatar();
+      showSora();
+      return;
+    }
+  }
+
   if (loadedVrmPath === filePath && currentVrm) {
     updateCameraAndFraming();
     showSora();
@@ -893,6 +1164,15 @@ async function loadVrmFromPath(filePath) {
           avatarRoot.add(vrm.scene);
           currentVrm = vrm;
           loadedVrmPath = filePath;
+          try {
+            vrm.scene.updateMatrixWorld(true);
+            const rawBox = new THREE.Box3().setFromObject(vrm.scene);
+            const rawWidth = rawBox.max.x - rawBox.min.x;
+            // Excluimos el exceso de envergadura de brazos en T-pose (multiplicador 0.42), conservando ancho de coletas/faldas
+            vrm.scene.userData.restHalfWidth = THREE.MathUtils.clamp(rawWidth * 0.42, 0.44, 0.68);
+          } catch {
+            vrm.scene.userData.restHalfWidth = 0.48;
+          }
           vrmAnimator.attachVrm(vrm, scene, camera, typeof style.scale === "number" ? style.scale : 1.0);
           vrmAnimator.triggerAppear();
           reloadAnimationsForModel(vrm);
@@ -969,6 +1249,7 @@ function scheduleHideInRest() {
 
 function updateStateUI() {
   const labels = {
+    wake_detected: "Te escucho...",
     escuchando: "Escuchando...",
     pensando: "Pensando...",
     pensando_arquitectura: "Analizando arquitectura...",
@@ -1033,6 +1314,19 @@ function connectWebSocket() {
         showDialog(data.texto, 8500);
       } else if (data.estado === "hablando" && typeof data.texto === "string" && data.texto) {
         showDialog(data.texto, 6500);
+      }
+
+      if (data.estado === "wake_detected") {
+        showSora();
+        if (avatar2d.active) {
+          avatar2d.triggerTapReaction();
+        } else if (live2d.active) {
+          live2d.triggerTapReaction();
+        } else {
+          vrmAnimator?.triggerTapReaction?.();
+          rimLight.intensity = 3.2;
+          setTimeout(() => { rimLight.intensity = 1.8; }, 450);
+        }
       }
 
       if (data.estado && data.estado !== "chat_respuesta") {
@@ -1156,8 +1450,7 @@ function applyTestAnimation(animName) {
     updateStateUI();
     resetAfter(3500);
   } else if (animName === "estirarse") {
-    if (vrmAnimator?.scheduler) vrmAnimator.scheduler.triggerActivity("idle_stretch");
-    backendState = "idle";
+    backendState = "estirarse";
     customBadgeText = "Estirándose... ✨";
     updateStateUI();
     resetAfter(4500);
@@ -1264,6 +1557,12 @@ window.petAPI.onStyleUpdate((nextStyle) => {
       vrmAnimator.triggerManualWalk();
     }
   }
+  if (nextStyle.keepDollPose !== undefined) {
+    vrmAnimator?.setKeepDollPose?.(Boolean(nextStyle.keepDollPose));
+  }
+  if (nextStyle.clearDollPose) {
+    vrmAnimator?.clearDollPose?.();
+  }
   const vrmPathChanged = nextStyle.vrmPath !== undefined && nextStyle.vrmPath !== style.vrmPath;
   style = { ...style, ...nextStyle };
   if (vrmPathChanged) {
@@ -1286,7 +1585,11 @@ window.petAPI.onStyleUpdate((nextStyle) => {
 
 window.petAPI?.onPetLanded?.((data) => {
   const impact = (data && typeof data.impact === "number") ? data.impact : 1.0;
-  if (vrmAnimator?.triggerDropLanding) {
+  if (avatar2d.active) {
+    avatar2d.triggerDropLanding(impact);
+  } else if (live2d.active) {
+    live2d.triggerDropLanding(impact);
+  } else if (vrmAnimator?.triggerDropLanding) {
     vrmAnimator.triggerDropLanding(impact);
   }
 });
@@ -1296,13 +1599,23 @@ const raycaster = new THREE.Raycaster();
 const mouseVec = new THREE.Vector2();
 
 function getInteractiveHitboxes() {
-  if (vrmAnimator.hitboxes && vrmAnimator.hitboxes.length > 0) {
+  if (currentVrm && vrmAnimator.hitboxes && vrmAnimator.hitboxes.length > 0) {
     return vrmAnimator.hitboxes;
   }
   return [hitboxMesh];
 }
 
 function checkAvatarIntersections(clientX, clientY) {
+  if (avatar2d.active) {
+    return avatar2d.hitTest(clientX, clientY)
+      ? [{ object: { userData: { type: "body" } }, point: null }]
+      : [];
+  }
+  if (live2d.active) {
+    return live2d.hitTest(clientX, clientY)
+      ? [{ object: { userData: { type: "body" } }, point: null }]
+      : [];
+  }
   const rect = canvas.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return [];
   mouseVec.x = ((clientX - rect.left) / rect.width) * 2 - 1;
@@ -1361,9 +1674,18 @@ function checkHeadpatGesture(screenX, hits) {
   return false;
 }
 
-// Mecánica de arrastre físico (Drag & Drop con Inercia) y Rotación 3D
+// Mecánica de arrastre físico (Ventana / Extremidades Doll / Ropa y Pelo) y Rotación 3D
 let isPointerDown = false;
 let isDraggingAvatar = false;
+let isDraggingLimb = false;
+let isDraggingCloth = false;
+let clothDragZone = "";
+let clothDragStartWorldY = 0;
+const clothDragPlane = new THREE.Plane();
+const clothDragRay = new THREE.Ray();
+const clothCamDir = new THREE.Vector3();
+const clothWorldPt = new THREE.Vector3();
+let lastZoneDialogAt = 0;
 let isRotatingAvatar = false;
 let rotateStartX = 0;
 let dragStartX = 0;
@@ -1393,6 +1715,9 @@ canvas.addEventListener("wheel", (e) => {
 canvas.addEventListener("dblclick", (e) => {
   if (e.button === 2 || e.altKey) {
     if (vrmAnimator) vrmAnimator.userRotationY = 0;
+  } else if (e.button === 0 && vrmAnimator?.doll?.hasActivePoses?.()) {
+    vrmAnimator.clearDollPose();
+    showDialog("Pose Doll restablecida", 1600);
   }
 });
 
@@ -1412,8 +1737,64 @@ canvas.addEventListener("pointerdown", (e) => {
     return;
   }
 
-  if (e.button !== 0) return; // Solo clic izquierdo para mover
+  if (e.button !== 0) return;
 
+  // Interacción anatómica proporcional para Live2D y Avatares 2D
+  if ((live2d.active || avatar2d.active) && !e.ctrlKey) {
+    const active2D = live2d.active ? live2d : avatar2d;
+    const z2d = active2D.getZoneAt?.(e.clientX, e.clientY);
+    if (z2d === "skirt") {
+      clothDragZone = "skirt";
+      clothDragStartWorldY = e.clientY;
+      isDraggingCloth = true;
+      try { canvas.setPointerCapture(e.pointerId); } catch {}
+      canvas.classList.add("grabbing");
+      window.petAPI.setIgnoreMouse(false);
+      return;
+    } else if (z2d === "belly") {
+      const trustLevel = parseInt(localStorage.getItem("sora_trust_level") || "50", 10);
+      active2D.triggerZoneReaction?.(trustLevel < 30 ? "belly_defend" : "belly_tickles", 1.5);
+    } else if (z2d === "head") {
+      active2D.triggerTapReaction?.();
+    }
+  }
+
+  const primaryHit = hits[0];
+  const zone = primaryHit?.object?.userData?.type || "body";
+  const allowDollDrag = currentVrm && !e.ctrlKey;
+
+  // 1. Arrastre tipo Doll sobre brazos, manos, piernas o pies
+  if (allowDollDrag && isDollLimbZone(zone) && primaryHit.point) {
+    if (vrmAnimator.startLimbDrag(zone, primaryHit.point, camera)) {
+      isDraggingLimb = true;
+      dragStartX = e.screenX;
+      dragStartY = e.screenY;
+      try { canvas.setPointerCapture(e.pointerId); } catch {}
+      canvas.classList.add("grabbing");
+      window.petAPI.setIgnoreMouse(false);
+      return;
+    }
+  }
+
+  // 2. Arrastre físico directo sobre ropa (falda/cintas) o cabello largo/coletas
+  if (allowDollDrag && (zone === "skirt" || zone === "hair" || zone === "cloth") && primaryHit.point) {
+    camera.getWorldDirection(clothCamDir);
+    clothDragPlane.setFromNormalAndCoplanarPoint(clothCamDir.clone().negate(), primaryHit.point);
+    clothDragZone = zone;
+    clothDragStartWorldY = primaryHit.point.y;
+    isDraggingCloth = true;
+    dragStartX = e.screenX;
+    dragStartY = e.screenY;
+    const trustLevel = parseInt(localStorage.getItem("sora_trust_level") || "50", 10);
+    vrmAnimator.startClothDrag?.(zone, primaryHit.point);
+    vrmAnimator.updateCursorPhysics(primaryHit.point, zone, trustLevel, false, true);
+    try { canvas.setPointerCapture(e.pointerId); } catch {}
+    canvas.classList.add("grabbing");
+    window.petAPI.setIgnoreMouse(false);
+    return;
+  }
+
+  // 3. Arrastre del torso/cabeza (o Ctrl+Clic desde cualquier parte): mover ventana en escritorio
   isPointerDown = true;
   isDraggingAvatar = false;
   dragStartX = e.screenX;
@@ -1442,6 +1823,66 @@ canvas.addEventListener("pointermove", (e) => {
     rotateStartX = e.clientX;
     if (vrmAnimator) {
       vrmAnimator.userRotationY = (vrmAnimator.userRotationY || 0) + dx * 0.015;
+    }
+    return;
+  }
+
+  if (isDraggingLimb) {
+    if (rect.width > 0 && rect.height > 0) {
+      const ndcX = (mx / rect.width) * 2 - 1;
+      const ndcY = -(my / rect.height) * 2 + 1;
+      vrmAnimator.updateLimbDrag(ndcX, ndcY, camera);
+      vrmAnimator.setPointerLook(((mx / rect.width) - 0.5) * 2, ((my / rect.height) - 0.5) * 2, true);
+    }
+    return;
+  }
+
+  if (isDraggingCloth) {
+    if ((live2d.active || avatar2d.active) && !currentVrm) {
+      const active2D = live2d.active ? live2d : avatar2d;
+      const liftedPx = clothDragStartWorldY - e.clientY;
+      if (liftedPx > 14 || (e.movementY || 0) < -2.0) {
+        const trustLevel = parseInt(localStorage.getItem("sora_trust_level") || "50", 10);
+        const reaction =
+          trustLevel < 40 ? "skirt_rejected_angry" : trustLevel < 75 ? "skirt_shy_allow" : "skirt_full_allow";
+        active2D.triggerZoneReaction?.(reaction, 1.8);
+        const now = performance.now();
+        if (now - lastZoneDialogAt > 3000) {
+          lastZoneDialogAt = now;
+          if (reaction === "skirt_rejected_angry") {
+            showDialog("¡¡B-Baka!! ¿¡Qué estás intentando hacer!? (╬ Ò﹏Ó)", 3000);
+          } else if (reaction === "skirt_shy_allow") {
+            showDialog("E-Espera... Da vergüenza... (//ω//)", 2600);
+          }
+        }
+      }
+      return;
+    }
+    if (rect.width > 0 && rect.height > 0) {
+      mouseVec.set((mx / rect.width) * 2 - 1, -(my / rect.height) * 2 + 1);
+      clothDragRay.origin.setFromMatrixPosition(camera.matrixWorld);
+      clothDragRay.direction.set(mouseVec.x, mouseVec.y, 0.5).unproject(camera).sub(clothDragRay.origin).normalize();
+      if (clothDragRay.intersectPlane(clothDragPlane, clothWorldPt)) {
+        const trustLevel = parseInt(localStorage.getItem("sora_trust_level") || "50", 10);
+        const ws = vrmAnimator?.physicsSystem?.worldScale || (style.scale || 1.0);
+        const liftedEnough = (clothWorldPt.y - clothDragStartWorldY) > 0.022 * ws;
+        const isDraggingUp = (e.movementY || 0) < -1.5 || liftedEnough;
+        vrmAnimator.setPointerLook(((mx / rect.width) - 0.5) * 2, ((my / rect.height) - 0.5) * 2, true);
+        const pRes = vrmAnimator.updateCursorPhysics(clothWorldPt, clothDragZone, trustLevel, isDraggingUp, true);
+        const now = performance.now();
+        if (pRes?.reaction && now - lastZoneDialogAt > 3000) {
+          if (pRes.reaction === "skirt_rejected_angry") {
+            lastZoneDialogAt = now;
+            showDialog("¡¡B-Baka!! ¿¡Qué estás intentando hacer!? (╬ Ò﹏Ó)", 3000);
+          } else if (pRes.reaction === "skirt_shy_allow") {
+            lastZoneDialogAt = now;
+            showDialog("E-Espera... Da vergüenza... (//ω//)", 2600);
+          } else if (pRes.reaction === "hair_pull") {
+            lastZoneDialogAt = now;
+            showDialog("¡Jeje, cuidado con mis coletas! (*^▽^*)", 2200);
+          }
+        }
+      }
     }
     return;
   }
@@ -1491,49 +1932,60 @@ canvas.addEventListener("pointermove", (e) => {
     showDialog("¡Jeje, qué lindo! (*^▽^*)", 2500);
   }
 
-  // Detección de interacción física multi-zona con el cursor
+  // Detección de interacción física multi-zona con el cursor (colisor vivo de pelo/ropa al pasar el ratón)
   if (hits.length > 0 && vrmAnimator?.updateCursorPhysics) {
     const primaryHit = hits[0];
     const zone = primaryHit.object?.userData?.type || "body";
-    const dy = e.movementY || 0;
-    const isDraggingUp = dy < -2;
     const trustLevel = parseInt(localStorage.getItem("sora_trust_level") || "50", 10);
-    const pRes = vrmAnimator.updateCursorPhysics(primaryHit.point, zone, trustLevel, isDraggingUp);
-    if (pRes && pRes.reaction) {
+    // Solo el arrastre explícito (isDraggingCloth) activa reacciones de ropa; el hover pasivo solo mueve el colisor
+    const pRes = vrmAnimator.updateCursorPhysics(primaryHit.point, zone, trustLevel, false, false);
+    const now = performance.now();
+    if (pRes && pRes.reaction && now - lastZoneDialogAt > 3200) {
       if (pRes.reaction === "belly_defend") {
+        lastZoneDialogAt = now;
         showDialog("¡Oye! ¡No me toques la pancita! ( >д<)", 2500);
         if (activeWs && activeWs.readyState === WebSocket.OPEN) {
           activeWs.send(JSON.stringify({ accion: "interaccion_anatomica", zona: "belly", reaccion: "belly_defend", confianza_actual: trustLevel }));
         }
       } else if (pRes.reaction === "cosquillas" || pRes.reaction === "belly_tickles") {
+        lastZoneDialogAt = now;
         showDialog("¡Kyahaha! ¡Cosquillas no! (*≧▽≦)", 2500);
         if (activeWs && activeWs.readyState === WebSocket.OPEN) {
           activeWs.send(JSON.stringify({ accion: "interaccion_anatomica", zona: "belly", reaccion: "cosquillas", puntos: 1, confianza_actual: trustLevel }));
         }
       } else if (pRes.reaction === "skirt_rejected_angry") {
+        lastZoneDialogAt = now;
         showDialog("¡¡B-Baka!! ¿¡Qué estás intentando hacer!? (╬ Ò﹏Ó)", 3500);
         if (activeWs && activeWs.readyState === WebSocket.OPEN) {
           activeWs.send(JSON.stringify({ accion: "interaccion_anatomica", zona: "skirt", reaccion: "skirt_rejected_angry", puntos: -5, confianza_actual: trustLevel }));
         }
       } else if (pRes.reaction === "skirt_shy_allow") {
+        lastZoneDialogAt = now;
         showDialog("E-Espera... Da vergüenza... (//ω//)", 3000);
         if (activeWs && activeWs.readyState === WebSocket.OPEN) {
           activeWs.send(JSON.stringify({ accion: "interaccion_anatomica", zona: "skirt", reaccion: "skirt_shy_allow", confianza_actual: trustLevel }));
         }
       } else if (pRes.reaction === "skirt_full_allow") {
+        lastZoneDialogAt = now;
         showDialog("Jeje... travieso, solo porque confío en ti... (⁄ ⁄•⁄ω⁄•⁄ ⁄)", 3000);
         if (activeWs && activeWs.readyState === WebSocket.OPEN) {
           activeWs.send(JSON.stringify({ accion: "interaccion_anatomica", zona: "skirt", reaccion: "skirt_full_allow", confianza_actual: trustLevel }));
         }
       }
     }
+  } else if (vrmAnimator?.updateCursorPhysics) {
+    vrmAnimator.updateCursorPhysics(null, null);
   }
 
-  vrmAnimator.setPointerLook(
-    ((mx / rect.width) - 0.5) * 2,
-    ((my / rect.height) - 0.5) * 2,
-    hit
-  );
+  const lookX = ((mx / rect.width) - 0.5) * 2;
+  const lookY = ((my / rect.height) - 0.5) * 2;
+  if (avatar2d.active) {
+    avatar2d.setPointerLook(lookX, lookY, hit);
+  } else if (live2d.active) {
+    live2d.setPointerLook(lookX, lookY, hit);
+  } else {
+    vrmAnimator.setPointerLook(lookX, lookY, hit);
+  }
 
   if (hit) {
     canvas.classList.add("hover-avatar");
@@ -1550,6 +2002,28 @@ const endPointerInteraction = (e) => {
     canvas.classList.remove("grabbing");
   }
 
+  if (isDraggingLimb) {
+    isDraggingLimb = false;
+    vrmAnimator.endLimbDrag();
+    canvas.classList.remove("grabbing");
+    const totalDist = Math.hypot((e.screenX || 0) - dragStartX, (e.screenY || 0) - dragStartY);
+    if (totalDist < 5) {
+      vrmAnimator.triggerTapReaction();
+    }
+    try { canvas.releasePointerCapture(e.pointerId); } catch {}
+    return;
+  }
+
+  if (isDraggingCloth) {
+    isDraggingCloth = false;
+    clothDragZone = "";
+    vrmAnimator.endClothDrag?.();
+    vrmAnimator.updateCursorPhysics(null, null);
+    canvas.classList.remove("grabbing");
+    try { canvas.releasePointerCapture(e.pointerId); } catch {}
+    return;
+  }
+
   if (!isPointerDown) return;
 
   const totalDist = Math.hypot(e.screenX - dragStartX, e.screenY - dragStartY);
@@ -1559,7 +2033,11 @@ const endPointerInteraction = (e) => {
     vrmAnimator.setDragInertia(false, 0, 0);
     // Soltar en física: si fue levantada, cae por gravedad hacia la barra de tareas
     window.petAPI?.releasePetWindow?.();
-    if (vrmAnimator?.triggerDropLanding) {
+    if (avatar2d.active) {
+      avatar2d.triggerDropLanding();
+    } else if (live2d.active) {
+      live2d.triggerDropLanding();
+    } else if (vrmAnimator?.triggerDropLanding) {
       vrmAnimator.triggerDropLanding();
     }
 
@@ -1575,7 +2053,13 @@ const endPointerInteraction = (e) => {
     }
   } else if (totalDist < 5) {
     // Reacción alegre al hacer un clic limpio sobre el avatar
-    vrmAnimator.triggerTapReaction();
+    if (avatar2d.active) {
+      avatar2d.triggerTapReaction();
+    } else if (live2d.active) {
+      live2d.triggerTapReaction();
+    } else {
+      vrmAnimator.triggerTapReaction();
+    }
   }
 
   isPointerDown = false;
@@ -1783,6 +2267,16 @@ function animate(currentTime = 0) {
     userOnset: userEnvelope.onset,
   };
 
+  if (avatar2d.active) {
+    avatar2d.render(dt, backendState, smoothLevel, audioFrame, style, isDraggingAvatar);
+    return;
+  }
+
+  if (live2d.active) {
+    live2d.render(dt, backendState, smoothLevel, audioFrame, style);
+    return;
+  }
+
   const isBlink = elapsed % 4.2 > 4.08;
 
   if (currentAnimationMixer) {
@@ -1790,15 +2284,47 @@ function animate(currentTime = 0) {
   }
 
   if (vrmAnimator) {
-    vrmAnimator.isAnimationClipPlaying = Boolean(
+    const wasClipPlaying = vrmAnimator.isAnimationClipPlaying;
+    const isClipPlaying = Boolean(
       currentPlayingAction &&
       currentPlayingAction.isRunning() &&
       currentPlayingAction.getEffectiveWeight() > 0.05
     );
+    vrmAnimator.isAnimationClipPlaying = isClipPlaying;
+    if (wasClipPlaying && !isClipPlaying && currentVrm) {
+      vrmAnimator.syncSpringsFromPose(currentVrm);
+    }
   }
 
   if (currentVrm) {
     vrmAnimator.update(currentVrm, avatarRoot, backendState, dt, elapsed, smoothLevel, audioFrame);
+  } else if (genericBoneRig) {
+    // Vida orgánica para modelos FBX / GLB genéricos (ej. .unitypackage con BlendShapes)
+    const { bones, baseRot } = genericBoneRig;
+    const breath = Math.sin(elapsed * 1.65);
+    const sway = Math.sin(elapsed * 0.72);
+    const rms = audioFrame?.rms || 0;
+    const speakLift = (backendState === "speaking" || rms > 0.035) ? Math.min(0.14, rms * 0.45) : 0;
+
+    if (bones.spine && baseRot.spine) {
+      bones.spine.rotation.x = baseRot.spine.x + breath * 0.024;
+      bones.spine.rotation.z = baseRot.spine.z + sway * 0.018;
+    }
+    if (bones.chest && baseRot.chest) {
+      bones.chest.rotation.x = baseRot.chest.x + breath * 0.022;
+    }
+    if (bones.head && baseRot.head) {
+      const lookYaw = vrmAnimator?.pointerLook?.active ? vrmAnimator.pointerLook.x * 0.18 : Math.sin(elapsed * 0.55) * 0.05;
+      const lookPitch = vrmAnimator?.pointerLook?.active ? vrmAnimator.pointerLook.y * 0.10 : breath * -0.015;
+      bones.head.rotation.y += (baseRot.head.y + lookYaw - bones.head.rotation.y) * Math.min(1, dt * 6);
+      bones.head.rotation.x += (baseRot.head.x + lookPitch - bones.head.rotation.x) * Math.min(1, dt * 6);
+    }
+    if (bones.armL && baseRot.armL) {
+      bones.armL.rotation.z = baseRot.armL.z + breath * 0.022 - speakLift;
+    }
+    if (bones.armR && baseRot.armR) {
+      bones.armR.rotation.z = baseRot.armR.z - breath * 0.022 + speakLift;
+    }
   } else if (fallbackRig) {
     vrmAnimator.update(null, avatarRoot, backendState, dt, elapsed, smoothLevel, audioFrame);
 
@@ -1901,6 +2427,13 @@ function animate(currentTime = 0) {
     `;
   }
 
+  const morphState =
+    vrmAnimator?.fallTimer > 0
+      ? "caida_equilibrio"
+      : (vrmAnimator?.zoneReactionTimer > 0 && vrmAnimator?.zoneReaction)
+      ? vrmAnimator.zoneReaction
+      : backendState;
+  morphController.update(dt, morphState, smoothLevel, audioFrame, isBlink);
   renderer.render(scene, camera);
 }
 

@@ -2,13 +2,14 @@ const fs = require("fs");
 const http = require("http");
 const net = require("net");
 const path = require("path");
+const { pathToFileURL } = require("url");
 const { execFile, spawn } = require("child_process");
 const { app, BrowserWindow, dialog, globalShortcut, ipcMain, screen } = require("electron");
 
 app.commandLine.appendSwitch("disable-gpu-shader-disk-cache");
 app.commandLine.appendSwitch("no-sandbox");
 
-const PET_WIDTH = 620;
+const PET_WIDTH = 800;
 const PET_HEIGHT = 760;
 const PROJECT_ROOT = path.resolve(__dirname, "..");
 const SETTINGS_PATH = path.join(PROJECT_ROOT, "sora_settings.json");
@@ -45,12 +46,68 @@ function getRuntimeConfig() {
   };
 }
 
+const IMAGE_2D_EXTS = new Set([".png", ".webp", ".gif", ".jpg", ".jpeg"]);
+const PACK_STATE_NAMES = [
+  "idle",
+  "talking",
+  "blinking",
+  "talking_blink",
+  "happy",
+  "thinking",
+  "listening",
+  "sleeping",
+  "alert",
+  "shy",
+  "confused",
+];
+
 function formatAvatarLabel(filename) {
   return filename
-    .replace(/\.vrm$/i, "")
+    .replace(/\.model3\.json$/i, "")
+    .replace(/\.(vrm|glb|fbx|png|webp|gif|jpg|jpeg|json)$/i, "")
     .replace(/[_-]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function findFilesByExt(dir, exts, maxDepth = 4, depth = 0) {
+  if (!dir || !fs.existsSync(dir) || depth > maxDepth) return [];
+  const out = [];
+  try {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        out.push(...findFilesByExt(full, exts, maxDepth, depth + 1));
+      } else if (exts.some((ext) => entry.name.toLowerCase().endsWith(ext))) {
+        out.push(full);
+      }
+    }
+  } catch {}
+  return out;
+}
+
+function runUnityPackageExtractor(pkgPath, destDir) {
+  return new Promise((resolve) => {
+    const venvPython = path.join(PROJECT_ROOT, ".venv", "Scripts", "python.exe");
+    const pythonExe = fs.existsSync(venvPython) ? venvPython : "python";
+    const scriptPath = path.join(PROJECT_ROOT, "backend", "tools", "extract_unitypackage.py");
+    execFile(
+      pythonExe,
+      [scriptPath, pkgPath, destDir],
+      { cwd: PROJECT_ROOT, windowsHide: true, timeout: 120000 },
+      (err, stdout, stderr) => {
+        if (err) {
+          resolve({ ok: false, error: stderr || err.message });
+          return;
+        }
+        try {
+          resolve(JSON.parse((stdout || "").trim()));
+        } catch (parseErr) {
+          resolve({ ok: false, error: parseErr.message });
+        }
+      }
+    );
+  });
 }
 
 function scanVrmFiles(dir) {
@@ -58,16 +115,77 @@ function scanVrmFiles(dir) {
   let results = [];
   try {
     const entries = fs.readdirSync(dir, { withFileTypes: true });
+    // 1. Detectar si esta carpeta es un modelo Live2D Cubism (*.model3.json)
+    const model3Entry = entries.find(
+      (e) => e.isFile() && e.name.toLowerCase().endsWith(".model3.json")
+    );
+    if (model3Entry) {
+      results.push({
+        name: `${formatAvatarLabel(model3Entry.name)} (Live2D)`,
+        filename: model3Entry.name,
+        path: path.join(dir, model3Entry.name),
+        kind: "live2d",
+      });
+      // Retornar sin descender a subcarpetas de texturas (*.8192, textures/, etc.)
+      return results;
+    }
+
+    // 2. Detectar si esta carpeta es un Pack 2D (tiene avatar2d.json o idle.png/webp)
+    const fileNames = new Set(entries.filter((e) => e.isFile()).map((e) => e.name.toLowerCase()));
+    const isUnityAssetsTree =
+      path.basename(dir).toLowerCase() === "assets" ||
+      entries.some((e) => e.isFile() && e.name.toLowerCase().endsWith(".meta"));
+    const hasPackJson = fileNames.has("avatar2d.json");
+    const hasIdleSprite = PACK_STATE_NAMES.some((s) =>
+      [".png", ".webp", ".gif"].some((ext) => fileNames.has(`${s}${ext}`))
+    );
+
+    if (hasPackJson || (hasIdleSprite && !isUnityAssetsTree && dir !== path.resolve(PROJECT_ROOT, "avatars"))) {
+      const packTarget = hasPackJson ? path.join(dir, "avatar2d.json") : dir;
+      results.push({
+        name: `${formatAvatarLabel(path.basename(dir))} (2D Pack)`,
+        filename: path.basename(dir),
+        path: packTarget,
+        kind: "2d",
+      });
+      return results;
+    }
+
     for (const entry of entries) {
       const fullPath = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         results = results.concat(scanVrmFiles(fullPath));
-      } else if (entry.name.toLowerCase().endsWith(".vrm")) {
-        results.push({
-          name: formatAvatarLabel(entry.name),
-          filename: entry.name,
-          path: fullPath,
-        });
+      } else {
+        const ext = path.extname(entry.name).toLowerCase();
+        if (ext === ".vrm") {
+          results.push({
+            name: `${formatAvatarLabel(entry.name)} (3D)`,
+            filename: entry.name,
+            path: fullPath,
+            kind: "vrm",
+          });
+        } else if (ext === ".glb") {
+          results.push({
+            name: `${formatAvatarLabel(entry.name)} (3D GLB)`,
+            filename: entry.name,
+            path: fullPath,
+            kind: "glb",
+          });
+        } else if (ext === ".fbx" && !entry.name.toLowerCase().includes("anim")) {
+          results.push({
+            name: `${formatAvatarLabel(entry.name)} (3D FBX)`,
+            filename: entry.name,
+            path: fullPath,
+            kind: "fbx",
+          });
+        } else if (IMAGE_2D_EXTS.has(ext) && !isUnityAssetsTree) {
+          results.push({
+            name: `${formatAvatarLabel(entry.name)} (2D)`,
+            filename: entry.name,
+            path: fullPath,
+            kind: "2d",
+          });
+        }
       }
     }
   } catch {}
@@ -242,7 +360,7 @@ function createControlWindow() {
     resizable: true,
     autoHideMenuBar: true,
     title: "Sora - Panel de Control",
-    backgroundColor: "#141316",
+    backgroundColor: "#0d0f13",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -492,12 +610,265 @@ app.whenReady().then(() => {
 
   ipcMain.handle("pick-vrm-model", async () => {
     const res = await dialog.showOpenDialog(controlWindow, {
-      title: "Selecciona un modelo VTuber 3D (.vrm)",
-      filters: [{ name: "Modelo VRM", extensions: ["vrm"] }],
+      title: "Selecciona un modelo 3D (.vrm/.glb/.fbx), Live2D (.model3.json) o 2D (.png/.webp/.gif)",
+      filters: [
+        { name: "Todos los Avatares", extensions: ["vrm", "glb", "fbx", "png", "webp", "gif", "jpg", "json"] },
+        { name: "Modelos 3D (VRM / GLB / FBX)", extensions: ["vrm", "glb", "fbx"] },
+        { name: "Modelo Live2D (.model3.json)", extensions: ["json"] },
+        { name: "Avatar 2D / PNGTuber", extensions: ["png", "webp", "gif", "jpg", "json"] },
+      ],
       properties: ["openFile"],
     });
     if (res.canceled || !res.filePaths.length) return null;
     return res.filePaths[0];
+  });
+
+  ipcMain.handle("import-avatar-source", async (_e, mode = "folder") => {
+    const avatarsRoot = path.resolve(PROJECT_ROOT, "avatars");
+    fs.mkdirSync(avatarsRoot, { recursive: true });
+
+    if (mode === "unitypackage") {
+      const res = await dialog.showOpenDialog(controlWindow, {
+        title: "Importar paquete Unity (.unitypackage)",
+        filters: [{ name: "Unity Package", extensions: ["unitypackage"] }],
+        properties: ["openFile"],
+      });
+      if (res.canceled || !res.filePaths.length) return { canceled: true };
+      const pkgPath = res.filePaths[0];
+      const baseName = path.basename(pkgPath, path.extname(pkgPath)).trim() || `unity_${Date.now()}`;
+      const destDir = path.join(avatarsRoot, baseName);
+      const extracted = await runUnityPackageExtractor(pkgPath, destDir);
+      if (!extracted.ok) return { ok: false, error: extracted.error };
+      const found = scanVrmFiles(destDir);
+      const bestPath = extracted.best || found[0]?.path;
+      if (!bestPath) {
+        return { ok: false, error: "El .unitypackage no contiene un modelo .vrm, .fbx, .glb o Live2D compatible." };
+      }
+      return {
+        ok: true,
+        path: bestPath,
+        kind: found.find((f) => f.path === bestPath)?.kind || path.extname(bestPath).slice(1).toLowerCase(),
+        name: formatAvatarLabel(path.basename(bestPath)),
+        count: extracted.count,
+      };
+    }
+
+    if (mode === "zip") {
+      const res = await dialog.showOpenDialog(controlWindow, {
+        title: "Importar paquete .zip de modelo Live2D, Unity (.unitypackage) o 2D",
+        filters: [{ name: "Paquete ZIP", extensions: ["zip"] }],
+        properties: ["openFile"],
+      });
+      if (res.canceled || !res.filePaths.length) return { canceled: true };
+      const zipPath = res.filePaths[0];
+      const baseName = path.basename(zipPath, path.extname(zipPath)).trim() || `avatar_${Date.now()}`;
+      const destDir = path.join(avatarsRoot, baseName);
+      fs.mkdirSync(destDir, { recursive: true });
+
+      const extractResult = await new Promise((resolve) => {
+        execFile(
+          "powershell.exe",
+          ["-NoProfile", "-Command", "Expand-Archive -LiteralPath $env:SORA_SRC_ZIP -DestinationPath $env:SORA_DEST_DIR -Force"],
+          {
+            windowsHide: true,
+            env: { ...process.env, SORA_SRC_ZIP: zipPath, SORA_DEST_DIR: destDir },
+          },
+          (err, _stdout, stderr) => {
+            if (err) resolve({ ok: false, error: stderr || err.message });
+            else resolve({ ok: true });
+          }
+        );
+      });
+
+      if (!extractResult.ok) return { ok: false, error: extractResult.error };
+
+      // Si el .zip contiene un .unitypackage (ej. MesmerizerMiku.zip), desempaquetarlo automáticamente
+      const unityPkgs = findFilesByExt(destDir, [".unitypackage"], 3);
+      for (const pkg of unityPkgs) {
+        const pkgBase = path.basename(pkg, ".unitypackage").trim() || "unpacked";
+        await runUnityPackageExtractor(pkg, path.join(destDir, pkgBase));
+      }
+
+      const found = scanVrmFiles(destDir);
+      if (!found.length) {
+        return { ok: false, error: "No se encontró un modelo (.model3.json, .vrm, .fbx, .glb, avatar2d.json o imagen 2D) dentro del .zip." };
+      }
+      // Priorizar VRM > Live2D > GLB > FBX > 2D
+      const priority = { vrm: 0, live2d: 1, glb: 2, fbx: 3, "2d": 4 };
+      found.sort((a, b) => (priority[a.kind] ?? 9) - (priority[b.kind] ?? 9));
+      return { ok: true, path: found[0].path, kind: found[0].kind, name: found[0].name, count: found.length };
+    }
+
+    // Modo carpeta (Live2D, Unity o Pack 2D)
+    const res = await dialog.showOpenDialog(controlWindow, {
+      title: "Selecciona la carpeta del modelo (Live2D con .model3.json, 3D o Pack 2D)",
+      properties: ["openDirectory"],
+    });
+    if (res.canceled || !res.filePaths.length) return { canceled: true };
+    const srcDir = res.filePaths[0];
+    const folderName = path.basename(srcDir).trim() || `avatar_${Date.now()}`;
+    const destDir = path.join(avatarsRoot, folderName);
+    if (path.resolve(srcDir).toLowerCase() !== path.resolve(destDir).toLowerCase()) {
+      fs.cpSync(srcDir, destDir, { recursive: true, force: true });
+    }
+    const found = scanVrmFiles(destDir);
+    if (!found.length) {
+      return { ok: false, error: "La carpeta seleccionada no contiene un modelo compatible (.model3.json, .vrm, .fbx, .glb o sprites 2D)." };
+    }
+    return { ok: true, path: found[0].path, kind: found[0].kind, name: found[0].name, count: found.length };
+  });
+
+  ipcMain.handle("load-3d-asset-info", async (_e, filePath) => {
+    if (!filePath || !fs.existsSync(filePath)) return null;
+    const modelDir = path.dirname(filePath);
+    // Buscar raíz de paquete (subir hasta 4 niveles sin salir de avatars/) para indexar texturas y materiales
+    let searchRoot = modelDir;
+    const avatarsRoot = path.resolve(PROJECT_ROOT, "avatars");
+    for (let i = 0; i < 4; i++) {
+      const parent = path.dirname(searchRoot);
+      if (parent && parent.startsWith(avatarsRoot) && parent !== avatarsRoot) {
+        searchRoot = parent;
+      } else {
+        break;
+      }
+    }
+
+    // Si hay un .unitypackage en searchRoot pero aún no existen archivos .meta, extraerlos una sola vez para resolver GUIDs
+    let metaFiles = findFilesByExt(searchRoot, [".meta"], 6);
+    if (!metaFiles.length) {
+      const pkgFiles = findFilesByExt(searchRoot, [".unitypackage"], 2);
+      if (pkgFiles.length) {
+        const pkgBase = path.basename(pkgFiles[0], ".unitypackage").trim() || "unpacked";
+        await runUnityPackageExtractor(pkgFiles[0], path.join(searchRoot, pkgBase));
+        metaFiles = findFilesByExt(searchRoot, [".meta"], 6);
+      }
+    }
+
+    const textureFiles = findFilesByExt(searchRoot, [".png", ".jpg", ".jpeg", ".webp", ".tga"], 6);
+    const textureMap = {};
+    const guidToTexUrl = {};
+    for (const tf of textureFiles) {
+      const base = path.basename(tf).toLowerCase();
+      const url = pathToFileURL(tf).href;
+      if (!textureMap[base]) textureMap[base] = url;
+      const metaPath = `${tf}.meta`;
+      if (fs.existsSync(metaPath)) {
+        try {
+          const metaTxt = fs.readFileSync(metaPath, "utf8");
+          const m = metaTxt.match(/^guid:\s*([a-f0-9]+)/mi);
+          if (m) guidToTexUrl[m[1].toLowerCase()] = url;
+        } catch {}
+      }
+    }
+
+    // Parsear materiales Unity (*.mat) para enlazar _MainTex (por GUID) y _Color
+    const matFiles = findFilesByExt(searchRoot, [".mat"], 6);
+    const materialMap = {};
+    for (const mf of matFiles) {
+      try {
+        const txt = fs.readFileSync(mf, "utf8");
+        const nameMatch = txt.match(/^\s*m_Name:\s*(.+)$/m);
+        const matName = (nameMatch ? nameMatch[1].trim() : path.basename(mf, ".mat")).toLowerCase();
+        const mainTexMatch = txt.match(/- _MainTex:\s*\r?\n\s*m_Texture:\s*\{[^}]*guid:\s*([a-f0-9]+)/i);
+        const texGuid = mainTexMatch ? mainTexMatch[1].toLowerCase() : null;
+        const colorMatch = txt.match(/- _Color:\s*\{r:\s*([\d.eE+-]+),\s*g:\s*([\d.eE+-]+),\s*b:\s*([\d.eE+-]+)/i);
+        const color = colorMatch
+          ? [parseFloat(colorMatch[1]), parseFloat(colorMatch[2]), parseFloat(colorMatch[3])]
+          : [1, 1, 1];
+        const fallbackTex = textureMap[`${matName}.png`] || textureMap[`${matName}.jpg`] || null;
+        materialMap[matName] = {
+          texUrl: (texGuid && guidToTexUrl[texGuid]) || fallbackTex,
+          color,
+        };
+      } catch {}
+    }
+
+    return {
+      url: pathToFileURL(filePath).href,
+      ext: path.extname(filePath).toLowerCase(),
+      textureMap,
+      materialMap,
+    };
+  });
+
+  ipcMain.handle("get-live2d-core-status", () => {
+    const corePath = path.join(__dirname, "vendor", "live2dcubismcore.min.js");
+    return {
+      installed: fs.existsSync(corePath),
+      path: corePath,
+      url: pathToFileURL(corePath).href,
+    };
+  });
+
+  ipcMain.handle("install-live2d-core", async () => {
+    const res = await dialog.showOpenDialog(controlWindow, {
+      title: "Selecciona live2dcubismcore.min.js (Live2D Cubism SDK for Web)",
+      filters: [{ name: "JavaScript", extensions: ["js"] }],
+      properties: ["openFile"],
+    });
+    if (res.canceled || !res.filePaths.length) return { canceled: true };
+    const src = res.filePaths[0];
+    const vendorDir = path.join(__dirname, "vendor");
+    fs.mkdirSync(vendorDir, { recursive: true });
+    const dest = path.join(vendorDir, "live2dcubismcore.min.js");
+    fs.copyFileSync(src, dest);
+    return { ok: true, path: dest };
+  });
+
+  ipcMain.handle("load-live2d-model", (_e, filePath) => {
+    if (!filePath || !fs.existsSync(filePath)) return { ok: false, error: "Archivo .model3.json no encontrado." };
+    const corePath = path.join(__dirname, "vendor", "live2dcubismcore.min.js");
+    return {
+      ok: true,
+      path: filePath,
+      url: pathToFileURL(filePath).href,
+      coreInstalled: fs.existsSync(corePath),
+      coreUrl: pathToFileURL(corePath).href,
+    };
+  });
+
+  ipcMain.handle("load-2d-avatar", (_e, filePath) => {
+    if (!filePath || !fs.existsSync(filePath)) return null;
+    const stat = fs.statSync(filePath);
+    if (stat.isDirectory()) {
+      const states = {};
+      for (const s of PACK_STATE_NAMES) {
+        for (const ext of [".png", ".webp", ".gif", ".jpg"]) {
+          const candidate = path.join(filePath, `${s}${ext}`);
+          if (fs.existsSync(candidate)) {
+            states[s] = pathToFileURL(candidate).href;
+            break;
+          }
+        }
+      }
+      return { type: "pack", path: filePath, states };
+    }
+
+    const ext = path.extname(filePath).toLowerCase();
+    if (ext === ".json") {
+      try {
+        const raw = JSON.parse(fs.readFileSync(filePath, "utf8"));
+        const baseDir = path.dirname(filePath);
+        const rawStates = raw.states || raw;
+        const states = {};
+        for (const [k, rel] of Object.entries(rawStates)) {
+          if (typeof rel === "string") {
+            const abs = path.isAbsolute(rel) ? rel : path.resolve(baseDir, rel);
+            if (fs.existsSync(abs)) {
+              states[k.toLowerCase()] = pathToFileURL(abs).href;
+            }
+          }
+        }
+        return { type: "pack", path: filePath, states };
+      } catch {
+        return null;
+      }
+    }
+
+    if (IMAGE_2D_EXTS.has(ext)) {
+      return { type: "single", path: filePath, url: pathToFileURL(filePath).href };
+    }
+    return null;
   });
 
   ipcMain.handle("read-vrm-file", (_e, filePath) => {

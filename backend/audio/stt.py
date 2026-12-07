@@ -68,6 +68,8 @@ class SpeechToTextListener:
         self._recorder: AudioToTextRecorder | None = None
         self._mic_enabled = False
         self._last_level_emit = 0.0
+        self._speech_end_at = 0.0
+        self.last_stt_ms: float = 0.0
 
     def _schedule_callback(self, cb: StateCallback | None) -> None:
         if cb is not None and self._loop.is_running():
@@ -103,10 +105,15 @@ class SpeechToTextListener:
         rms = float(np.sqrt(np.mean(arr * arr)))
         self._schedule_level(min(1.0, rms * LEVEL_GAIN))
 
+    def _on_rec_stop(self) -> None:
+        self._speech_end_at = time.perf_counter()
+        self._schedule_callback(self._on_speech_end)
+
     def _init_recorder(self) -> AudioToTextRecorder:
         logger.info(
-            "Inicializando RealtimeSTT (modelo=%s, beam=%d, idioma=%s)...",
+            "Inicializando RealtimeSTT (modelo=%s, device=%s, beam=%d, idioma=%s)...",
             self.cfg.model,
+            self.cfg.device,
             self.cfg.beam_size,
             self.cfg.language,
         )
@@ -117,27 +124,32 @@ class SpeechToTextListener:
             compute_type=self.cfg.compute_type,
             beam_size=self.cfg.beam_size,
             silero_sensitivity=self.cfg.silero_sensitivity,
+            silero_use_onnx=True,
             silero_deactivity_detection=self.cfg.silero_deactivity_detection,
             post_speech_silence_duration=self.cfg.post_speech_silence_duration,
             min_length_of_recording=self.cfg.min_length_of_recording,
             spinner=self.cfg.spinner,
             initial_prompt=self.cfg.initial_prompt,
             on_recording_start=lambda: self._schedule_callback(self._on_speech_start),
-            on_recording_stop=lambda: self._schedule_callback(self._on_speech_end),
+            on_recording_stop=self._on_rec_stop,
             on_recorded_chunk=self._on_recorded_chunk,
         )
 
     async def start(self) -> None:
         """Inicializa el grabador en un hilo secundario para no congelar asyncio."""
         self._recorder = await asyncio.to_thread(self._init_recorder)
-        logger.info("Micrófono listo (Silero VAD activo).")
+        logger.info("Micrófono listo (Silero VAD ONNX activo).")
 
     async def listen_once(self) -> str:
         """Espera a que el usuario hable y devuelve el texto limpio."""
         if self._recorder is None:
             raise RuntimeError("SpeechToTextListener no ha sido inicializado con start().")
 
+        self._speech_end_at = 0.0
         text: str = await asyncio.to_thread(self._recorder.text)
+        if self._speech_end_at > 0:
+            self.last_stt_ms = (time.perf_counter() - self._speech_end_at) * 1000.0
+            logger.info("[PERF] STT transcripción: %.0fms", self.last_stt_ms)
         clean = text.strip()
         if is_hallucination(clean):
             return ""

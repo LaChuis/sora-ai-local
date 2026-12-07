@@ -88,6 +88,7 @@ class STTConfig:
     )
     wake_words: tuple[str, ...] = tuple(_ST.get("wake_words", ("sora", "zora", "xora", "sohra", "sorah")))
     followup_window_seconds: float = float(_ST.get("followup_window_seconds", 15.0))
+    headphones_mode: bool = bool(_ST.get("headphones_mode", False))
 
 
 _VOICE_RAW = os.environ.get("PIPER_VOICE", str(_TT.get("voice", "es_MX-claude-high|0")))
@@ -98,12 +99,16 @@ _VOICE_PITCH = float(_VOICE_PARTS[1]) if len(_VOICE_PARTS) > 1 else 0.0
 
 @dataclass(frozen=True)
 class TTSConfig:
+    engine: str = os.environ.get("TTS_ENGINE", str(_TT.get("engine", "piper")))
     model_path: Path = PIPER_MODELS_DIR / f"{_VOICE_NAME}.onnx"
     config_path: Path = PIPER_MODELS_DIR / f"{_VOICE_NAME}.onnx.json"
+    edge_voice: str = os.environ.get("EDGE_TTS_VOICE", str(_TT.get("edge_voice", "es-MX-DaliaNeural")))
+    kokoro_voice: str = os.environ.get("KOKORO_VOICE", str(_TT.get("kokoro_voice", "ef_dora")))
     speaker_id: int | None = None
     pitch_semitones: float = _VOICE_PITCH
     first_chunk_min_chars: int = int(_TT.get("first_chunk_min_chars", 10))
     next_chunk_min_chars: int = int(_TT.get("next_chunk_min_chars", 20))
+    audio_ducking: bool = bool(_TT.get("audio_ducking", True))
 
 
 @dataclass(frozen=True)

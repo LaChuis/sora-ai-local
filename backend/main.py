@@ -7,6 +7,7 @@ import logging
 import re
 from typing import Any
 
+from audio.chime import ensure_wake_chime_wav
 from audio.stt import SpeechToTextListener
 from audio.tts import PiperTTSEngine
 from brain.architect_client import ArchitectBrain
@@ -14,9 +15,10 @@ from brain.ollama_client import OllamaClient, OllamaError
 from brain.orchestrator import CognitiveOrchestrator
 from brain.semantic_router import SemanticRouter
 from brain.vram_manager import unload_all_models
-from config import config
+from config import BASE_DIR, config
 from memory.memory_store import MemoryStore
 from memory.reminder_manager import ReminderManager
+from os_adapters.audio_ducking import AudioDucker
 from server.ws_server import PetWebSocketServer
 from tools.confirmation_manager import ConfirmationManager
 from tools.local_tools import LocalTools
@@ -113,6 +115,9 @@ async def run_assistant() -> None:
     restore_mute_after_turn = False
     gaming_mode = False
     coworker_continuous_mic = False
+    headphones_mode = config.stt.headphones_mode
+    ducker = AudioDucker(enabled=config.tts.audio_ducking)
+    wake_chime_path = ensure_wake_chime_wav(BASE_DIR / "assets" / "wake_chime.wav")
     stt: SpeechToTextListener | None = None
     awaiting_timeout_task: asyncio.Task[None] | None = None
 
@@ -211,6 +216,18 @@ async def run_assistant() -> None:
                     logger.info("Voz actualizada en caliente: %s", loaded_name)
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("No se pudo cambiar la voz a '%s': %s", voice_spec, exc)
+        elif action == "cambiar_motor_tts":
+            motor = str(data.get("motor", "piper")).strip().lower()
+            active_engine = await asyncio.to_thread(tts.set_engine, motor)
+            logger.info("Motor TTS activo: %s (solicitado=%s)", active_engine, motor)
+            await ws_server.broadcast_state("idle", texto=f"Motor de voz: {active_engine}")
+        elif action == "modo_audifonos":
+            headphones_mode = bool(data.get("activo", False))
+            logger.info("Modo Audífonos (barge-in por voz): %s", "ACTIVO" if headphones_mode else "DESACTIVADO")
+        elif action == "probar_voz":
+            sample = str(data.get("texto", "Hola, así suena mi voz actual. ¿Qué te parece?")).strip()
+            if sample:
+                asyncio.create_task(tts.speak(sample))
         elif action == "gaming":
             gaming_mode = bool(data.get("activo", False))
             if gaming_mode:
@@ -287,6 +304,7 @@ async def run_assistant() -> None:
             cancel_awaiting_timer()
             logger.info("[TURNO %s] Usuario: %s", source.upper(), user_text)
             await ws_server.broadcast_state("pensando", user_message=user_text)
+            ducker.duck()
 
             # Si NO estamos en modo compañero continuo, pausamos el mic temporalmente durante el turno
             if stt is not None and not coworker_continuous_mic:
@@ -313,6 +331,7 @@ async def run_assistant() -> None:
                 reply_result = f"Ocurrió un error inesperado: {exc}"
                 await ws_server.broadcast_state("confundido", texto=reply_result)
             finally:
+                ducker.restore()
                 cancel_awaiting_timer()
                 speech_started_in_window = False
                 await broadcast_companion_state()
@@ -340,11 +359,12 @@ async def run_assistant() -> None:
 
     async def on_listening() -> None:
         nonlocal speech_started_in_window
-        # Soporte para Barge-In: Si el usuario habla mientras Sora está hablando, interrumpe el audio
+        # Barge-in seguro: solo interrumpe por voz si el usuario usa audífonos (evita auto-eco con altavoces)
         if tts.is_speaking:
-            logger.info("[BARGE-IN] Interrupción de voz detectada; deteniendo síntesis de audio.")
-            tts.interrupt()
-            await ws_server.broadcast_state("escuchando")
+            if headphones_mode:
+                logger.info("[BARGE-IN] Interrupción de voz detectada; deteniendo síntesis de audio.")
+                tts.interrupt()
+                await ws_server.broadcast_state("escuchando")
             return
 
         if not gaming_mode and (not wake_word_enabled or awaiting_command):
@@ -515,13 +535,14 @@ async def run_assistant() -> None:
                     continue
 
                 if triggered and not command_text:
-                    logger.info("Sora activada por voz ('Hey Sora'): esperando petición...")
+                    logger.info("Sora activada por voz ('Hey Sora'): chime + escucha inmediata.")
                     cancel_awaiting_timer()
                     stt.set_microphone(False)
                     stt.clear_queue()
-                    await ws_server.broadcast_state("hablando", texto="¿Sí? Te escucho.")
+                    ducker.duck()
+                    await ws_server.broadcast_state("wake_detected", texto="Te escucho...")
                     try:
-                        await tts.speak("¿Sí? Te escucho.")
+                        await tts.play_wav_file(wake_chime_path)
                     finally:
                         stt.clear_queue()
                         awaiting_command = True

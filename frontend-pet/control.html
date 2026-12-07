@@ -6,35 +6,32 @@
     <title>Sora - Panel de Control</title>
     <style>
       :root {
-        /* Paleta Warm Studio & Contemporary Luxury (cero estética IA fría) */
-        --bg-main: #141316;
-        --bg-surface: #1b1920;
-        --bg-card: rgba(29, 27, 34, 0.88);
-        --bg-card-hover: rgba(38, 35, 45, 0.95);
-        --bg-input: rgba(20, 19, 25, 0.9);
-        --border-color: rgba(245, 242, 235, 0.07);
-        --border-highlight: rgba(245, 242, 235, 0.14);
-        --border-active: rgba(229, 154, 84, 0.45);
-        
-        /* Tono primario: Ámbar miel / albaricoque cálido y amigable */
-        --primary: #e59a54;
-        --primary-hover: #f0a868;
-        --primary-glow: rgba(229, 154, 84, 0.20);
-        --primary-dark: #b86e28;
-        --primary-text: #1d1206;
-        
-        /* Tonos complementarios cálidos y orgánicos */
-        --accent: #e07a5f;
-        --success: #52b788;
-        --danger: #e76f51;
-        
-        /* Tipografía en lino crema y tonos piedra cálida */
-        --text-main: #f5f2eb;
-        --text-muted: #b5ada3;
-        --text-dim: #7d756d;
-        
-        --radius-lg: 16px;
-        --radius-md: 12px;
+        /* Paleta Desktop Studio (Grafito limpio + acento coral-ámbar sutil) */
+        --bg-main: #0d0f13;
+        --bg-surface: #13161c;
+        --bg-card: #161920;
+        --bg-card-hover: #1b1f28;
+        --bg-input: #0f1116;
+        --border-color: rgba(255, 255, 255, 0.07);
+        --border-highlight: rgba(255, 255, 255, 0.13);
+        --border-active: rgba(242, 158, 97, 0.45);
+
+        --primary: #f29e61;
+        --primary-hover: #f7b07b;
+        --primary-glow: rgba(242, 158, 97, 0.16);
+        --primary-dark: #c9773b;
+        --primary-text: #180f07;
+
+        --accent: #60a5fa;
+        --success: #34d399;
+        --danger: #f87171;
+
+        --text-main: #f3f4f6;
+        --text-muted: #a1a1aa;
+        --text-dim: #71717a;
+
+        --radius-lg: 14px;
+        --radius-md: 10px;
         --radius-sm: 8px;
         --font: "Segoe UI Variable Text", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
         --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
@@ -49,29 +46,28 @@
       }
 
       body {
-        padding: 22px;
-        background: radial-gradient(circle at 85% 12%, rgba(229, 154, 84, 0.06), transparent 45%),
-                    radial-gradient(circle at 15% 88%, rgba(224, 122, 95, 0.04), transparent 45%),
+        padding: 18px 20px 24px;
+        background: radial-gradient(circle at 90% 0%, rgba(242, 158, 97, 0.05), transparent 40%),
+                    radial-gradient(circle at 0% 100%, rgba(96, 165, 250, 0.035), transparent 42%),
                     var(--bg-main);
         color: var(--text-main);
         min-height: 100vh;
         overflow-y: auto;
       }
 
-      /* Scrollbar minimalista y suave */
       ::-webkit-scrollbar {
         width: 6px;
         height: 6px;
       }
       ::-webkit-scrollbar-track {
-        background: rgba(20, 19, 25, 0.5);
+        background: transparent;
       }
       ::-webkit-scrollbar-thumb {
-        background: rgba(181, 173, 163, 0.25);
+        background: rgba(255, 255, 255, 0.12);
         border-radius: 999px;
       }
       ::-webkit-scrollbar-thumb:hover {
-        background: var(--primary);
+        background: rgba(255, 255, 255, 0.24);
       }
 
       /* Header Superior */
@@ -79,97 +75,96 @@
         display: flex;
         justify-content: space-between;
         align-items: center;
-        margin-bottom: 22px;
-        padding-bottom: 18px;
+        margin-bottom: 16px;
+        padding-bottom: 14px;
         border-bottom: 1px solid var(--border-color);
       }
 
       .brand {
         display: flex;
         align-items: center;
-        gap: 13px;
+        gap: 12px;
       }
 
       .brand-icon {
-        width: 38px;
-        height: 38px;
-        border-radius: 11px;
-        background: linear-gradient(135deg, rgba(229, 154, 84, 0.22), rgba(224, 122, 95, 0.15));
-        border: 1px solid rgba(229, 154, 84, 0.35);
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        background: linear-gradient(135deg, rgba(242, 158, 97, 0.22), rgba(242, 158, 97, 0.06));
+        border: 1px solid rgba(242, 158, 97, 0.32);
         display: flex;
         align-items: center;
         justify-content: center;
         color: var(--primary);
-        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.25);
       }
 
       .brand-title {
-        font-size: 17px;
+        font-size: 15.5px;
         font-weight: 700;
-        letter-spacing: 0.02em;
+        letter-spacing: -0.01em;
         color: var(--text-main);
       }
 
       .brand-sub {
-        font-size: 12px;
+        font-size: 11.5px;
         color: var(--text-dim);
         font-weight: 500;
-        letter-spacing: 0.01em;
       }
 
       .header-actions {
         display: flex;
-        gap: 10px;
+        gap: 8px;
         align-items: center;
       }
 
       .status-pill {
         display: inline-flex;
         align-items: center;
-        gap: 8px;
-        padding: 6px 14px;
+        gap: 7px;
+        padding: 5px 12px;
         border-radius: 999px;
-        font-size: 12px;
+        font-size: 11.5px;
         font-weight: 600;
-        background: rgba(35, 32, 41, 0.7);
+        background: var(--bg-card);
         border: 1px solid var(--border-color);
         color: var(--text-muted);
-        transition: all 0.25s ease;
+        transition: all 0.2s ease;
       }
 
       .status-pill.online {
-        background: rgba(82, 183, 136, 0.14);
-        color: #74c69d;
-        border-color: rgba(82, 183, 136, 0.35);
+        background: rgba(52, 211, 153, 0.12);
+        color: #6ee7b7;
+        border-color: rgba(52, 211, 153, 0.28);
       }
 
       .status-dot {
-        width: 7px;
-        height: 7px;
+        width: 6.5px;
+        height: 6.5px;
         border-radius: 50%;
-        background: #78716c;
+        background: #52525b;
       }
 
       .status-pill.online .status-dot {
-        background: #52b788;
-        box-shadow: 0 0 8px #52b788;
+        background: var(--success);
+        box-shadow: 0 0 8px rgba(52, 211, 153, 0.7);
         animation: pulseDot 2.2s infinite;
       }
 
       @keyframes pulseDot {
         0%, 100% { opacity: 1; transform: scale(1); }
-        50% { opacity: 0.55; transform: scale(0.85); }
+        50% { opacity: 0.5; transform: scale(0.85); }
       }
 
-      /* Segmented Navigation Tabs */
+      /* Navegación por pestañas */
       .tabs {
         display: flex;
-        gap: 5px;
-        background: rgba(22, 20, 27, 0.9);
-        padding: 5px;
+        gap: 4px;
+        background: var(--bg-surface);
+        padding: 4px;
         border-radius: var(--radius-md);
         border: 1px solid var(--border-color);
-        margin-bottom: 22px;
+        margin-bottom: 14px;
       }
 
       .tab-btn {
@@ -177,25 +172,25 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        gap: 8px;
-        padding: 9px 12px;
-        border: none;
+        gap: 7px;
+        padding: 8px 10px;
+        border: 1px solid transparent;
         background: transparent;
         color: var(--text-muted);
-        font-size: 13px;
+        font-size: 12.5px;
         font-weight: 600;
         border-radius: var(--radius-sm);
         cursor: pointer;
-        transition: all 0.18s ease;
+        transition: all 0.16s ease;
       }
 
       .tab-btn svg {
-        width: 15px;
-        height: 15px;
+        width: 14px;
+        height: 14px;
         stroke: currentColor;
         stroke-width: 2;
         fill: none;
-        opacity: 0.75;
+        opacity: 0.7;
       }
 
       .tab-btn:hover {
@@ -204,10 +199,10 @@
       }
 
       .tab-btn.active {
-        background: rgba(43, 39, 51, 0.95);
-        color: var(--primary);
-        border: 1px solid rgba(229, 154, 84, 0.28);
-        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+        background: var(--bg-card-hover);
+        color: var(--text-main);
+        border-color: var(--border-highlight);
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
       }
 
       .tab-btn.active svg {
@@ -218,7 +213,7 @@
       /* Tab Content */
       .tab-content {
         display: none;
-        animation: fadeIn 0.2s ease-out;
+        animation: fadeIn 0.18s ease-out;
       }
 
       .tab-content.active {
@@ -226,37 +221,34 @@
       }
 
       @keyframes fadeIn {
-        from { opacity: 0; transform: translateY(4px); }
+        from { opacity: 0; transform: translateY(3px); }
         to { opacity: 1; transform: translateY(0); }
       }
 
-      /* Premium Soft Warm Cards */
+      /* Cards limpias estilo app nativa */
       .card {
         background: var(--bg-card);
-        backdrop-filter: blur(18px);
         border: 1px solid var(--border-color);
         border-radius: var(--radius-lg);
-        padding: 20px;
-        margin-bottom: 18px;
-        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.24);
-        transition: border-color 0.2s ease, box-shadow 0.2s ease;
+        padding: 18px;
+        margin-bottom: 14px;
+        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.22);
+        transition: border-color 0.2s ease;
       }
 
       .card:hover {
         border-color: var(--border-highlight);
-        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
       }
 
       .card-header {
-        margin-bottom: 16px;
+        margin-bottom: 14px;
       }
 
       h2 {
-        font-size: 12.5px;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.07em;
-        color: var(--primary);
+        font-size: 13.5px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        color: var(--text-main);
         display: flex;
         align-items: center;
         gap: 8px;
@@ -266,16 +258,16 @@
       .card-subtitle {
         font-size: 12px;
         color: var(--text-dim);
-        margin-top: 4px;
+        margin-top: 3px;
         line-height: 1.45;
       }
 
       /* Form Rows */
       .row {
         display: flex;
-        gap: 12px;
+        gap: 10px;
         align-items: center;
-        margin-bottom: 14px;
+        margin-bottom: 12px;
         flex-wrap: wrap;
       }
 
@@ -284,122 +276,141 @@
       }
 
       label {
-        font-size: 13px;
+        font-size: 12.5px;
         color: var(--text-muted);
         flex: 1;
-        min-width: 140px;
+        min-width: 130px;
         font-weight: 500;
       }
 
-      /* Inputs and Controls */
+      /* Inputs & Selects */
       select, input[type="text"], input[type="number"] {
         background: var(--bg-input);
         color: var(--text-main);
-        border: 1px solid rgba(181, 173, 163, 0.22);
+        border: 1px solid var(--border-highlight);
         border-radius: var(--radius-sm);
-        padding: 9px 13px;
-        font-size: 13px;
+        padding: 8px 12px;
+        font-size: 12.5px;
         outline: none;
-        transition: border-color 0.2s ease, box-shadow 0.2s ease;
+        transition: border-color 0.16s ease, box-shadow 0.16s ease;
       }
 
-      select:focus, input[type="text"]:focus {
+      select:focus, input[type="text"]:focus, input[type="number"]:focus {
         border-color: var(--primary);
         box-shadow: 0 0 0 2px var(--primary-glow);
       }
 
       input[type="color"] {
-        width: 40px;
-        height: 30px;
-        border: 1px solid var(--border-color);
-        border-radius: 7px;
-        background: transparent;
+        width: 36px;
+        height: 28px;
+        border: 1px solid var(--border-highlight);
+        border-radius: 6px;
+        background: var(--bg-input);
         cursor: pointer;
-        padding: 0;
+        padding: 2px;
       }
 
       input[type="range"] {
+        -webkit-appearance: none;
+        appearance: none;
         flex: 1.4;
-        accent-color: var(--primary);
+        height: 5px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.10);
+        outline: none;
         cursor: pointer;
       }
 
-      /* Tactile Buttons */
+      input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 15px;
+        height: 15px;
+        border-radius: 50%;
+        background: var(--primary);
+        border: 2px solid #0d0f13;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+        cursor: pointer;
+        transition: transform 0.12s ease;
+      }
+
+      input[type="range"]::-webkit-slider-thumb:hover {
+        transform: scale(1.15);
+      }
+
+      /* Botones */
       button {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 7px;
-        background: rgba(38, 35, 45, 0.85);
+        gap: 6px;
+        background: var(--bg-card-hover);
         color: var(--text-main);
-        border: 1px solid rgba(181, 173, 163, 0.22);
+        border: 1px solid var(--border-highlight);
         border-radius: var(--radius-sm);
-        padding: 9px 15px;
+        padding: 8px 14px;
         font-size: 12.5px;
         font-weight: 600;
         cursor: pointer;
-        transition: all 0.18s ease;
+        transition: all 0.15s ease;
         user-select: none;
       }
 
       button svg {
-        width: 14px;
-        height: 14px;
+        width: 13.5px;
+        height: 13.5px;
         stroke: currentColor;
         stroke-width: 2;
         fill: none;
       }
 
       button:hover:not(:disabled) {
-        background: rgba(52, 48, 62, 0.95);
-        color: #fff;
-        border-color: rgba(245, 242, 235, 0.25);
-        transform: translateY(-1px);
+        background: #232834;
+        border-color: rgba(255, 255, 255, 0.22);
       }
 
       button:active:not(:disabled) {
-        transform: translateY(1px);
+        transform: scale(0.98);
       }
 
       button.primary {
-        background: linear-gradient(135deg, #e59a54, #d48b45);
+        background: var(--primary);
         color: var(--primary-text);
-        border: 1px solid #f0a868;
+        border-color: var(--primary);
         font-weight: 700;
-        box-shadow: 0 2px 8px var(--primary-glow);
       }
 
       button.primary:hover:not(:disabled) {
-        background: linear-gradient(135deg, #f0a868, #e59a54);
-        box-shadow: 0 4px 14px rgba(229, 154, 84, 0.32);
+        background: var(--primary-hover);
+        border-color: var(--primary-hover);
       }
 
       button.danger {
-        background: rgba(231, 111, 81, 0.15);
-        color: #f87171;
-        border: 1px solid rgba(231, 111, 81, 0.38);
+        background: rgba(248, 113, 113, 0.12);
+        color: #fca5a5;
+        border-color: rgba(248, 113, 113, 0.28);
       }
 
       button.danger:hover:not(:disabled) {
-        background: rgba(231, 111, 81, 0.28);
+        background: rgba(248, 113, 113, 0.22);
         color: #fff;
       }
 
       button.secondary {
-        background: rgba(35, 32, 42, 0.65);
-        border-color: rgba(181, 173, 163, 0.16);
+        background: rgba(255, 255, 255, 0.03);
+        border-color: var(--border-color);
         color: var(--text-muted);
       }
 
       button.secondary:hover:not(:disabled) {
+        background: rgba(255, 255, 255, 0.07);
         color: var(--text-main);
-        border-color: rgba(181, 173, 163, 0.3);
+        border-color: var(--border-highlight);
       }
 
       button:disabled {
-        opacity: 0.4;
+        opacity: 0.38;
         cursor: not-allowed;
-        transform: none !important;
       }
 
       /* Switches */
@@ -541,31 +552,32 @@
       .chat-container {
         display: flex;
         flex-direction: column;
-        height: 500px;
-        background: rgba(20, 19, 25, 0.75);
+        height: 530px;
+        background: var(--bg-card);
         border: 1px solid var(--border-color);
         border-radius: var(--radius-lg);
         overflow: hidden;
+        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.22);
       }
 
       .chat-messages {
         flex: 1;
-        padding: 18px;
+        padding: 16px;
         overflow-y: auto;
         display: flex;
         flex-direction: column;
-        gap: 13px;
+        gap: 12px;
       }
 
       .chat-msg {
         display: flex;
         gap: 10px;
-        max-width: 86%;
-        animation: msgIn 0.18s ease-out;
+        max-width: 85%;
+        animation: msgIn 0.16s ease-out;
       }
 
       @keyframes msgIn {
-        from { opacity: 0; transform: translateY(4px); }
+        from { opacity: 0; transform: translateY(3px); }
         to { opacity: 1; transform: translateY(0); }
       }
 
@@ -579,9 +591,9 @@
       }
 
       .msg-avatar {
-        width: 28px;
-        height: 28px;
-        border-radius: 8px;
+        width: 26px;
+        height: 26px;
+        border-radius: 7px;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -591,43 +603,43 @@
       }
 
       .chat-msg.user .msg-avatar {
-        background: #3e3749;
-        color: #f5f2eb;
-        border: 1px solid rgba(245, 242, 235, 0.15);
+        background: #252a36;
+        color: #e4e4e7;
+        border: 1px solid var(--border-highlight);
       }
 
       .chat-msg.sora .msg-avatar {
-        background: rgba(229, 154, 84, 0.18);
-        border: 1px solid rgba(229, 154, 84, 0.45);
+        background: rgba(242, 158, 97, 0.16);
+        border: 1px solid rgba(242, 158, 97, 0.35);
         color: var(--primary);
       }
 
       .msg-bubble {
-        padding: 11px 15px;
-        border-radius: 12px;
-        font-size: 13.5px;
+        padding: 10px 14px;
+        border-radius: 11px;
+        font-size: 13px;
         line-height: 1.5;
         word-break: break-word;
       }
 
       .chat-msg.user .msg-bubble {
-        background: linear-gradient(135deg, #443c51, #393144);
+        background: #232834;
         color: #ffffff;
-        border: 1px solid rgba(245, 242, 235, 0.12);
-        border-top-right-radius: 2px;
+        border: 1px solid var(--border-highlight);
+        border-top-right-radius: 3px;
       }
 
       .chat-msg.sora .msg-bubble {
-        background: rgba(36, 33, 43, 0.9);
+        background: var(--bg-surface);
         color: var(--text-main);
         border: 1px solid var(--border-color);
-        border-top-left-radius: 2px;
+        border-top-left-radius: 3px;
       }
 
       .msg-time {
         font-size: 10.5px;
         color: var(--text-dim);
-        margin-top: 4px;
+        margin-top: 3px;
         text-align: right;
       }
 
@@ -635,11 +647,11 @@
         display: none;
         align-items: center;
         gap: 8px;
-        padding: 9px 18px;
+        padding: 8px 16px;
         font-size: 12px;
         color: var(--primary);
-        background: rgba(229, 154, 84, 0.08);
-        border-top: 1px solid rgba(229, 154, 84, 0.2);
+        background: rgba(242, 158, 97, 0.07);
+        border-top: 1px solid rgba(242, 158, 97, 0.16);
       }
 
       .typing-indicator.visible {
@@ -667,48 +679,48 @@
       /* Quick Action Chips */
       .quick-chips {
         display: flex;
-        gap: 7px;
-        padding: 9px 14px;
-        background: rgba(18, 17, 22, 0.9);
+        gap: 6px;
+        padding: 8px 14px;
+        background: var(--bg-surface);
         border-top: 1px solid var(--border-color);
         overflow-x: auto;
         white-space: nowrap;
       }
 
       .chip {
-        padding: 5px 12px;
+        padding: 5px 11px;
         border-radius: 999px;
-        background: rgba(35, 32, 42, 0.7);
-        border: 1px solid rgba(181, 173, 163, 0.18);
+        background: var(--bg-card-hover);
+        border: 1px solid var(--border-color);
         color: var(--text-muted);
         font-size: 11.5px;
         font-weight: 500;
         cursor: pointer;
-        transition: all 0.15s ease;
+        transition: all 0.14s ease;
       }
 
       .chip:hover {
-        background: rgba(229, 154, 84, 0.16);
-        border-color: var(--primary);
+        background: rgba(242, 158, 97, 0.14);
+        border-color: var(--border-active);
         color: var(--text-main);
       }
 
       /* Chat Input Bar */
       .chat-input-bar {
         display: flex;
-        gap: 9px;
-        padding: 13px;
-        background: rgba(18, 17, 22, 0.98);
+        gap: 8px;
+        padding: 12px 14px;
+        background: var(--bg-surface);
         border-top: 1px solid var(--border-color);
       }
 
       #chatInput {
         flex: 1;
-        padding: 10px 14px;
+        padding: 9px 13px;
         font-size: 13px;
         border-radius: var(--radius-sm);
-        background: rgba(29, 27, 34, 0.85);
-        border: 1px solid rgba(181, 173, 163, 0.25);
+        background: var(--bg-input);
+        border: 1px solid var(--border-highlight);
         color: #fff;
       }
 
@@ -720,11 +732,11 @@
       /* Metric Bars (Companion) */
       .stat-progress-bar {
         width: 100%;
-        height: 7px;
-        background: rgba(20, 19, 25, 0.8);
+        height: 6px;
+        background: var(--bg-input);
         border-radius: 999px;
         overflow: hidden;
-        border: 1px solid rgba(245, 242, 235, 0.06);
+        border: 1px solid var(--border-color);
         margin-top: 7px;
       }
 
@@ -735,17 +747,17 @@
       }
 
       .fill-affection {
-        background: linear-gradient(90deg, #e59a54, #e07a5f);
+        background: linear-gradient(90deg, #f29e61, #f472b6);
       }
 
       .fill-energy {
-        background: linear-gradient(90deg, #52b788, #e59a54);
+        background: linear-gradient(90deg, #34d399, #60a5fa);
       }
 
       .memories-container {
         display: flex;
         flex-wrap: wrap;
-        gap: 7px;
+        gap: 6px;
         max-height: 140px;
         overflow-y: auto;
         padding: 4px 0;
@@ -753,10 +765,10 @@
       }
 
       .memory-tag {
-        background: rgba(35, 32, 42, 0.65);
+        background: var(--bg-card-hover);
         border: 1px solid var(--border-color);
         color: var(--text-muted);
-        padding: 5px 12px;
+        padding: 5px 11px;
         border-radius: var(--radius-sm);
         font-size: 12px;
         display: inline-flex;
@@ -766,17 +778,17 @@
 
       /* Console Logs */
       #logs {
-        background: #0f0e12;
-        border: 1px solid rgba(245, 242, 235, 0.08);
+        background: var(--bg-input);
+        border: 1px solid var(--border-color);
         border-radius: var(--radius-sm);
-        padding: 13px;
-        height: 240px;
+        padding: 12px;
+        height: 230px;
         overflow-y: auto;
         font-family: var(--font-mono);
-        font-size: 12px;
-        color: #b5ada3;
+        font-size: 11.5px;
+        color: #a1a1aa;
         white-space: pre-wrap;
-        line-height: 1.48;
+        line-height: 1.5;
       }
     </style>
   </head>
@@ -1059,14 +1071,27 @@
       <div class="card">
         <div class="card-header">
           <h2>Configuración del Modelo</h2>
-          <div class="card-subtitle">Ajustes de cámara, escala y encuadre. Rueda del ratón para zoom, clic derecho para girar 360°.</div>
+          <div class="card-subtitle">Importa carpetas o .zip (Live2D .model3.json, Unity .unitypackage, 2D), o selecciona .vrm / .fbx / .glb / .png.</div>
         </div>
         <div class="row">
-          <button id="btnPickVrm" class="primary">Cargar archivo .VRM</button>
+          <button id="btnImportFolder" class="primary">Importar Carpeta</button>
+          <button id="btnImportZip" class="secondary">Importar .ZIP</button>
+          <button id="btnImportUnity" class="secondary">Importar .unitypackage</button>
+          <button id="btnPickVrm" class="secondary">Seleccionar Archivo</button>
           <button id="btnResetVrm" class="secondary">Avatar integrado</button>
+        </div>
+        <div class="row" style="margin-top: 2px;">
           <button id="btnAutoFrame" class="secondary">Centrar encuadre</button>
           <button id="btnTriggerWalk" class="secondary" title="Hacer que Sora dé un paseo (Tecla W)">Pasear (W)</button>
           <button id="btnToggleHud" class="secondary" title="Alternar telemetría y métricas en pantalla (Tecla D)">Telemetría (D)</button>
+          <button id="btnInstallCubismCore" class="secondary" title="Necesario una sola vez para modelos Live2D (.moc3)">Cubism Core</button>
+        </div>
+        <div class="row" style="margin-top: 2px;">
+          <label style="display:flex; align-items:center; gap:6px; min-width:155px; cursor:pointer;" title="Arrastra brazos, manos, piernas, ropa o pelo en 3D. Si está activo, las extremidades conservan su pose.">
+            <input type="checkbox" id="chkKeepDollPose" style="width:auto; accent-color: var(--accent);" />
+            <span>Fijar Poses Doll</span>
+          </label>
+          <button id="btnResetDollPose" class="secondary" title="Devolver brazos y piernas a pose relajada (o doble clic sobre Sora)">Soltar Pose Doll</button>
         </div>
         <div class="row" style="margin-top: 4px; margin-bottom: 8px;">
           <label style="min-width: 110px;">Modo de Cámara:</label>
@@ -1129,6 +1154,15 @@
         <div class="row">
           <label class="switch-wrap">
             <div class="switch">
+              <input id="headphonesCheck" type="checkbox" />
+              <span class="slider"></span>
+            </div>
+            <span>Modo Audífonos (permite interrumpir a Sora hablando)</span>
+          </label>
+        </div>
+        <div class="row">
+          <label class="switch-wrap">
+            <div class="switch">
               <input id="autoHideCheck" type="checkbox" />
               <span class="slider"></span>
             </div>
@@ -1139,8 +1173,16 @@
 
       <div class="card">
         <div class="card-header">
-          <h2>Síntesis de Voz (Piper TTS)</h2>
-          <div class="card-subtitle">Generación neuronal local sin conexión a internet.</div>
+          <h2>Síntesis de Voz</h2>
+          <div class="card-subtitle">Motor de voz intercambiable con respaldo offline automático en Piper.</div>
+        </div>
+        <div class="row">
+          <label for="ttsEngineSelect">Motor de voz:</label>
+          <select id="ttsEngineSelect" style="flex: 1.5;">
+            <option value="piper">Piper TTS (100% Offline, ultra-rápido)</option>
+            <option value="edge">Edge-TTS (Nube gratis, español muy natural)</option>
+            <option value="kokoro">Kokoro-82M (Offline natural)</option>
+          </select>
         </div>
         <div class="row">
           <label for="voiceSelect">Voz activa instalada:</label>
@@ -1148,6 +1190,7 @@
             <option value="es_MX-claude-high|0">Claude es_MX (natural)</option>
             <option value="es_ES-davefx-medium|0">DaveFX es_ES (masculina)</option>
           </select>
+          <button id="btnTestVoice" class="secondary">Probar</button>
         </div>
       </div>
 

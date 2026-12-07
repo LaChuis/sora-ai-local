@@ -50,18 +50,18 @@ const GROUP_PATTERNS = [
  */
 const GROUP_PROFILES = {
   hair: {
-    stiffnessFalloff: [1.0, 0.8, 0.62, 0.5, 0.45],
-    dampingRatio: 0.45,
-    gravityPower: 0.35,
-    dragForce: 0.6,
-    windGain: 1.0,
+    stiffnessFalloff: [1.0, 0.78, 0.60, 0.48, 0.42],
+    dampingRatio: 0.50,
+    gravityPower: 0.36,
+    dragForce: 0.64,
+    windGain: 0.85,
   },
   skirt: {
-    stiffnessFalloff: [1.0, 0.88, 0.78, 0.7, 0.68],
-    dampingRatio: 0.55,
-    gravityPower: 0.25,
-    dragForce: 0.5,
-    windGain: 0.65,
+    stiffnessFalloff: [1.0, 0.98, 0.95, 0.92, 0.90],
+    dampingRatio: 0.72,
+    gravityPower: 0.12,
+    dragForce: 0.58,
+    windGain: 0.04,
   },
   ear: {
     stiffnessFalloff: [0.9, 0.85, 0.8, 0.8, 0.8],
@@ -213,7 +213,7 @@ export class ClothTuner {
    * @param {boolean} opts.dragging
    * @param {object} opts.dragVelocity
    */
-  apply(vrm, { elapsed = 0, dt = 0.016, dragging = false, dragVelocity = null } = {}) {
+  apply(vrm, { elapsed = 0, dt = 0.016, dragging = false, dragVelocity = null, skipJoints = null } = {}) {
     if (!this.analyzed || this.entries.length === 0) return;
 
     // --- Rafagas: el viento aparece y desaparece, de modo que el pelo puede
@@ -252,6 +252,7 @@ export class ClothTuner {
     const windZ = Math.sin(this.windAngle) * baseWind;
 
     for (const entry of this.entries) {
+      if (skipJoints && skipJoints.has(entry.joint)) continue;
       const profile = GROUP_PROFILES[entry.group];
       if (!profile) continue;
       const s = entry.settings;
@@ -266,16 +267,22 @@ export class ClothTuner {
       s.gravityPower = profile.gravityPower;
       s.dragForce = profile.dragForce;
 
-      // Brisa por articulacion, con desfase de fase (direccion) y de rafaga
-      // (ola que viaja a lo largo de la cadena).
-      const localGust = this.gust * (0.55 + 0.45 * Math.sin(elapsed * 1.7 - entry.gustDelay));
-      const gx = windX * profile.windGain * (0.5 + localGust);
-      const gz = windZ * profile.windGain * (0.5 + localGust);
-
-      const ca = Math.cos(entry.phase);
-      const sa = Math.sin(entry.phase);
-      const jx = gx * ca - gz * sa;
-      const jz = gz * ca + gx * sa;
+      // Brisa por articulacion: en falda mantenemos gravedad casi vertical para
+      // que los pliegues no giren hacia adentro atravesando los muslos.
+      let jx = 0;
+      let jz = 0;
+      if (entry.group === "skirt") {
+        jx = windX * profile.windGain;
+        jz = windZ * profile.windGain;
+      } else {
+        const localGust = this.gust * (0.55 + 0.45 * Math.sin(elapsed * 1.7 - entry.gustDelay));
+        const gx = windX * profile.windGain * (0.5 + localGust);
+        const gz = windZ * profile.windGain * (0.5 + localGust);
+        const ca = Math.cos(entry.phase);
+        const sa = Math.sin(entry.phase);
+        jx = gx * ca - gz * sa;
+        jz = gz * ca + gx * sa;
+      }
 
       if (dragging && dragVelocity) {
         // Inercia al arrastrar: el cuerpo se mueve de verdad y la fisica

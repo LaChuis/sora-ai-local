@@ -19,6 +19,12 @@ const typingStatusText = document.getElementById("typingStatusText");
 
 // Avatar & Controles
 const btnPickVrm = document.getElementById("btnPickVrm");
+const chkKeepDollPose = document.getElementById("chkKeepDollPose");
+const btnResetDollPose = document.getElementById("btnResetDollPose");
+const btnImportFolder = document.getElementById("btnImportFolder");
+const btnImportZip = document.getElementById("btnImportZip");
+const btnImportUnity = document.getElementById("btnImportUnity");
+const btnInstallCubismCore = document.getElementById("btnInstallCubismCore");
 const btnResetVrm = document.getElementById("btnResetVrm");
 const btnAutoFrame = document.getElementById("btnAutoFrame");
 const vrmLabel = document.getElementById("vrmLabel");
@@ -560,6 +566,47 @@ wakeWordCheck.addEventListener("change", () => {
   );
 });
 
+async function handleAvatarImport(mode) {
+  const res = await window.controlAPI?.importAvatarSource?.(mode);
+  if (!res || res.canceled) return;
+  if (!res.ok) {
+    appendLog(`Error al importar modelo: ${res.error || "formato no compatible"}`);
+    return;
+  }
+  scaleRange.value = "1.0";
+  offsetYRange.value = "0.0";
+  zoomRange.value = "1.0";
+  saveAndEmitStyle({ vrmPath: res.path, scale: 1.0, offsetY: 0.0, zoom: 1.0 });
+  await refreshAvatarList();
+  appendLog(`Modelo importado y activado: ${res.name || res.path}`);
+  if (res.kind === "live2d") {
+    const core = await window.controlAPI?.getLive2dCoreStatus?.();
+    if (core && !core.installed) {
+      appendLog("Aviso Live2D: selecciona 'live2dcubismcore.min.js' con el botón 'Cubism Core' para renderizar archivos .moc3.");
+    }
+  }
+}
+
+btnImportFolder?.addEventListener("click", () => handleAvatarImport("folder"));
+btnImportZip?.addEventListener("click", () => handleAvatarImport("zip"));
+btnImportUnity?.addEventListener("click", () => handleAvatarImport("unitypackage"));
+
+btnInstallCubismCore?.addEventListener("click", async () => {
+  const res = await window.controlAPI?.installLive2dCore?.();
+  if (!res || res.canceled) return;
+  if (res.ok) {
+    btnInstallCubismCore.textContent = "Cubism Core ✓";
+    appendLog(`live2dcubismcore.min.js instalado en: ${res.path}`);
+  }
+});
+
+(async () => {
+  const core = await window.controlAPI?.getLive2dCoreStatus?.();
+  if (core?.installed && btnInstallCubismCore) {
+    btnInstallCubismCore.textContent = "Cubism Core ✓";
+  }
+})();
+
 btnPickVrm.addEventListener("click", async () => {
   const vrmPath = await window.controlAPI.pickVrmModel();
   if (vrmPath) {
@@ -567,7 +614,8 @@ btnPickVrm.addEventListener("click", async () => {
     offsetYRange.value = "0.0";
     zoomRange.value = "1.0";
     saveAndEmitStyle({ vrmPath, scale: 1.0, offsetY: 0.0, zoom: 1.0 });
-    appendLog(`Modelo 3D VRM cargado: ${vrmPath}`);
+    await refreshAvatarList();
+    appendLog(`Avatar cargado: ${vrmPath}`);
   }
 });
 
@@ -577,6 +625,16 @@ btnResetVrm.addEventListener("click", () => {
   zoomRange.value = "1.0";
   saveAndEmitStyle({ vrmPath: "", scale: 1.0, offsetY: 0.0, zoom: 1.0 });
   appendLog("Restablecido a avatar 3D integrado.");
+});
+
+chkKeepDollPose?.addEventListener("change", () => {
+  window.controlAPI?.updatePetStyle?.({ keepDollPose: chkKeepDollPose.checked });
+  appendLog(chkKeepDollPose.checked ? "Modo Doll: poses de extremidades fijadas." : "Modo Doll: regreso elástico automático.");
+});
+
+btnResetDollPose?.addEventListener("click", () => {
+  window.controlAPI?.updatePetStyle?.({ clearDollPose: true });
+  appendLog("Poses Doll liberadas.");
 });
 
 btnMic.addEventListener("click", () => {
@@ -749,9 +807,13 @@ async function loadSystemSettings() {
     const cfgBrowser = document.getElementById("cfgBrowser");
     const cfgModel = document.getElementById("cfgOllamaModel");
     const cfgCtx = document.getElementById("cfgNumCtx");
+    const ttsEngineEl = document.getElementById("ttsEngineSelect");
+    const headphonesEl = document.getElementById("headphonesCheck");
     if (cfgBrowser && s.browser?.preferred) cfgBrowser.value = s.browser.preferred;
     if (cfgModel && s.ollama?.model) cfgModel.value = s.ollama.model;
     if (cfgCtx && s.ollama?.num_ctx) cfgCtx.value = String(s.ollama.num_ctx);
+    if (ttsEngineEl && s.tts?.engine) ttsEngineEl.value = s.tts.engine;
+    if (headphonesEl) headphonesEl.checked = Boolean(s.stt?.headphones_mode);
 
     const feat = s.features || {};
     const setChk = (id, val) => {
@@ -767,6 +829,28 @@ async function loadSystemSettings() {
     appendLog(`No se pudo cargar perfil del sistema: ${err.message}`);
   }
 }
+
+document.getElementById("ttsEngineSelect")?.addEventListener("change", async (e) => {
+  const motor = e.target.value;
+  await window.controlAPI?.saveAppSettings?.({ tts: { engine: motor } });
+  sendWsPayload({ accion: "cambiar_motor_tts", motor });
+  appendLog(`Motor de voz cambiado a: ${motor}`);
+});
+
+document.getElementById("btnTestVoice")?.addEventListener("click", () => {
+  sendWsPayload({
+    accion: "probar_voz",
+    texto: "Hola, esta es una prueba rápida de mi voz actual. ¿Cómo me escuchas?",
+  });
+  appendLog("Prueba de voz enviada.");
+});
+
+document.getElementById("headphonesCheck")?.addEventListener("change", async (e) => {
+  const activo = Boolean(e.target.checked);
+  await window.controlAPI?.saveAppSettings?.({ stt: { headphones_mode: activo } });
+  sendWsPayload({ accion: "modo_audifonos", activo });
+  appendLog(activo ? "Modo Audífonos activado (barge-in por voz)." : "Modo Altavoces activo (sin auto-eco).");
+});
 
 document.getElementById("btnSaveSettings")?.addEventListener("click", async () => {
   const modelName = (document.getElementById("cfgOllamaModel")?.value || "qwen2.5:3b").trim();

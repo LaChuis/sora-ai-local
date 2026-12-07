@@ -67,11 +67,16 @@ def build_default_settings(base_dir: Path) -> dict[str, Any]:
             "wake_word_enabled": True,
             "wake_words": ["sora", "zora", "xora", "sohra", "sorah"],
             "followup_window_seconds": 15.0,
+            "headphones_mode": False,
         },
         "tts": {
+            "engine": "piper",  # "piper" | "edge" | "kokoro"
             "voice": f"{default_voice}|0",
+            "edge_voice": "es-MX-DaliaNeural",
+            "kokoro_voice": "ef_dora",
             "first_chunk_min_chars": 10,
             "next_chunk_min_chars": 20,
+            "audio_ducking": True,
         },
         "ws": {
             "host": "127.0.0.1",

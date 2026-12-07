@@ -20,9 +20,10 @@ import {
 import { sessionRng } from "./anim/rng.js";
 import { ClothTuner } from "./anim/cloth.js";
 import { LifeDirector } from "./anim/life.js";
+import { DollLimbController } from "./anim/doll_ik.js";
 
 /**
- * Utilidades matemÃ¡ticas y de interpolaciÃ³n fÃ­sica
+ * Utilidades matemáticas y de interpolación física
  */
 function damp(current, target, speed, dt) {
   return current + (target - current) * (1 - Math.exp(-speed * dt));
@@ -33,7 +34,7 @@ function clamp(v, min, max) {
 }
 
 /**
- * Generador de ruido orgÃ¡nico multifrecuencia (aproximaciÃ³n fractal pseudo-Perlin).
+ * Generador de ruido orgánico multifrecuencia (aproximación fractal pseudo-Perlin).
  */
 function organicNoise(t, seed = 0) {
   return (
@@ -44,7 +45,7 @@ function organicNoise(t, seed = 0) {
 }
 
 /**
- * Curva de ritmo expresivo "Slow-In / Slow-Out" con retenciÃ³n en los extremos.
+ * Curva de ritmo expresivo "Slow-In / Slow-Out" con retención en los extremos.
  */
 function expressiveWave(t, seed = 0) {
   const s = Math.sin(t + seed);
@@ -54,7 +55,7 @@ function expressiveWave(t, seed = 0) {
 }
 
 /**
- * Pulso asimÃ©trico con anticipaciÃ³n.
+ * Pulso asimétrico con anticipación.
  */
 function asymmetricPulse(t, seed = 0) {
   const phase = (t + seed) % (Math.PI * 2);
@@ -63,8 +64,8 @@ function asymmetricPulse(t, seed = 0) {
 }
 
 /**
- * Sistema de resortes fÃ­sicos de 2do orden (Spring-Damper) para rotaciones Euler en 3 ejes.
- * La implementaciÃ³n vive en anim/body.js: incluye retardo de objetivo por
+ * Sistema de resortes físicos de 2do orden (Spring-Damper) para rotaciones Euler en 3 ejes.
+ * La implementación vive en anim/body.js: incluye retardo de objetivo por
  * hueso (solapamiento anatomico), ratio de amortiguacion configurable y tope
  * de rebote.
  */
@@ -74,51 +75,130 @@ export function calibrateVrmSigns(vrm) {
     armDownSign: -1,
     armForwardSign: 1,
     armRaiseXSign: -1,
+    legForwardSign: -1,
+    kneeBendSign: 1,
+    ankleToeUpSign: -1,
+    legOutSign: -1,
+    spineForwardSign: 1,
+    spineRollSign: 1,
   };
   const humanoid = vrm?.humanoid;
   if (!humanoid) return signs;
 
-  const lUpper = humanoid.getNormalizedBoneNode("leftUpperArm");
-  const lLower = humanoid.getNormalizedBoneNode("leftLowerArm");
-  const lHand = humanoid.getNormalizedBoneNode("leftHand");
-  if (!lUpper || !lLower) return signs;
-
   const p0 = new THREE.Vector3();
   const pTest = new THREE.Vector3();
 
-  lUpper.rotation.set(0, 0, 0);
-  lLower.rotation.set(0, 0, 0);
-  vrm.scene.updateMatrixWorld(true);
-  lLower.getWorldPosition(p0);
-
-  lUpper.rotation.z = 0.8;
-  vrm.scene.updateMatrixWorld(true);
-  lLower.getWorldPosition(pTest);
-  signs.armDownSign = pTest.y < p0.y ? 1 : -1;
-  lUpper.rotation.z = 0;
-
-  const targetForForward = lHand || lLower;
-  vrm.scene.updateMatrixWorld(true);
-  targetForForward.getWorldPosition(p0);
-
-  if (lHand && lLower) {
-    lLower.rotation.y = 0.8;
+  // --- Calibración de brazos ---
+  const lUpper = humanoid.getNormalizedBoneNode("leftUpperArm");
+  const lLower = humanoid.getNormalizedBoneNode("leftLowerArm");
+  const lHand = humanoid.getNormalizedBoneNode("leftHand");
+  if (lUpper && lLower) {
+    lUpper.rotation.set(0, 0, 0);
+    lLower.rotation.set(0, 0, 0);
     vrm.scene.updateMatrixWorld(true);
-    lHand.getWorldPosition(pTest);
-    signs.armForwardSign = pTest.z > p0.z ? 1 : -1;
-    lLower.rotation.y = 0;
+    lLower.getWorldPosition(p0);
+
+    lUpper.rotation.z = 0.8;
+    vrm.scene.updateMatrixWorld(true);
+    lLower.getWorldPosition(pTest);
+    signs.armDownSign = pTest.y < p0.y ? 1 : -1;
+    lUpper.rotation.z = 0;
+
+    const targetForForward = lHand || lLower;
+    vrm.scene.updateMatrixWorld(true);
+    targetForForward.getWorldPosition(p0);
+
+    if (lHand && lLower) {
+      lLower.rotation.y = 0.8;
+      vrm.scene.updateMatrixWorld(true);
+      lHand.getWorldPosition(pTest);
+      signs.armForwardSign = pTest.z > p0.z ? 1 : -1;
+      lLower.rotation.y = 0;
+    }
+
+    lUpper.rotation.set(0, 0, 1.0 * signs.armDownSign);
+    vrm.scene.updateMatrixWorld(true);
+    lLower.getWorldPosition(p0);
+    lUpper.rotation.x = 0.5;
+    vrm.scene.updateMatrixWorld(true);
+    lLower.getWorldPosition(pTest);
+    signs.armRaiseXSign = pTest.z > p0.z ? 1 : -1;
+    lUpper.rotation.set(0, 0, 0);
   }
 
-  lUpper.rotation.set(0, 0, 1.0 * signs.armDownSign);
-  vrm.scene.updateMatrixWorld(true);
-  lLower.getWorldPosition(p0);
-  lUpper.rotation.x = 0.5;
-  vrm.scene.updateMatrixWorld(true);
-  lLower.getWorldPosition(pTest);
-  signs.armRaiseXSign = pTest.z > p0.z ? 1 : -1;
-  lUpper.rotation.set(0, 0, 0);
-  vrm.scene.updateMatrixWorld(true);
+  // --- Calibración de piernas, rodillas y tobillos (VRM 0.0 vs 1.0) ---
+  const lUpLeg = humanoid.getNormalizedBoneNode("leftUpperLeg");
+  const lLowLeg = humanoid.getNormalizedBoneNode("leftLowerLeg");
+  const lFoot = humanoid.getNormalizedBoneNode("leftFoot");
+  const lToes = humanoid.getNormalizedBoneNode("leftToes");
 
+  if (lUpLeg && lLowLeg) {
+    lUpLeg.rotation.set(0, 0, 0);
+    lLowLeg.rotation.set(0, 0, 0);
+    if (lFoot) lFoot.rotation.set(0, 0, 0);
+    vrm.scene.updateMatrixWorld(true);
+    lLowLeg.getWorldPosition(p0);
+
+    lUpLeg.rotation.x = 0.6;
+    vrm.scene.updateMatrixWorld(true);
+    lLowLeg.getWorldPosition(pTest);
+    signs.legForwardSign = pTest.z > p0.z ? 1 : -1;
+    lUpLeg.rotation.set(0, 0, 0);
+
+    // Calibrar eje Z lateral de apertura de pierna (afuera = +X para leftUpperLeg)
+    vrm.scene.updateMatrixWorld(true);
+    lLowLeg.getWorldPosition(p0);
+    lUpLeg.rotation.z = 0.5;
+    vrm.scene.updateMatrixWorld(true);
+    lLowLeg.getWorldPosition(pTest);
+    signs.legOutSign = pTest.x > p0.x ? 1 : -1;
+    lUpLeg.rotation.set(0, 0, 0);
+
+    if (lFoot) {
+      vrm.scene.updateMatrixWorld(true);
+      lFoot.getWorldPosition(p0);
+      lLowLeg.rotation.x = 0.6;
+      vrm.scene.updateMatrixWorld(true);
+      lFoot.getWorldPosition(pTest);
+      signs.kneeBendSign = pTest.z < p0.z ? 1 : -1;
+      lLowLeg.rotation.set(0, 0, 0);
+
+      if (lToes) {
+        vrm.scene.updateMatrixWorld(true);
+        lToes.getWorldPosition(p0);
+        lFoot.rotation.x = 0.45;
+        vrm.scene.updateMatrixWorld(true);
+        lToes.getWorldPosition(pTest);
+        signs.ankleToeUpSign = pTest.y > p0.y ? 1 : -1;
+        lFoot.rotation.set(0, 0, 0);
+      } else {
+        signs.ankleToeUpSign = signs.legForwardSign;
+      }
+    }
+  }
+
+  // --- Calibración de inclinación frontal del torso ---
+  const spine = humanoid.getNormalizedBoneNode("spine");
+  const head = humanoid.getNormalizedBoneNode("head");
+  if (spine && head) {
+    spine.rotation.set(0, 0, 0);
+    vrm.scene.updateMatrixWorld(true);
+    head.getWorldPosition(p0);
+    spine.rotation.x = 0.35;
+    vrm.scene.updateMatrixWorld(true);
+    head.getWorldPosition(pTest);
+    signs.spineForwardSign = pTest.z > p0.z ? 1 : -1;
+    spine.rotation.set(0, 0, 0);
+
+    // Calibración de inclinación lateral (roll): +z inclina hacia hombro izquierdo (+X)
+    spine.rotation.z = 0.35;
+    vrm.scene.updateMatrixWorld(true);
+    head.getWorldPosition(pTest);
+    signs.spineRollSign = pTest.x > p0.x ? 1 : -1;
+    spine.rotation.set(0, 0, 0);
+  }
+
+  vrm.scene.updateMatrixWorld(true);
   return signs;
 }
 
@@ -178,29 +258,29 @@ export const HAND_POSE_PRESETS = {
 };
 
 /**
- * Diccionario maestro de morph targets anime (japonÃ©s, inglÃ©s y VRoid)
+ * Diccionario maestro de morph targets anime (japonés, inglés y VRoid)
  */
 export const ANIME_MORPH_GROUPS = {
-  blush: ["ç…§ã‚Œ", "cheek", "blush", "tere", "Pink", "Red"],
-  tehepero: ["ã¦ã¸ãºã‚", "ã¦ã¸ãºã‚ï¼’", "ãºã‚ã£", "tongue", "f_tehepero", "Fcl_MTH_Fun"],
-  winkRight: ["ã‚¦ã‚£ãƒ³ã‚¯å³", "ã‚¦ã‚£ãƒ³ã‚¯ï¼’å³", "wink_r", "Fcl_EYE_Joy_R", "Fcl_EYE_Close_R", "blinkRight"],
-  winkLeft: ["ã‚¦ã‚£ãƒ³ã‚¯", "ã‚¦ã‚£ãƒ³ã‚¯ï¼’", "wink", "wink_l", "Fcl_EYE_Joy_L", "Fcl_EYE_Close_L", "blinkLeft"],
-  jitome: ["ã˜ã¨ç›®", "jitome", "stare", "disdain", "Fcl_EYE_Angry"],
-  nikkori: ["ã«ã£ã“ã‚Š", "ã«ã“ã‚Š", "ç¬‘ã„", "smile_eyes", "Fcl_EYE_Joy"],
-  smug: ["ã«ã‚„ã‚Š", "ã«ã‚„ã‚Šï¼’", "smug", "smirk", "grin", "ï½·ï¾˜ï½¯"],
-  catMouth: ["Ï‰", "Ï‰â–¡", "cat_mouth", "nya"],
-  fang: ["çŠ¬æ­¯", "ç‹¼æ­¯", "é¯Šé­šé½’", "fang", "Fcl_HA_Fung1", "Fcl_MTH_SkinFung"],
-  heartEyes: ["ã¯ãã¨", "heart", "heart_eyes", "Cute_Eyes_Toggle"],
-  starEyes: ["æ˜Ÿç›®", "star", "star_eyes"],
-  shock: ["æã‚ã—ã„å­ï¼", "ãŒãƒ¼ã‚“", "çž³å°", "ã³ã£ãã‚Š", "shock", "scared", "Tiny_Eyes_Toggle", "Fcl_EYE_Highlight_Hide"],
-  tears: ["æ¶™", "tear", "tears", "cry"],
-  pout: ["å›°ã‚‹", "å›°ã‚‹å·¦", "pout", "f_pout", "Fcl_BRW_Sorrow"],
-  anger: ["æ€’ã‚Š", "æ€’ã‚Šå·¦", "anger", "angry_brow", "Fcl_BRW_Angry"],
+  blush: ["照れ", "cheek", "blush", "tere", "Pink", "Red"],
+  tehepero: ["てへぺろ", "てへぺろ２", "ぺろっ", "tongue", "f_tehepero", "Fcl_MTH_Fun"],
+  winkRight: ["ウィンク右", "ウィンク２右", "wink_r", "Fcl_EYE_Joy_R", "Fcl_EYE_Close_R", "blinkRight"],
+  winkLeft: ["ウィンク", "ウィンク２", "wink", "wink_l", "Fcl_EYE_Joy_L", "Fcl_EYE_Close_L", "blinkLeft"],
+  jitome: ["じと目", "jitome", "stare", "disdain", "Fcl_EYE_Angry"],
+  nikkori: ["にっこり", "にこり", "笑い", "smile_eyes", "Fcl_EYE_Joy"],
+  smug: ["にやり", "にやり２", "smug", "smirk", "grin", "ｷﾘｯ"],
+  catMouth: ["ω", "ω□", "cat_mouth", "nya"],
+  fang: ["犬歯", "狼歯", "鯊魚齒", "fang", "Fcl_HA_Fung1", "Fcl_MTH_SkinFung"],
+  heartEyes: ["はぁと", "heart", "heart_eyes", "Cute_Eyes_Toggle"],
+  starEyes: ["星目", "star", "star_eyes"],
+  shock: ["恐ろしい子！", "がーん", "瞳小", "びっくり", "shock", "scared", "Tiny_Eyes_Toggle", "Fcl_EYE_Highlight_Hide"],
+  tears: ["涙", "tear", "tears", "cry"],
+  pout: ["困る", "困る左", "pout", "f_pout", "Fcl_BRW_Sorrow"],
+  anger: ["怒り", "怒り左", "anger", "angry_brow", "Fcl_BRW_Angry"],
 };
 
 /**
- * Articula las treinta articulaciones manuales de VRMHumanoid con respiraciÃ³n orgÃ¡nica,
- * micro-desfase falÃ¡ngico independiente y acumulador persistente sin vibraciÃ³n ni reset.
+ * Articula las treinta articulaciones manuales de VRMHumanoid con respiración orgánica,
+ * micro-desfase falángico independiente y acumulador persistente sin vibración ni reset.
  */
 export function applyHandPoseSmooth(humanoid, side, presetName, dt, state = null, breathWave = 0, speakingEnergy = 0) {
   if (!humanoid) return;
@@ -275,7 +355,7 @@ export function applyHandPoseSmooth(humanoid, side, presetName, dt, state = null
 }
 
 /**
- * Inspector DinÃ¡mico de Modelos VRM, CalibraciÃ³n de FÃ­sicas y Colisiones AnatÃ³micas Multi-Zona
+ * Inspector Dinámico de Modelos VRM, Calibración de Físicas y Colisiones Anatómicas Multi-Zona
  */
 export class VrmInteractionAndPhysicsSystem {
   constructor(scene = null, camera = null) {
@@ -288,8 +368,10 @@ export class VrmInteractionAndPhysicsSystem {
       hasLongHair: false,
       hasAnimalEars: false,
       hasTail: false,
+      hasCloth: false,
       skirtJoints: [],
       hairJoints: [],
+      clothJoints: [],
       availableExpressions: new Set(),
       customBlushName: null,
     };
@@ -309,19 +391,42 @@ export class VrmInteractionAndPhysicsSystem {
     this.cursorSpringCollider = new VRMSpringBoneCollider(this.cursorColliderShape);
     this.cursorColliderNode.add(this.cursorSpringCollider);
     this.cursorColliderGroup = { colliders: [this.cursorSpringCollider] };
+    this.activeClothPull = null;
+    this.runtimeScale = 1.0;
+    this.modelHeightNorm = 1.0;
+  }
+
+  get worldScale() {
+    return Math.max(0.25, (this.runtimeScale || 1.0) * (this.modelHeightNorm || 1.0));
+  }
+
+  setRuntimeScale(scale = 1.0) {
+    this.runtimeScale = Math.max(0.25, Number(scale) || 1.0);
   }
 
   attachVrm(vrm, currentScale = 1.0) {
     this.cleanupHitboxes();
     this.vrm = vrm;
+    this.setRuntimeScale(currentScale);
     if (!vrm) return;
 
     if (this.scene && !this.cursorColliderNode.parent) {
       this.scene.add(this.cursorColliderNode);
     }
 
+    const hipsNode = vrm.humanoid?.getNormalizedBoneNode("hips");
+    if (hipsNode) {
+      vrm.scene.updateMatrixWorld(true);
+      const hp = new THREE.Vector3();
+      hipsNode.getWorldPosition(hp);
+      const localHipsY = hp.y / (vrm.scene.parent?.scale?.y || currentScale || 1.0);
+      this.modelHeightNorm = clamp(localHipsY > 0.25 ? localHipsY / 0.90 : 1.0, 0.55, 2.2);
+    } else {
+      this.modelHeightNorm = 1.0;
+    }
+
     this.inspectModelCapabilities(vrm);
-    this.calibrateSpringBoneColliders(vrm, currentScale);
+    this.calibrateSpringBoneColliders(vrm);
     this.injectCursorColliderIntoSpringBones(vrm);
     this.buildAnatomicalHitboxes(vrm);
   }
@@ -332,8 +437,10 @@ export class VrmInteractionAndPhysicsSystem {
       hasLongHair: false,
       hasAnimalEars: false,
       hasTail: false,
+      hasCloth: false,
       skirtJoints: [],
       hairJoints: [],
+      clothJoints: [],
       availableExpressions: new Set(),
       customBlushName: null,
     };
@@ -384,23 +491,27 @@ export class VrmInteractionAndPhysicsSystem {
 
       if (/ear|kemono|neko|fox/i.test(name)) {
         this.capabilities.hasAnimalEars = true;
+        this.capabilities.clothJoints.push(joint);
       } else if (/tail|shippo/i.test(name) && jointWorldPos.y < hipsPos.y + 0.15) {
         this.capabilities.hasTail = true;
+        this.capabilities.clothJoints.push(joint);
       } else if (/hair|bang|twin|ponytail|side|ahoge|braid/i.test(name) || jointWorldPos.y > headPos.y - 0.25) {
         this.capabilities.hasLongHair = true;
         this.capabilities.hairJoints.push(joint);
+      } else if (/ribbon|tie|bow|cape|cloak|sleeve|scarf|shawl|collar|cloth|wing|lace|jacket|coat/i.test(name)) {
+        this.capabilities.hasCloth = true;
+        this.capabilities.clothJoints.push(joint);
       }
     }
   }
 
-  calibrateSpringBoneColliders(vrm, scaleFactor = 1.0) {
+  calibrateSpringBoneColliders(vrm) {
     const manager = vrm?.springBoneManager;
     if (!manager || !manager.colliders) return;
 
-    // Los colisores NO deben encogerse mucho: con el radio al 50% el pelo y la
-    // falda se hunden dentro del cuerpo en vez de descansar sobre los hombros
-    // y la cadera, y la tela queda desinflada (el aspecto "tieso").
-    const REDUCTION_FACTOR = 0.85;
+    // Los colisores dentro de vrm.scene ya heredan avatarRoot.scale automáticamente:
+    // NO multiplicar por scaleFactor para evitar doble escalado.
+    const LEG_BODY_FACTOR = 1.04;
     for (const collider of manager.colliders) {
       if (collider === this.cursorSpringCollider) continue;
       if (collider.shape && typeof collider.shape.radius === "number") {
@@ -408,8 +519,8 @@ export class VrmInteractionAndPhysicsSystem {
           collider._originalRadius = collider.shape.radius;
         }
         const boneName = (collider.name || collider.parent?.name || "").toLowerCase();
-        const factor = boneName.includes("head") || boneName.includes("face") ? 0.9 : REDUCTION_FACTOR;
-        collider.shape.radius = collider._originalRadius * factor * scaleFactor;
+        const factor = boneName.includes("head") || boneName.includes("face") ? 0.95 : LEG_BODY_FACTOR;
+        collider.shape.radius = collider._originalRadius * factor;
       }
     }
   }
@@ -418,23 +529,65 @@ export class VrmInteractionAndPhysicsSystem {
     const manager = vrm?.springBoneManager;
     if (!manager) return;
 
-    if (manager.colliders && typeof manager.colliders.add === "function") {
-      manager.colliders.add(this.cursorSpringCollider);
-    } else if (Array.isArray(manager.colliders) && !manager.colliders.includes(this.cursorSpringCollider)) {
-      manager.colliders.push(this.cursorSpringCollider);
-    }
+    this.cursorColliderGroup.name = "InteractiveCursorColliderGroup";
+    this.cursorColliderGroup.colliders = [this.cursorSpringCollider];
 
     const interactiveJoints = [
       ...this.capabilities.skirtJoints,
       ...this.capabilities.hairJoints,
+      ...(this.capabilities.clothJoints || []),
     ];
 
-    for (const joint of interactiveJoints) {
-      if (Array.isArray(joint.colliderGroups)) {
-        if (!joint.colliderGroups.includes(this.cursorColliderGroup)) {
-          joint.colliderGroups.push(this.cursorColliderGroup);
+    // Recolectar los colliderGroups de cuerpo/piernas existentes en falda para heredarlos
+    // a prendas que vengan con 0 colisores (ej. CoatSkirt en Miku) y sintetizar si faltan (ej. HatsuneMikuNT).
+    const bodySkirtColliders = [];
+    for (const j of this.capabilities.skirtJoints) {
+      for (const cg of (j.colliderGroups || [])) {
+        if (cg && cg !== this.cursorColliderGroup && !bodySkirtColliders.includes(cg)) {
+          bodySkirtColliders.push(cg);
         }
       }
+    }
+
+    if (this.capabilities.skirtJoints.length > 0 && bodySkirtColliders.length < 2 && vrm?.humanoid) {
+      const synthColliders = [];
+      const addSynthSphere = (boneName, radius, offset) => {
+        const b = vrm.humanoid.getNormalizedBoneNode(boneName) || vrm.humanoid.getRawBoneNode?.(boneName);
+        if (!b) return;
+        const c = new VRMSpringBoneCollider(new VRMSpringBoneColliderShapeSphere({ radius, offset }));
+        b.add(c);
+        synthColliders.push(c);
+      };
+      const legR = 0.082 * (this.modelHeightNorm || 1.0);
+      addSynthSphere("hips", legR * 1.35, new THREE.Vector3(0, -0.04, 0));
+      addSynthSphere("leftUpperLeg", legR, new THREE.Vector3(0, -0.10, 0));
+      addSynthSphere("leftUpperLeg", legR * 0.9, new THREE.Vector3(0, -0.24, 0));
+      addSynthSphere("rightUpperLeg", legR, new THREE.Vector3(0, -0.10, 0));
+      addSynthSphere("rightUpperLeg", legR * 0.9, new THREE.Vector3(0, -0.24, 0));
+      if (synthColliders.length > 0) {
+        bodySkirtColliders.push({ name: "AutoSynthSkirtBodyColliders", colliders: synthColliders });
+      }
+    }
+
+    const allTargets = interactiveJoints.length > 0 ? interactiveJoints : Array.from(manager.joints || []);
+    for (const joint of allTargets) {
+      if (!Array.isArray(joint.colliderGroups)) {
+        joint.colliderGroups = [];
+      }
+      if (
+        (this.capabilities.skirtJoints.includes(joint) || (this.capabilities.clothJoints || []).includes(joint)) &&
+        joint.colliderGroups.filter((g) => g !== this.cursorColliderGroup).length === 0 &&
+        bodySkirtColliders.length > 0
+      ) {
+        joint.colliderGroups = [...joint.colliderGroups, ...bodySkirtColliders];
+      }
+      if (!joint.colliderGroups.includes(this.cursorColliderGroup)) {
+        joint.colliderGroups = [...joint.colliderGroups, this.cursorColliderGroup];
+      }
+    }
+
+    if ("_isSortedJointsDirty" in manager) {
+      manager._isSortedJointsDirty = true;
     }
   }
 
@@ -443,67 +596,158 @@ export class VrmInteractionAndPhysicsSystem {
     if (!h) return;
 
     const mat = new THREE.MeshBasicMaterial({ visible: false });
-    const addZone = (boneName, geometry, offset, zoneType) => {
-      const bone = h.getNormalizedBoneNode(boneName) || h.getRawBoneNode?.(boneName);
-      if (!bone) return;
+    const addZone = (boneOrName, geometry, offset, zoneType) => {
+      const bone =
+        typeof boneOrName === "string"
+          ? (h.getNormalizedBoneNode(boneOrName) || h.getRawBoneNode?.(boneOrName))
+          : boneOrName;
+      if (!bone) return null;
       const mesh = new THREE.Mesh(geometry, mat);
-      mesh.position.copy(offset);
-      mesh.userData = { type: zoneType, boneName };
+      if (offset) mesh.position.copy(offset);
+      mesh.userData = { type: zoneType, boneName: typeof boneOrName === "string" ? boneOrName : bone.name };
       bone.add(mesh);
       this.anatomicalHitboxes.push(mesh);
+      return bone;
     };
 
+    const addLimbSegment = (fromBoneName, toBoneName, radius, zoneType, skipRoot = false) => {
+      const bFrom = h.getNormalizedBoneNode(fromBoneName) || h.getRawBoneNode?.(fromBoneName);
+      const bTo = h.getNormalizedBoneNode(toBoneName) || h.getRawBoneNode?.(toBoneName);
+      if (!bFrom) return;
+      if (!skipRoot) {
+        addZone(bFrom, new THREE.SphereGeometry(radius, 8, 8), new THREE.Vector3(0, 0, 0), zoneType);
+      }
+      if (bTo) {
+        const pTo = new THREE.Vector3();
+        bTo.getWorldPosition(pTo);
+        bFrom.worldToLocal(pTo);
+        addZone(bFrom, new THREE.SphereGeometry(radius, 8, 8), pTo.multiplyScalar(skipRoot ? 0.64 : 0.55), zoneType);
+      }
+    };
+
+    // Cabeza, rostro, pecho, cintura y cadera/falda
     addZone("head", new THREE.SphereGeometry(0.13, 12, 12), new THREE.Vector3(0, 0.12, 0.0), "head");
     addZone("head", new THREE.SphereGeometry(0.10, 12, 12), new THREE.Vector3(0, 0.02, 0.06), "face");
     addZone("chest", new THREE.CapsuleGeometry(0.11, 0.10, 4, 8), new THREE.Vector3(0, 0.04, 0.03), "chest");
     addZone("spine", new THREE.SphereGeometry(0.115, 12, 12), new THREE.Vector3(0, 0.03, 0.04), "belly");
-    addZone("hips", new THREE.CylinderGeometry(0.15, 0.24, 0.28, 16), new THREE.Vector3(0, -0.08, 0.0), "skirt");
-    addZone("leftHand", new THREE.SphereGeometry(0.065, 8, 8), new THREE.Vector3(0, 0, 0), "hand_left");
-    addZone("rightHand", new THREE.SphereGeometry(0.065, 8, 8), new THREE.Vector3(0, 0, 0), "hand_right");
+
+    // Hitbox de falda adaptativa según envolvente real de skirtJoints si existen
+    let skirtTopR = 0.14;
+    let skirtBotR = 0.22;
+    let skirtH = 0.24;
+    let skirtOffsetY = -0.06;
+    const hipsBone = h.getNormalizedBoneNode("hips") || h.getRawBoneNode?.("hips");
+    if (hipsBone && this.capabilities.skirtJoints.length > 0) {
+      vrm.scene.updateMatrixWorld(true);
+      let minY = Infinity, maxY = -Infinity, maxR = 0.14;
+      const lp = new THREE.Vector3();
+      for (const sj of this.capabilities.skirtJoints) {
+        if (!sj?.bone) continue;
+        sj.bone.getWorldPosition(lp);
+        hipsBone.worldToLocal(lp);
+        minY = Math.min(minY, lp.y);
+        maxY = Math.max(maxY, lp.y);
+        maxR = Math.max(maxR, Math.hypot(lp.x, lp.z));
+      }
+      if (Number.isFinite(minY) && Number.isFinite(maxY)) {
+        skirtH = clamp((maxY - minY) + 0.12, 0.20, 0.42);
+        skirtOffsetY = clamp((minY + maxY) * 0.5, -0.22, -0.02);
+        skirtTopR = clamp(maxR * 0.78, 0.13, 0.22);
+        skirtBotR = clamp(maxR * 1.15, 0.18, 0.30);
+      }
+    }
+    addZone("hips", new THREE.CylinderGeometry(skirtTopR, skirtBotR, skirtH, 16), new THREE.Vector3(0, skirtOffsetY, 0.0), "skirt");
+
+    // Extremidades completas para agarre e interacción tipo Doll 3D (muslo superior excluye raíz para no tapar la falda)
+    addLimbSegment("leftUpperArm", "leftLowerArm", 0.060, "arm_left", false);
+    addLimbSegment("leftLowerArm", "leftHand", 0.055, "arm_left", false);
+    addZone("leftHand", new THREE.SphereGeometry(0.068, 10, 10), new THREE.Vector3(0, 0, 0), "hand_left");
+
+    addLimbSegment("rightUpperArm", "rightLowerArm", 0.060, "arm_right", false);
+    addLimbSegment("rightLowerArm", "rightHand", 0.055, "arm_right", false);
+    addZone("rightHand", new THREE.SphereGeometry(0.068, 10, 10), new THREE.Vector3(0, 0, 0), "hand_right");
+
+    addLimbSegment("leftUpperLeg", "leftLowerLeg", 0.072, "leg_left", true);
+    addLimbSegment("leftLowerLeg", "leftFoot", 0.064, "leg_left", false);
+    addZone("leftFoot", new THREE.SphereGeometry(0.072, 10, 10), new THREE.Vector3(0, -0.02, 0.04), "foot_left");
+
+    addLimbSegment("rightUpperLeg", "rightLowerLeg", 0.072, "leg_right", true);
+    addLimbSegment("rightLowerLeg", "rightFoot", 0.064, "leg_right", false);
+    addZone("rightFoot", new THREE.SphereGeometry(0.072, 10, 10), new THREE.Vector3(0, -0.02, 0.04), "foot_right");
+
+    // Ropa dinámica (falda/cintas/capas) y coletas/cabello largo usando joints reales SpringBone
+    const addJointCluster = (joints, zoneType, radius, maxNodes = 14) => {
+      if (!joints || joints.length === 0) return;
+      const step = Math.max(1, Math.floor(joints.length / maxNodes));
+      for (let i = 0; i < joints.length; i += step) {
+        const bone = joints[i]?.bone;
+        if (bone) {
+          addZone(bone, new THREE.SphereGeometry(radius, 8, 8), new THREE.Vector3(0, 0, 0), zoneType);
+        }
+      }
+    };
+    addJointCluster(this.capabilities.skirtJoints, "skirt", 0.075, 16);
+    addJointCluster(this.capabilities.hairJoints, "hair", 0.068, 16);
+    addJointCluster(this.capabilities.clothJoints, "cloth", 0.065, 12);
   }
 
-  updateCursorPhysics(worldPoint, activeZone, trustLevel = 50, isDraggingUp = false) {
+  updateCursorPhysics(worldPoint, activeZone, trustLevel = 50, isDraggingUp = false, isClothDrag = false) {
     if (!worldPoint || !activeZone) {
       this.cursorColliderShape.radius = 0.0;
+      this.cursorColliderNode.updateMatrixWorld(true);
+      this.cursorSpringCollider.updateWorldMatrix(true, false);
       return { reaction: "none" };
     }
 
+    const ws = this.worldScale;
     this.cursorColliderNode.position.copy(worldPoint);
+    this.cursorColliderNode.updateMatrixWorld(true);
+    this.cursorSpringCollider.updateWorldMatrix(true, false);
 
     if (activeZone === "head") {
-      this.cursorColliderShape.radius = 0.075;
+      this.cursorColliderShape.radius = (isClothDrag ? 0.10 : 0.075) * ws;
       return { reaction: "head_physics" };
     }
 
+    if (activeZone === "hair") {
+      this.cursorColliderShape.radius = (isClothDrag ? 0.11 : 0.075) * ws;
+      return { reaction: isClothDrag ? "hair_pull" : "hair_brush" };
+    }
+
+    if (activeZone === "cloth") {
+      this.cursorColliderShape.radius = (isClothDrag ? 0.105 : 0.070) * ws;
+      return { reaction: isClothDrag ? "cloth_pull" : "cloth_brush" };
+    }
+
     if (activeZone === "face") {
-      this.cursorColliderShape.radius = 0.045;
+      this.cursorColliderShape.radius = 0.045 * ws;
       return { reaction: "face_caress" };
     }
 
     if (activeZone === "belly") {
-      this.cursorColliderShape.radius = 0.055;
+      this.cursorColliderShape.radius = 0.055 * ws;
       return { reaction: trustLevel < 30 ? "belly_defend" : "belly_tickles" };
     }
 
-    if (activeZone === "skirt" && this.capabilities.hasSkirt) {
-      if (isDraggingUp) {
-        if (trustLevel < 40) {
+    if (activeZone === "skirt" && (this.capabilities.hasSkirt || this.capabilities.skirtJoints.length > 0)) {
+      if (isClothDrag || isDraggingUp) {
+        if (isDraggingUp && trustLevel < 40) {
           this.cursorColliderShape.radius = 0.0;
           return { reaction: "skirt_rejected_angry" };
-        } else if (trustLevel < 75) {
-          this.cursorColliderShape.radius = 0.055;
+        } else if (isDraggingUp && trustLevel < 75) {
+          this.cursorColliderShape.radius = 0.056 * ws;
           return { reaction: "skirt_shy_allow" };
         } else {
-          this.cursorColliderShape.radius = 0.095;
-          return { reaction: "skirt_full_allow" };
+          this.cursorColliderShape.radius = 0.082 * ws;
+          return { reaction: isDraggingUp ? "skirt_full_allow" : "skirt_brush" };
         }
       }
-      this.cursorColliderShape.radius = 0.045;
+      this.cursorColliderShape.radius = 0.052 * ws;
       return { reaction: "skirt_brush" };
     }
 
     if (activeZone === "hand_left" || activeZone === "hand_right") {
-      this.cursorColliderShape.radius = 0.035;
+      this.cursorColliderShape.radius = 0.045 * ws;
       return { reaction: "hand_touch" };
     }
 
@@ -511,7 +755,95 @@ export class VrmInteractionAndPhysicsSystem {
     return { reaction: "none" };
   }
 
+  startClothPull(zone, hitWorldPoint, vrm) {
+    this.endClothPull();
+    const manager = vrm?.springBoneManager;
+    if (!manager || !hitWorldPoint) return false;
+
+    let pool = [];
+    if (zone === "skirt" && this.capabilities.skirtJoints.length > 0) {
+      pool = this.capabilities.skirtJoints;
+    } else if (zone === "hair" && this.capabilities.hairJoints.length > 0) {
+      pool = this.capabilities.hairJoints;
+    } else if (zone === "cloth" && this.capabilities.clothJoints.length > 0) {
+      pool = this.capabilities.clothJoints;
+    } else {
+      pool = Array.from(manager.joints || []);
+    }
+    if (pool.length === 0) return false;
+
+    const ws = this.worldScale;
+    const p = new THREE.Vector3();
+    const ranked = pool
+      .filter((j) => j && j.bone && j.settings)
+      .map((joint) => {
+        joint.bone.getWorldPosition(p);
+        return { joint, dist: p.distanceTo(hitWorldPoint) / ws };
+      })
+      .sort((a, b) => a.dist - b.dist);
+
+    if (ranked.length === 0) return false;
+    const maxCluster = zone === "skirt" ? 3 : 4;
+    const grabbed = ranked.slice(0, maxCluster).map(({ joint }) => ({
+      joint,
+      origGravityDir: joint.settings.gravityDir ? joint.settings.gravityDir.clone() : new THREE.Vector3(0, -1, 0),
+      origGravityPower: typeof joint.settings.gravityPower === "number" ? joint.settings.gravityPower : 0.2,
+      origStiffness: typeof joint.settings.stiffness === "number" ? joint.settings.stiffness : 0.6,
+    }));
+
+    this.activeClothPull = {
+      zone,
+      startPoint: hitWorldPoint.clone(),
+      currentPoint: hitWorldPoint.clone(),
+      grabbed,
+    };
+    return true;
+  }
+
+  updateClothPull(worldPoint, options = {}) {
+    if (!this.activeClothPull || !worldPoint) return;
+    this.activeClothPull.currentPoint.copy(worldPoint);
+    const delta = new THREE.Vector3().subVectors(worldPoint, this.activeClothPull.startPoint);
+    const len = delta.length() / this.worldScale;
+    if (len < 0.004) return;
+
+    const dir = delta.clone().normalize();
+    const isSkirt = this.activeClothPull.zone === "skirt";
+    const resistUp = Boolean(options.resistUp);
+    if (isSkirt) {
+      const maxUp = resistUp ? 0.14 : 0.72;
+      dir.y = clamp(dir.y, -0.75, maxUp);
+      if (!resistUp) dir.normalize();
+    }
+    const strength = isSkirt
+      ? (resistUp ? Math.min(0.45, 0.18 + len * 1.6) : Math.min(1.15, 0.35 + len * 4.0))
+      : Math.min(1.85, 0.55 + len * 6.5);
+    for (const item of this.activeClothPull.grabbed) {
+      const s = item.joint.settings;
+      if (!s) continue;
+      if (!s.gravityDir) s.gravityDir = new THREE.Vector3();
+      s.gravityDir.copy(dir);
+      s.gravityPower = strength;
+      s.stiffness = isSkirt
+        ? (resistUp ? Math.max(0.55, item.origStiffness * 0.88) : Math.max(0.28, item.origStiffness * 0.55))
+        : Math.max(0.14, item.origStiffness * 0.38);
+    }
+  }
+
+  endClothPull() {
+    if (!this.activeClothPull) return;
+    for (const item of this.activeClothPull.grabbed) {
+      const s = item.joint.settings;
+      if (!s) continue;
+      if (s.gravityDir) s.gravityDir.copy(item.origGravityDir);
+      s.gravityPower = item.origGravityPower;
+      s.stiffness = item.origStiffness;
+    }
+    this.activeClothPull = null;
+  }
+
   cleanupHitboxes() {
+    this.endClothPull();
     for (const mesh of this.anatomicalHitboxes) {
       if (mesh.parent) mesh.parent.remove(mesh);
       mesh.geometry?.dispose();
@@ -521,7 +853,7 @@ export class VrmInteractionAndPhysicsSystem {
 }
 
 /**
- * Motor CronolÃ³gico Horario y Calendario Festivo (ChronoFestiveManager)
+ * Motor Cronológico Horario y Calendario Festivo (ChronoFestiveManager)
  */
 export class ChronoFestiveManager {
   constructor() {
@@ -562,7 +894,7 @@ export class ChronoFestiveManager {
 }
 
 /**
- * Planificador AutÃ³nomo de Comportamientos en Reposo (IdleBehaviorScheduler)
+ * Planificador Autónomo de Comportamientos en Reposo (IdleBehaviorScheduler)
  */
 export class IdleBehaviorScheduler {
   constructor() {
@@ -624,13 +956,24 @@ export class IdleBehaviorScheduler {
 
 export class VrmPoseAnimator {
   constructor() {
-    this.signs = { armDownSign: 1, armForwardSign: -1, armRaiseXSign: 1 };
+    this.signs = {
+      armDownSign: 1,
+      armForwardSign: -1,
+      armRaiseXSign: 1,
+      legForwardSign: -1,
+      kneeBendSign: 1,
+      ankleToeUpSign: -1,
+      legOutSign: -1,
+      spineForwardSign: 1,
+      spineRollSign: 1,
+    };
     this.springs = {};
+    this.actionTransitionTimer = 0;
 
-    this.hipsXSpring = new SpringVal(82, 0.86);
-    this.hipsYSpring = new SpringVal(95, 0.88);
-    this.hipsZSpring = new SpringVal(82, 0.86);
-    // Paso fijo de simulaciÃ³n (120 Hz): inercia y rebote idÃ©nticos a
+    this.hipsXSpring = new SpringVal(96, 0.78);
+    this.hipsYSpring = new SpringVal(108, 0.78);
+    this.hipsZSpring = new SpringVal(96, 0.78);
+    // Paso fijo de simulación (120 Hz): inercia y rebote idénticos a
     // cualquier tasa de refresco.
     this.physAccumulator = new FixedStepAccumulator(1 / 120, 8);
     // Cabeceo de escucha: resorte que se "empuja" con cada pico de la voz
@@ -648,6 +991,7 @@ export class VrmPoseAnimator {
     this.audioFrame = { env: 0, peak: 0, onset: false };
     this.activeWinkRequest = null;
 
+    this.doll = new DollLimbController();
     this.physicsSystem = new VrmInteractionAndPhysicsSystem();
     this.idleScheduler = new IdleBehaviorScheduler();
     this.chronoManager = new ChronoFestiveManager();
@@ -655,14 +999,15 @@ export class VrmPoseAnimator {
     this.isDragging = false;
     this.dragVel = { x: 0, y: 0 };
 
-    // RotaciÃ³n 3D del usuario (Girar 360Â° con clic derecho)
+    // Rotación 3D del usuario (Girar 360° con clic derecho)
     this.userRotationY = 0;
 
-    // FÃ­sica de caÃ­da y amortiguaciÃ³n de aterrizaje al soltar
+    // Física de caída y amortiguación de aterrizaje al soltar
     this.landingFlexTimer = 0;
     this.landingFlexAmount = 0;
 
-    // Micro-movilidad autÃ³noma en el espacio (DeambulaciÃ³n y pasos en reposo)
+    // Micro-movilidad autónoma en el espacio (Deambulación y pasos en reposo)
+    this.roamMaxX = 0.14;
     this.roamTargetX = 0;
     this.roamStartX = 0;
     this.roamCurrentX = 0;
@@ -675,6 +1020,11 @@ export class VrmPoseAnimator {
     this.roamFacingAngle = 0;
     this.headpatTimer = 0;
     this.dizzyTimer = 0;
+    this.fallTimer = 0;
+    this.fallDuration = 2.45;
+    this.fallSide = 1;
+    this.zoneReaction = null;
+    this.zoneReactionTimer = 0;
     this.specialAnimTimer = 0;
     this.isAnimationClipPlaying = false;
     this.currentSpecialAnim = null;
@@ -744,6 +1094,15 @@ export class VrmPoseAnimator {
     this.pointerLook = { x: 0, y: 0, active: false };
 
     this.lastState = "idle";
+    this.stateElapsed = 0;
+    this.proportions = {
+      hipsY: 0.90,
+      armLen: 0.43,
+      legLen: 0.86,
+      hipsScale: 1.0,
+      armReachScale: 1.0,
+      armClearance: 0.0,
+    };
   }
 
   setDragInertia(active, vx = 0, vy = 0) {
@@ -766,37 +1125,137 @@ export class VrmPoseAnimator {
     this.landingFlexAmount = 0.052 * k;
   }
 
+  setRoamBounds(maxX) {
+    const clamped = Math.max(0, Math.min(0.22, Number(maxX) || 0));
+    this.roamMaxX = clamped;
+    this.roamTargetX = THREE.MathUtils.clamp(this.roamTargetX, -clamped, clamped);
+    if (clamped <= 0.01) {
+      this.isRoamMoving = false;
+      this.roamTargetX = 0;
+      this.roamStartX = 0;
+      this.roamCurrentX = 0;
+      this.roamFacingAngle = 0;
+    }
+  }
+
   triggerManualWalk() {
+    if (this.roamMaxX <= 0.01) return;
     this.isRoamMoving = true;
     this.roamProgress = 0;
     this.roamStartX = this.roamCurrentX;
-    const minMove = 0.16;
-    let targetX = (Math.random() - 0.5) * 0.42;
+    const minMove = Math.min(0.11, this.roamMaxX * 0.85);
+    let targetX = (Math.random() * 2 - 1) * this.roamMaxX;
     if (Math.abs(targetX - this.roamStartX) < minMove) {
-      const dir = targetX >= this.roamStartX ? 1 : -1;
-      targetX = this.roamStartX + dir * (minMove + Math.random() * 0.12);
+      const dir = this.roamStartX >= 0 ? -1 : 1;
+      targetX = this.roamStartX + dir * (minMove + Math.random() * 0.05);
     }
-    this.roamTargetX = THREE.MathUtils.clamp(targetX, -0.22, 0.22);
+    this.roamTargetX = THREE.MathUtils.clamp(targetX, -this.roamMaxX, this.roamMaxX);
     const dist = Math.abs(this.roamTargetX - this.roamStartX);
-    const stepDist = 0.085;
+    const stepDist = 0.075;
     const steps = Math.max(2, Math.round(dist / stepDist));
     this.roamTotalSteps = steps;
-    this.roamDuration = steps * 0.44;
+    this.roamDuration = steps * 0.48;
   }
 
   triggerSpecialAnim(name, duration = 3.5) {
     this.currentSpecialAnim = name;
     this.specialAnimTimer = duration;
+    this.actionTransitionTimer = 0.42;
+  }
+
+  syncSpringsFromPose(vrm) {
+    if (!vrm?.humanoid) return;
+    for (const [boneName, spring] of Object.entries(this.springs)) {
+      const node = vrm.humanoid.getNormalizedBoneNode(boneName);
+      if (node && spring) {
+        spring.reset(node.rotation.x, node.rotation.y, node.rotation.z);
+      }
+    }
+    this.actionTransitionTimer = 0.42;
+  }
+
+  setRuntimeScale(scale = 1.0) {
+    this.physicsSystem?.setRuntimeScale(scale);
   }
 
   calibrateSpringBoneColliders(scaleFactor = 1.0) {
+    this.setRuntimeScale(scaleFactor);
     if (this.currentVrm) {
-      this.physicsSystem.calibrateSpringBoneColliders(this.currentVrm, scaleFactor);
+      this.physicsSystem.calibrateSpringBoneColliders(this.currentVrm);
     }
   }
 
-  updateCursorPhysics(worldPoint, activeZone, trustLevel = 50, isDraggingUp = false) {
-    return this.physicsSystem.updateCursorPhysics(worldPoint, activeZone, trustLevel, isDraggingUp);
+  updateCursorPhysics(worldPoint, activeZone, trustLevel = 50, isDraggingUp = false, isClothDrag = false) {
+    const res = this.physicsSystem.updateCursorPhysics(worldPoint, activeZone, trustLevel, isDraggingUp, isClothDrag);
+    if (isClothDrag && worldPoint) {
+      const resistUp = res?.reaction === "skirt_shy_allow" || res?.reaction === "skirt_rejected_angry";
+      this.physicsSystem.updateClothPull(worldPoint, { resistUp });
+    }
+    if (res && res.reaction && res.reaction !== "none") {
+      // Solo activar postura/expresión 3D cuando hay arrastre real o estímulo claro (evita parpadeos/sobreposiciones por simple hover)
+      if (isClothDrag || isDraggingUp) {
+        if (res.reaction === "skirt_rejected_angry" || res.reaction === "skirt_shy_allow" || res.reaction === "skirt_full_allow") {
+          this.triggerZoneReaction(res.reaction, 2.0);
+        } else if (res.reaction === "hair_pull" || res.reaction === "cloth_pull" || res.reaction === "skirt_brush") {
+          this.triggerZoneReaction(res.reaction, 1.1);
+        }
+      } else if (res.reaction === "belly_defend" || res.reaction === "belly_tickles") {
+        this.triggerZoneReaction(res.reaction, 1.3);
+      } else if (res.reaction === "face_caress" || res.reaction === "hand_touch") {
+        this.triggerZoneReaction(res.reaction, 0.75);
+      }
+    }
+    return res;
+  }
+
+  startClothDrag(zone, hitWorldPoint) {
+    if (!this.currentVrm) return false;
+    return this.physicsSystem.startClothPull(zone, hitWorldPoint, this.currentVrm);
+  }
+
+  endClothDrag() {
+    this.physicsSystem.endClothPull();
+  }
+
+  triggerZoneReaction(reaction, duration = 1.4) {
+    this.zoneReaction = reaction;
+    this.zoneReactionTimer = Math.max(this.zoneReactionTimer, duration);
+  }
+
+  triggerBothLegsFall() {
+    if (this.fallTimer > 0) return;
+    if (this.doll) this.doll.clearLegs();
+    this.isRoamMoving = false;
+    this.roamFacingAngle = 0;
+    this.fallDuration = 2.45;
+    this.fallTimer = this.fallDuration;
+    this.fallSide = Math.random() < 0.5 ? 1 : -1;
+  }
+
+  startLimbDrag(zone, hitWorldPoint, camera) {
+    if (!this.currentVrm) return false;
+    if (this.fallTimer > 0 && (zone.startsWith("leg") || zone.startsWith("foot"))) {
+      return false;
+    }
+    return this.doll.startDrag(zone, hitWorldPoint, this.currentVrm, camera);
+  }
+
+  updateLimbDrag(ndcX, ndcY, camera) {
+    if (!this.currentVrm) return;
+    this.doll.updateDrag(ndcX, ndcY, camera, this.currentVrm, this.signs);
+  }
+
+  endLimbDrag() {
+    this.doll.endDrag();
+  }
+
+  setKeepDollPose(keep) {
+    this.doll.setKeepPose(keep);
+  }
+
+  clearDollPose() {
+    this.doll.clearAll();
+    this.actionTransitionTimer = 0.42;
   }
 
   get capabilities() {
@@ -825,18 +1284,23 @@ export class VrmPoseAnimator {
         transparent: true,
         opacity: 0.0,
         depthWrite: false,
+        side: THREE.DoubleSide,
       });
 
-      // CalibraciÃ³n dinÃ¡mica respecto al hueso del ojo del modelo para adaptarse a cualquier proporciÃ³n de cabeza
+      // Calibración dinámica respecto al hueso del ojo (incluyendo sentido +Z/-Z en VRM 0.0 vs 1.0)
       let cheekY = 0.025;
       let cheekX = 0.062;
-      let cheekZ = 0.088;
+      let cheekZ = (this.signs?.spineForwardSign ?? 1) < 0 ? -0.088 : 0.088;
+      let faceForwardZ = cheekZ >= 0 ? 1 : -1;
       const lEye = this.currentVrm?.humanoid?.getNormalizedBoneNode("leftEye");
       if (lEye) {
+        headNode.updateMatrixWorld(true);
         const hPos = new THREE.Vector3();
         const ePos = new THREE.Vector3();
         headNode.getWorldPosition(hPos);
         lEye.getWorldPosition(ePos);
+        const eLocal = ePos.clone();
+        headNode.worldToLocal(eLocal);
         const dy = ePos.y - hPos.y;
         const dx = Math.abs(ePos.x - hPos.x);
         if (dy > 0.02 && dy < 0.16) {
@@ -845,16 +1309,21 @@ export class VrmPoseAnimator {
         if (dx > 0.015 && dx < 0.09) {
           cheekX = Math.max(0.052, dx * 1.35);
         }
+        if (Math.abs(eLocal.z) > 0.015) {
+          faceForwardZ = eLocal.z >= 0 ? 1 : -1;
+          cheekZ = faceForwardZ * Math.max(0.072, Math.abs(eLocal.z) * 1.05);
+        }
       }
 
       const geo = new THREE.PlaneGeometry(0.052, 0.034);
+      const baseRotY = faceForwardZ >= 0 ? 0 : Math.PI;
       const leftBlush = new THREE.Mesh(geo, blushMat);
-      leftBlush.position.set(-cheekX, cheekY, cheekZ);
-      leftBlush.rotation.set(-0.05, 0.25, 0.08);
+      leftBlush.position.set(-cheekX * faceForwardZ, cheekY, cheekZ);
+      leftBlush.rotation.set(-0.05, baseRotY + 0.25 * faceForwardZ, 0.08);
 
       const rightBlush = new THREE.Mesh(geo, blushMat);
-      rightBlush.position.set(cheekX, cheekY, cheekZ);
-      rightBlush.rotation.set(-0.05, -0.25, -0.08);
+      rightBlush.position.set(cheekX * faceForwardZ, cheekY, cheekZ);
+      rightBlush.rotation.set(-0.05, baseRotY - 0.25 * faceForwardZ, -0.08);
 
       headNode.add(leftBlush);
       headNode.add(rightBlush);
@@ -898,7 +1367,7 @@ export class VrmPoseAnimator {
 
   /**
    * Restaura los nombres de blendshapes cuando un exportador UniVRM 0.x guarda targetNames
-   * en primitives[0].extras.targetNames y Three.js genera claves numÃ©ricas ("0", "1", ...).
+   * en primitives[0].extras.targetNames y Three.js genera claves numéricas ("0", "1", ...).
    */
   _restoreMeshTargetNames(vrm) {
     const gltfMeshes = vrm?.scene?.userData?.gltfMeshes;
@@ -941,8 +1410,8 @@ export class VrmPoseAnimator {
   }
 
   /**
-   * IntrospecciÃ³n automÃ¡tica de capacidades y arquitectura del rig facial del VRM cargado.
-   * Clasifica el modelo en uno de los 5 perfiles universales para evitar colisiones de vÃ©rtices.
+   * Introspección automática de capacidades y arquitectura del rig facial del VRM cargado.
+   * Clasifica el modelo en uno de los 5 perfiles universales para evitar colisiones de vértices.
    */
   _analyzeFacialRig(vrm) {
     const allMorphs = new Set();
@@ -959,10 +1428,10 @@ export class VrmPoseAnimator {
       allMorphs.has("Fcl_MTH_Fun");
 
     const isMMDJapanese =
-      allMorphs.has("ã¾ã°ãŸã") ||
-      allMorphs.has("ã˜ã¨ç›®") ||
-      allMorphs.has("ã¦ã¸ãºã‚") ||
-      allMorphs.has("ã«ã‚„ã‚Š");
+      allMorphs.has("まばたき") ||
+      allMorphs.has("じと目") ||
+      allMorphs.has("てへぺろ") ||
+      allMorphs.has("にやり");
 
     const isCustomRomaji =
       allMorphs.has("Jito_L") ||
@@ -977,7 +1446,7 @@ export class VrmPoseAnimator {
       allMorphs.has("jawOpen");
 
     const hasNativeBlushMorph =
-      allMorphs.has("ç…§ã‚Œ") ||
+      allMorphs.has("照れ") ||
       allMorphs.has("blush") ||
       allMorphs.has("cheek") ||
       allMorphs.has("tere") ||
@@ -1029,6 +1498,7 @@ export class VrmPoseAnimator {
       this.physicsSystem.camera = camera;
     }
     this.physicsSystem.attachVrm(vrm, scale);
+    this.proportions = this._measureProportions(vrm);
 
     // Ajuste de la fisica de pelo/ropa: gravedad, caida de rigidez por cadena
     // y rafagas. Necesita las capacidades ya inspeccionadas.
@@ -1154,64 +1624,127 @@ export class VrmPoseAnimator {
     return false;
   }
 
+  _measureProportions(vrm) {
+    const fallback = { hipsY: 0.90, armLen: 0.43, legLen: 0.86, hipsScale: 1.0, armReachScale: 1.0, armClearance: 0.0 };
+    const h = vrm?.humanoid;
+    if (!h) return fallback;
+    vrm.scene.updateMatrixWorld(true);
+    const scaleY = vrm.scene.parent?.scale?.y || 1.0;
+    const hips = h.getNormalizedBoneNode("hips");
+    const lArm = h.getNormalizedBoneNode("leftUpperArm");
+    const lHand = h.getNormalizedBoneNode("leftHand");
+    const lLeg = h.getNormalizedBoneNode("leftUpperLeg");
+    const rLeg = h.getNormalizedBoneNode("rightUpperLeg");
+    const lFoot = h.getNormalizedBoneNode("leftFoot");
+    const pA = new THREE.Vector3();
+    const pB = new THREE.Vector3();
+
+    let hipsY = 0.90;
+    if (hips) {
+      hips.getWorldPosition(pA);
+      hipsY = Math.max(0.35, pA.y / scaleY);
+    }
+    let armLen = 0.43;
+    if (lArm && lHand) {
+      lArm.getWorldPosition(pA);
+      lHand.getWorldPosition(pB);
+      armLen = Math.max(0.24, pA.distanceTo(pB) / scaleY);
+    }
+    let legLen = hipsY * 0.92;
+    if (lLeg && lFoot) {
+      lLeg.getWorldPosition(pA);
+      lFoot.getWorldPosition(pB);
+      legLen = Math.max(0.28, pA.distanceTo(pB) / scaleY);
+    }
+    let hipHalfW = 0.08;
+    if (lLeg && rLeg) {
+      lLeg.getWorldPosition(pA);
+      rLeg.getWorldPosition(pB);
+      hipHalfW = Math.max(0.05, (pA.distanceTo(pB) * 0.5) / scaleY);
+    }
+    const hasSkirt = (this.physicsSystem?.capabilities?.skirtJoints?.length || 0) > 0;
+    const armClearance = clamp((hipHalfW - 0.08) * 1.2 + (hasSkirt ? 0.06 : 0.0), 0.0, 0.14);
+    return {
+      hipsY,
+      armLen,
+      legLen,
+      hipsScale: clamp(hipsY / 0.90, 0.58, 1.45),
+      armReachScale: clamp(0.43 / armLen, 0.65, 1.22),
+      armClearance,
+    };
+  }
+
   _computeTargets(state, elapsed, smoothLevel, life = null) {
-    const { armDownSign: D, armForwardSign: F, armRaiseXSign: RX } = this.signs;
+    const prop = this.proportions || { hipsScale: 1.0, armReachScale: 1.0, armClearance: 0.0 };
+    const hipsScale = prop.hipsScale || 1.0;
+    const reachScale = prop.armReachScale || 1.0;
+    const armClr = prop.armClearance || 0.0;
+    const se = this.stateElapsed || 0;
+    const anticipationDip = se < 0.14 ? Math.sin((se / 0.14) * Math.PI) : 0;
+    const accentPeak = se < 0.45 ? Math.sin(clamp((se - 0.06) / 0.39, 0, 1) * Math.PI) * 0.14 : 0;
+    const {
+      armDownSign: D,
+      armForwardSign: F,
+      armRaiseXSign: RX,
+      legForwardSign: LF = -1,
+      kneeBendSign: KB = 1,
+      ankleToeUpSign: FT = -1,
+      legOutSign: LO = -1,
+      spineForwardSign: SF = 1,
+      spineRollSign: SR = 1,
+    } = this.signs;
     const b = this._boneTargets;
 
     const tCore = elapsed;
-    const tTorso = elapsed - 0.07;
-    const tChest = elapsed - 0.12;
-    const tHead = elapsed - 0.17;
-    const tHands = elapsed - 0.23;
+    const tTorso = elapsed - 0.06;
+    const tChest = elapsed - 0.11;
+    const tHead = elapsed - 0.16;
+    const tHands = elapsed - 0.22;
 
-    // RespiraciÃ³n biomÃ³rfica asimÃ©trica (1.5s inhalaciÃ³n activa, 2.3s exhalaciÃ³n relajante = 3.8s ciclo)
-    const breathPeriod = 3.8;
+    // Respiración biomórfica asimétrica (1.55s inhalación activa, 2.35s exhalación relajante = 3.9s ciclo)
+    const breathPeriod = 3.9;
     const bPhase = (((tTorso % breathPeriod) + breathPeriod) % breathPeriod) / breathPeriod;
     let breathWave = 0;
     if (bPhase < 0.395) {
-      // InhalaciÃ³n activa: subida suave cuadrÃ¡tica con expansiÃ³n torÃ¡cica
       const u = bPhase / 0.395;
       const s = Math.sin(u * Math.PI * 0.5);
       breathWave = s * s;
     } else {
-      // ExhalaciÃ³n pasiva: caÃ­da gradual cosenoidal relajante
       const u = (bPhase - 0.395) / 0.605;
       breathWave = 0.5 + 0.5 * Math.cos(u * Math.PI);
     }
     this.breathWave = breathWave;
 
-    const chestRise = breathWave * 0.034;
-    const shoulderBreath = Math.max(0, breathWave - 0.12) * 0.038;
-    const spineInhalePitch = (breathWave - 0.35) * -0.024; // ExpansiÃ³n torÃ¡cica hacia atrÃ¡s al inhalar
+    const chestRise = breathWave * 0.044;
+    const shoulderBreath = Math.max(0, breathWave - 0.12) * 0.045;
+    const spineInhalePitch = (breathWave - 0.35) * -0.028; // Expansión torácica al inhalar
 
-    // Micro-cabeceo y relajaciÃ³n de cejas biolÃ³gicos acoplados al parpadeo (Firma de Kyoto Animation)
-    const blinkDip = Math.sin(clamp(this.currentBlinkVal || 0, 0, 1) * Math.PI) * 0.016;
+    // Micro-cabeceo biológico acoplado al parpadeo
+    const blinkDip = Math.sin(clamp(this.currentBlinkVal || 0, 0, 1) * Math.PI) * 0.020;
 
     const coreSwayX = organicNoise(tCore * 0.62, 1.2);
     const coreSwayZ = organicNoise(tCore * 0.48, 4.5);
     const torsoSway = organicNoise(tTorso * 0.62, 2.4);
-    const headDriftX = organicNoise(tHead * 0.58, 3.8) * 0.055;
-    const headDriftY = organicNoise(tHead * 0.44, 5.1) * 0.085;
-    const headDriftZ = organicNoise(tHead * 0.50, 7.2) * 0.045;
+    const headDriftX = organicNoise(tHead * 0.58, 3.8) * 0.062;
+    const headDriftY = organicNoise(tHead * 0.44, 5.1) * 0.095;
+    const headDriftZ = organicNoise(tHead * 0.50, 7.2) * 0.055;
 
-    let hipsX = coreSwayX * 0.012;
-    let hipsY = breathWave * 0.010 - Math.abs(hipsX) * 0.15;
-    let hipsZ = coreSwayZ * 0.012;
+    let hipsX = coreSwayX * 0.014;
+    let hipsY = breathWave * 0.011 - Math.abs(hipsX) * 0.14;
+    let hipsZ = coreSwayZ * 0.013;
 
     let leftHandPreset = "relaxed";
     let rightHandPreset = "relaxed";
-    // Seguimiento de cabeza heredado (nombres antiguos conservados): ahora
-    // procede del motor facial, con zona muerta y velocidad maxima real.
+    // Mirada -> giro de cabeza: en VRM, +gazeOffsetY mira hacia arriba (-SF pitch),
+    // mientras +gazeOffsetX mira hacia la izquierda anatómica (+Y yaw).
     const eyeLeadX = this.face.headPitch;
     const eyeLeadY = this.face.headYaw;
 
-    // Copia efimera: ningun estado puede dejar valores "pegados" en el
-    // objeto de expresiones persistente (fuera de los 6 canales base).
     const exprTargets = { ...this._exprTargets };
-    exprTargets.happy = 0.08;
+    exprTargets.happy = 0.12;
     exprTargets.sad = 0;
     exprTargets.angry = 0;
-    exprTargets.relaxed = 0.16;
+    exprTargets.relaxed = 0.18;
     exprTargets.surprised = 0;
     exprTargets.blush = 0;
 
@@ -1221,99 +1754,94 @@ export class VrmPoseAnimator {
     let microHeadTurnY = 0;
     let microArmLift = 0;
 
-    // Micro-gestos de vida (suspirar, inclinar la cabeza): los produce el
-    // LifeDirector, que los programa con su propio ritmo aperiodico.
     if (life?.microGesture) {
       const p = life.microGesture.p;
       const envelope = life.microGesture.envelope;
 
       if (life.microGesture.type === "sigh") {
         const sighCurve = Math.sin(p * Math.PI * 1.4);
-        microSpinePitch = sighCurve * -0.055;
-        microShoulderLift = Math.max(0, sighCurve) * 0.065;
-        hipsY += sighCurve * 0.014;
+        microSpinePitch = sighCurve * -0.058;
+        microShoulderLift = Math.max(0, sighCurve) * 0.072;
+        hipsY += sighCurve * 0.015;
         exprTargets.relaxed += envelope * 0.42;
       } else if (life.microGesture.type === "curious_tilt") {
-        microHeadTiltZ = envelope * -0.16;
-        microHeadTurnY = envelope * 0.1;
+        microHeadTiltZ = envelope * -0.18;
+        microHeadTurnY = envelope * 0.11;
         hipsZ += envelope * 0.018;
-        exprTargets.happy += envelope * 0.28;
+        exprTargets.happy += envelope * 0.30;
         exprTargets.surprised += envelope * 0.14;
       }
     }
 
-    // La cabeza sigue a la mirada con zona muerta y velocidad maxima humana
-    // (ver FaceController.updateGaze). Antes la cabeza apenas acompanaba a
-    // los ojos (~5 grados), por lo que el personaje parecia un busto rigido.
     const headYaw = this.face.headYaw;
     const headPitch = this.face.headPitch;
 
-    const hipRollZ = -hipsX * 1.45;
-    this._setBoneTarget(b, "hips", hipsZ * 0.8, coreSwayX * 0.065, hipRollZ);
+    const hipRollZ = SR * (-hipsX * 1.45);
+    this._setBoneTarget(b, "hips", SF * (hipsZ * 0.8), coreSwayX * 0.075, hipRollZ);
     this._setBoneTarget(
       b,
       "spine",
-      chestRise + spineInhalePitch + microSpinePitch - hipsZ * 0.5,
-      -torsoSway * 0.055,
-      -hipRollZ * 0.65 - torsoSway * 0.03
+      SF * (chestRise + spineInhalePitch + microSpinePitch - hipsZ * 0.5),
+      -torsoSway * 0.065,
+      -hipRollZ * 0.65 - SR * torsoSway * 0.038
     );
     this._setBoneTarget(
       b,
       "chest",
-      chestRise * 1.15,
-      -torsoSway * 0.04,
+      SF * (-chestRise * 0.85),
+      -torsoSway * 0.045,
       -hipRollZ * 0.45
     );
     this._setBoneTarget(
       b,
       "neck",
-      headPitch * 0.35 - chestRise * 0.25 + blinkDip * 0.4 + this.listenNod * 0.14,
+      SF * (-headPitch * 0.35 - chestRise * 0.25 + blinkDip * 0.4 + this.listenNod * 0.14),
       microHeadTurnY * 0.45 + headYaw * 0.45,
-      -hipRollZ * 0.15 + microHeadTiltZ * 0.35
+      -hipRollZ * 0.15 + SR * (microHeadTiltZ * 0.35)
     );
     this._setBoneTarget(
       b,
       "head",
-      headDriftX + headPitch * 0.65 + blinkDip + this.listenNod * 0.26,
+      SF * (headDriftX - headPitch * 0.65 + blinkDip + this.listenNod * 0.26),
       headDriftY + microHeadTurnY + headYaw * 0.55,
-      headDriftZ + microHeadTiltZ
+      SR * (headDriftZ + microHeadTiltZ)
     );
 
     const baseShLift = shoulderBreath + microShoulderLift;
-    this._setBoneTarget(b, "leftShoulder", 0, F * 0.03, D * (-0.04 - baseShLift));
-    this._setBoneTarget(b, "rightShoulder", 0, -F * 0.03, -D * (-0.04 - baseShLift));
+    this._setBoneTarget(b, "leftShoulder", 0, F * 0.04, D * (-0.05 - baseShLift));
+    this._setBoneTarget(b, "rightShoulder", 0, -F * 0.04, -D * (-0.05 - baseShLift));
 
-    const armSwingL = organicNoise(tHands * 0.65, 6.1) * 0.04;
-    const armSwingR = organicNoise(tHands * 0.65, 8.4) * 0.04;
+    const armSwingL = organicNoise(tHands * 0.72, 6.1) * 0.045;
+    const armSwingR = organicNoise(tHands * 0.68, 8.4) * 0.045;
     this._setBoneTarget(
       b,
       "leftUpperArm",
-      RX * (0.09 + armSwingL),
-      F * 0.08,
-      D * (1.16 - microArmLift + shoulderBreath * 0.4)
+      RX * (0.10 + armSwingL),
+      F * 0.10,
+      D * (1.16 - armClr - microArmLift + shoulderBreath * 0.35)
     );
-    this._setBoneTarget(b, "leftLowerArm", RX * 0.08, F * (0.32 + Math.max(0, armSwingL)), 0);
-    this._setBoneTarget(b, "leftHand", -0.05, F * 0.08, D * 0.06);
+    this._setBoneTarget(b, "leftLowerArm", RX * 0.08, F * (0.38 + Math.max(0, armSwingL * 1.4)), 0);
+    this._setBoneTarget(b, "leftHand", -0.04, F * 0.08, D * 0.08);
 
     this._setBoneTarget(
       b,
       "rightUpperArm",
-      RX * (0.09 + armSwingR),
-      -F * 0.08,
-      -D * (1.16 - microArmLift + shoulderBreath * 0.4)
+      RX * (0.10 + armSwingR),
+      -F * 0.10,
+      -D * (1.16 - armClr - microArmLift + shoulderBreath * 0.35)
     );
-    this._setBoneTarget(b, "rightLowerArm", RX * 0.08, -F * (0.32 + Math.max(0, armSwingR)), 0);
-    this._setBoneTarget(b, "rightHand", -0.05, -F * 0.08, -D * 0.06);
+    this._setBoneTarget(b, "rightLowerArm", RX * 0.08, -F * (0.38 + Math.max(0, armSwingR * 1.4)), 0);
+    this._setBoneTarget(b, "rightHand", -0.04, -F * 0.08, -D * 0.08);
 
-    const legCompZ = hipsX * 1.15;
+    const legCompZ = LO * hipsX * 0.45;
     const kneeFlex = Math.max(0, -hipsY * 3.5);
 
-    this._setBoneTarget(b, "leftUpperLeg", -0.03 - kneeFlex * 0.5, -0.04, legCompZ);
-    this._setBoneTarget(b, "rightUpperLeg", 0.02 - kneeFlex * 0.5, 0.04, legCompZ);
-    this._setBoneTarget(b, "leftLowerLeg", 0.07 + kneeFlex, 0, 0);
-    this._setBoneTarget(b, "rightLowerLeg", 0.05 + kneeFlex, 0, 0);
-    this._setBoneTarget(b, "leftFoot", -0.02, 0, -legCompZ * 0.4);
-    this._setBoneTarget(b, "rightFoot", -0.02, 0, -legCompZ * 0.4);
+    this._setBoneTarget(b, "leftUpperLeg", LF * (0.02 + kneeFlex * 0.5), 0.0, LO * 0.025 + legCompZ);
+    this._setBoneTarget(b, "rightUpperLeg", LF * (-0.01 + kneeFlex * 0.5), 0.0, -LO * 0.025 - legCompZ);
+    this._setBoneTarget(b, "leftLowerLeg", KB * (0.05 + kneeFlex), 0, 0);
+    this._setBoneTarget(b, "rightLowerLeg", KB * (0.04 + kneeFlex), 0, 0);
+    this._setBoneTarget(b, "leftFoot", FT * 0.02, 0, -legCompZ * 0.35);
+    this._setBoneTarget(b, "rightFoot", FT * 0.02, 0, legCompZ * 0.35);
 
     const isIdle =
       state === "idle" ||
@@ -1341,24 +1869,118 @@ export class VrmPoseAnimator {
       this._setBoneTarget(b, "rightUpperArm", RX * 0.24, -F * 0.18, -D * 0.72);
       this._setBoneTarget(b, "rightLowerArm", RX * 0.15, -F * 0.58, 0);
 
-      this._setBoneTarget(b, "leftUpperLeg", 0.22 + legFlutter, 0, swayZ * 0.85);
-      this._setBoneTarget(b, "rightUpperLeg", 0.22 - legFlutter, 0, swayZ * 0.85);
-      this._setBoneTarget(b, "leftLowerLeg", 0.35 + Math.max(0, legFlutter) * 0.4, 0, 0);
-      this._setBoneTarget(b, "rightLowerLeg", 0.35 + Math.max(0, -legFlutter) * 0.4, 0, 0);
+      this._setBoneTarget(b, "leftUpperLeg", LF * (-0.22 - legFlutter), 0, swayZ * 0.85);
+      this._setBoneTarget(b, "rightUpperLeg", LF * (-0.22 + legFlutter), 0, swayZ * 0.85);
+      this._setBoneTarget(b, "leftLowerLeg", KB * (0.35 + Math.max(0, legFlutter) * 0.4), 0, 0);
+      this._setBoneTarget(b, "rightLowerLeg", KB * (0.35 + Math.max(0, -legFlutter) * 0.4), 0, 0);
 
       leftHandPreset = "wave_open";
       rightHandPreset = "wave_open";
       exprTargets.surprised = 0.75;
       exprTargets.happy = 0.18;
       exprTargets.relaxed = 0.0;
+    } else if (state === "caida_equilibrio") {
+      const dur = Math.max(0.1, this.fallDuration || 2.45);
+      const p = clamp(1 - (this.fallTimer || 0) / dur, 0, 1);
+      const side = this.fallSide || 1;
+      const smooth = (t) => {
+        const c = clamp(t, 0, 1);
+        return c * c * (3 - 2 * c);
+      };
+
+      if (p < 0.24) {
+        // Fase 1: Pierde el equilibrio, agita brazos y cae al suelo
+        const tDrop = smooth(p / 0.24);
+        const wobble = Math.sin(p * 38) * 0.08 * (1 - tDrop * 0.5);
+        hipsX = side * 0.04 * tDrop + wobble * 0.2;
+        hipsY = -0.32 * hipsScale * tDrop;
+        hipsZ = -0.04 * hipsScale * tDrop;
+        this._setBoneTarget(b, "hips", -SF * 0.16 * tDrop, side * 0.14 * tDrop, wobble);
+        this._setBoneTarget(b, "spine", -SF * 0.14 * tDrop, side * 0.08 * tDrop, -wobble * 0.6);
+        this._setBoneTarget(b, "chest", -SF * 0.08 * tDrop, 0, 0);
+        this._setBoneTarget(b, "head", SF * 0.18 * (1 - tDrop) - SF * 0.10 * tDrop, -side * 0.15, wobble * 0.8);
+
+        this._setBoneTarget(b, "leftUpperArm", RX * 0.35, F * 0.25, D * (0.28 + Math.sin(p * 30) * 0.18));
+        this._setBoneTarget(b, "leftLowerArm", RX * 0.15, F * 0.55, 0);
+        this._setBoneTarget(b, "rightUpperArm", RX * 0.35, -F * 0.25, -D * (0.28 - Math.sin(p * 30) * 0.18));
+        this._setBoneTarget(b, "rightLowerArm", RX * 0.15, -F * 0.55, 0);
+
+        this._setBoneTarget(b, "leftUpperLeg", LF * (0.95 * tDrop + 0.15), 0, LO * 0.16 * tDrop);
+        this._setBoneTarget(b, "rightUpperLeg", LF * (0.95 * tDrop + 0.15), 0, -LO * 0.16 * tDrop);
+        this._setBoneTarget(b, "leftLowerLeg", KB * (0.65 * tDrop + 0.2), 0, 0);
+        this._setBoneTarget(b, "rightLowerLeg", KB * (0.65 * tDrop + 0.2), 0, 0);
+
+        leftHandPreset = "wave_open";
+        rightHandPreset = "wave_open";
+        exprTargets.surprised = 0.92;
+        exprTargets.aa = 0.65;
+        exprTargets.blush = 0.45;
+      } else if (p < 0.64) {
+        // Fase 2: Sentada tras la caída con pequeño rebote y cara aturdida/avergonzada
+        const tSit = (p - 0.24) / 0.40;
+        const bounce = Math.abs(Math.sin(tSit * Math.PI * 2.5)) * 0.032 * Math.exp(-tSit * 5.0);
+        const headShake = Math.sin(tSit * Math.PI * 4.0) * 0.14 * (1 - tSit * 0.4);
+        hipsX = side * 0.035 * (1 - tSit * 0.3);
+        hipsY = (-0.32 + bounce) * hipsScale;
+        hipsZ = -0.05 * hipsScale;
+        this._setBoneTarget(b, "hips", -SF * 0.14, side * 0.10, side * 0.05);
+        this._setBoneTarget(b, "spine", -SF * 0.10, side * 0.05, -side * 0.04);
+        this._setBoneTarget(b, "chest", SF * 0.06, 0, 0);
+        this._setBoneTarget(b, "head", SF * 0.14, headShake, side * 0.12);
+
+        this._setBoneTarget(b, "leftUpperArm", RX * -0.22, -F * 0.22, D * 0.72);
+        this._setBoneTarget(b, "leftLowerArm", RX * 0.10, F * 0.38, 0);
+        this._setBoneTarget(b, "rightUpperArm", RX * -0.22, F * 0.22, -D * 0.72);
+        this._setBoneTarget(b, "rightLowerArm", RX * 0.10, -F * 0.38, 0);
+
+        this._setBoneTarget(b, "leftUpperLeg", LF * 1.12, 0, LO * 0.15);
+        this._setBoneTarget(b, "rightUpperLeg", LF * 1.12, 0, -LO * 0.15);
+        this._setBoneTarget(b, "leftLowerLeg", KB * 0.52, 0, 0);
+        this._setBoneTarget(b, "rightLowerLeg", KB * 0.52, 0, 0);
+        this._setBoneTarget(b, "leftFoot", FT * 0.18, 0, 0);
+        this._setBoneTarget(b, "rightFoot", FT * 0.18, 0, 0);
+
+        leftHandPreset = "wave_open";
+        rightHandPreset = "wave_open";
+        exprTargets.surprised = 0.45 * (1 - tSit);
+        exprTargets.sad = 0.58;
+        exprTargets.blush = 0.78;
+      } else {
+        // Fase 3: Se impulsa y se levanta suavemente recuperando la postura
+        const tUp = (p - 0.64) / 0.36;
+        const s = smooth(tUp);
+        const leanFwd = Math.sin(tUp * Math.PI);
+        hipsX = side * 0.025 * (1 - s);
+        hipsY = -0.32 * hipsScale * (1 - s);
+        hipsZ = -0.05 * hipsScale * (1 - s);
+        this._setBoneTarget(b, "hips", SF * 0.18 * leanFwd, side * 0.08 * (1 - s), 0);
+        this._setBoneTarget(b, "spine", SF * 0.20 * leanFwd, 0, 0);
+        this._setBoneTarget(b, "chest", SF * 0.08 * leanFwd, 0, 0);
+        this._setBoneTarget(b, "head", -SF * 0.14 * leanFwd, 0, side * 0.06 * (1 - s));
+
+        this._setBoneTarget(b, "leftUpperArm", RX * (0.28 * leanFwd), F * 0.12 * leanFwd, D * (0.72 + 0.48 * s));
+        this._setBoneTarget(b, "leftLowerArm", RX * 0.10, F * (0.55 - 0.25 * s), 0);
+        this._setBoneTarget(b, "rightUpperArm", RX * (0.28 * leanFwd), -F * 0.12 * leanFwd, -D * (0.72 + 0.48 * s));
+        this._setBoneTarget(b, "rightLowerArm", RX * 0.10, -F * (0.55 - 0.25 * s), 0);
+
+        this._setBoneTarget(b, "leftUpperLeg", LF * (1.12 * (1 - s)), 0, LO * (0.15 * (1 - s) + 0.025 * s));
+        this._setBoneTarget(b, "rightUpperLeg", LF * (1.12 * (1 - s)), 0, -LO * (0.15 * (1 - s) + 0.025 * s));
+        this._setBoneTarget(b, "leftLowerLeg", KB * (0.65 * Math.sin(tUp * Math.PI) + 0.52 * (1 - s)), 0, 0);
+        this._setBoneTarget(b, "rightLowerLeg", KB * (0.65 * Math.sin(tUp * Math.PI) + 0.52 * (1 - s)), 0, 0);
+
+        leftHandPreset = "relaxed";
+        rightHandPreset = "relaxed";
+        exprTargets.happy = 0.48 * s;
+        exprTargets.blush = 0.65 * (1 - 0.45 * s);
+      }
     } else if (state === "mareado") {
       const dizzyRoll = elapsed * 2.8;
-      hipsX = Math.sin(dizzyRoll) * 0.024;
-      hipsY = -0.015 + Math.cos(dizzyRoll) * 0.008;
-      this._setBoneTarget(b, "hips", 0.02, Math.sin(dizzyRoll) * 0.08, Math.cos(dizzyRoll) * 0.06);
-      this._setBoneTarget(b, "spine", 0.06, Math.sin(dizzyRoll) * 0.12, Math.cos(dizzyRoll) * 0.10);
-      this._setBoneTarget(b, "chest", 0.04, Math.sin(dizzyRoll) * 0.08, 0);
-      this._setBoneTarget(b, "head", 0.12, Math.sin(dizzyRoll) * 0.15, 0.18);
+      hipsX = Math.sin(dizzyRoll) * 0.026;
+      hipsY = -0.015 + Math.cos(dizzyRoll) * 0.010;
+      this._setBoneTarget(b, "hips", SF * 0.02, Math.sin(dizzyRoll) * 0.08, SR * Math.cos(dizzyRoll) * 0.07);
+      this._setBoneTarget(b, "spine", SF * 0.06, Math.sin(dizzyRoll) * 0.12, SR * Math.cos(dizzyRoll) * 0.11);
+      this._setBoneTarget(b, "chest", SF * 0.04, Math.sin(dizzyRoll) * 0.08, 0);
+      this._setBoneTarget(b, "head", SF * 0.12, Math.sin(dizzyRoll) * 0.16, SR * 0.18);
 
       this._setBoneTarget(b, "rightShoulder", 0, -F * 0.08, D * 0.08);
       this._setBoneTarget(b, "rightUpperArm", RX * 0.38, -F * 0.46, -D * 0.52);
@@ -1374,44 +1996,95 @@ export class VrmPoseAnimator {
       exprTargets.surprised = 0.45;
       exprTargets.blush = 0.55;
     } else if (state === "cosquillas" || state === "belly_tickles") {
-      const tickleJitter = Math.sin(elapsed * 15.0) * 0.04;
-      hipsY = -0.012 + Math.abs(tickleJitter) * 0.02;
-      this._setBoneTarget(b, "hips", 0.02, 0, tickleJitter * 0.5);
-      this._setBoneTarget(b, "spine", 0.14 + tickleJitter, 0, tickleJitter);
-      this._setBoneTarget(b, "chest", 0.10 + tickleJitter, 0, 0);
-      this._setBoneTarget(b, "head", -0.05, tickleJitter * 0.8, -0.08);
+      const tickleWave = expressiveWave(tCore * 5.2, 0.4) * 0.045;
+      const tickleJitter = Math.sin(tTorso * 8.5) * 0.025;
+      hipsY = -0.014 + Math.abs(tickleWave) * 0.16;
+      this._setBoneTarget(b, "hips", SF * 0.03, tickleWave * 0.8, SR * tickleJitter * 0.5);
+      this._setBoneTarget(b, "spine", SF * (0.12 + Math.abs(tickleWave) * 0.6), -tickleWave * 0.4, SR * tickleJitter);
+      this._setBoneTarget(b, "chest", SF * (0.08 + Math.abs(tickleJitter) * 0.4), 0, 0);
+      this._setBoneTarget(b, "head", SF * (-0.04 + tickleWave * 0.4), tickleJitter * 1.2, SR * -0.09);
 
-      this._setBoneTarget(b, "leftUpperArm", RX * 0.24, F * 0.28, D * 0.95);
-      this._setBoneTarget(b, "leftLowerArm", RX * 0.18, F * 1.35, 0);
-      this._setBoneTarget(b, "rightUpperArm", RX * 0.24, -F * 0.28, -D * 0.95);
-      this._setBoneTarget(b, "rightLowerArm", RX * 0.18, -F * 1.35, 0);
+      this._setBoneTarget(b, "leftUpperArm", RX * 0.24, F * 0.30, D * (0.98 - Math.abs(tickleWave) * 0.8));
+      this._setBoneTarget(b, "leftLowerArm", RX * 0.18, F * (1.42 + tickleJitter * 2.0), 0);
+      this._setBoneTarget(b, "rightUpperArm", RX * 0.24, -F * 0.30, -D * (0.98 - Math.abs(tickleWave) * 0.8));
+      this._setBoneTarget(b, "rightLowerArm", RX * 0.18, -F * (1.42 - tickleJitter * 2.0), 0);
 
       leftHandPreset = "wave_open";
       rightHandPreset = "wave_open";
       exprTargets.happy = 1.0;
+      exprTargets.blush = 0.72;
+    } else if (state === "face_caress") {
+      const purr = expressiveWave(tHead * 2.0, 0.3) * 0.045;
+      this._setBoneTarget(b, "spine", SF * (0.02 + chestRise), 0, SR * 0.03);
+      this._setBoneTarget(b, "neck", SF * 0.02, this.pointerLook.x * 0.08, SR * (-0.04 + purr));
+      this._setBoneTarget(b, "head", SF * 0.04, this.pointerLook.x * 0.14, SR * (-0.11 + purr * 1.4));
+      leftHandPreset = "relaxed";
+      rightHandPreset = "relaxed";
+      exprTargets.happy = 0.85;
+      exprTargets.relaxed = 0.70;
+      exprTargets.blush = 0.88;
+    } else if (state === "hair_pull" || state === "hair_brush") {
+      const isPull = state === "hair_pull";
+      const tiltDir = this.pointerLook.x >= 0 ? -1 : 1;
+      const flutter = expressiveWave(tTorso * 4.0, 0.6) * (isPull ? 0.03 : 0.015);
+      this._setBoneTarget(b, "spine", SF * (isPull ? 0.04 : 0.015), tiltDir * 0.06, SR * (-tiltDir * (isPull ? 0.06 : 0.03) + flutter));
+      this._setBoneTarget(b, "neck", SF * (isPull ? 0.04 : 0.01), tiltDir * 0.08, SR * (tiltDir * (isPull ? 0.08 : 0.04)));
+      this._setBoneTarget(b, "head", SF * (isPull ? 0.07 : 0.02), tiltDir * 0.12, SR * (tiltDir * (isPull ? 0.14 : 0.07) + flutter));
+      if (isPull) {
+        this._setBoneTarget(b, "rightShoulder", 0, -F * 0.06, D * 0.08);
+        this._setBoneTarget(b, "rightUpperArm", RX * 0.28, -F * 0.26, -D * 0.72);
+        this._setBoneTarget(b, "rightLowerArm", RX * 0.18, -F * 1.55, 0);
+      }
+      leftHandPreset = "relaxed";
+      rightHandPreset = isPull ? "shy_point" : "relaxed";
+      exprTargets.surprised = isPull ? 0.45 : 0.0;
+      exprTargets.happy = isPull ? 0.25 : 0.72;
+      exprTargets.blush = isPull ? 0.78 : 0.60;
+    } else if (state === "cloth_pull" || state === "cloth_brush" || state === "skirt_brush") {
+      const swayC = expressiveWave(tTorso * 2.8, 0.2) * 0.025;
+      this._setBoneTarget(b, "spine", SF * (0.03 + chestRise), -0.03, SR * (0.02 + swayC));
+      this._setBoneTarget(b, "head", SF * 0.08, this.pointerLook.x * 0.12, SR * (-0.07 - swayC));
+      this._setBoneTarget(b, "leftUpperArm", RX * 0.14, F * 0.14, D * 1.15);
+      this._setBoneTarget(b, "leftLowerArm", RX * 0.10, F * 0.55, 0);
+      leftHandPreset = "hold_skirt";
+      rightHandPreset = "relaxed";
+      exprTargets.surprised = state === "cloth_pull" ? 0.48 : 0.22;
       exprTargets.blush = 0.65;
+    } else if (state === "hand_touch") {
+      const wave = Math.sin(tHands * 4.5) * 0.08;
+      this._setBoneTarget(b, "spine", SF * chestRise, 0.02, SR * -0.025);
+      this._setBoneTarget(b, "head", SF * -0.02, 0.04, SR * (0.07 + wave * 0.3));
+      this._setBoneTarget(b, "rightUpperArm", RX * 0.24, -F * 0.24, -D * 0.92);
+      this._setBoneTarget(b, "rightLowerArm", RX * 0.16, -F * (0.96 + wave), 0);
+      leftHandPreset = "relaxed";
+      rightHandPreset = "wave_open";
+      exprTargets.happy = 0.78;
+      exprTargets.blush = 0.35;
     } else if (state === "belly_defend") {
+      const tRecoil = Math.sin(tCore * 5.0) * 0.02;
       hipsZ = -0.035;
-      this._setBoneTarget(b, "hips", -0.02, 0, 0);
-      this._setBoneTarget(b, "spine", 0.08, 0, 0);
-      this._setBoneTarget(b, "chest", 0.05, 0, 0);
-      this._setBoneTarget(b, "head", 0.04, 0, 0);
+      this._setBoneTarget(b, "hips", SF * -0.02, 0, SR * tRecoil);
+      this._setBoneTarget(b, "spine", SF * 0.08, 0, SR * -tRecoil);
+      this._setBoneTarget(b, "chest", SF * 0.05, 0, 0);
+      this._setBoneTarget(b, "head", SF * 0.04, 0, SR * 0.04);
 
       this._setBoneTarget(b, "leftUpperArm", RX * 0.28, F * 0.42, D * 0.85);
-      this._setBoneTarget(b, "leftLowerArm", RX * 0.18, F * 1.65, 0);
+      this._setBoneTarget(b, "leftLowerArm", RX * 0.18, F * (1.65 + tRecoil * 2), 0);
       this._setBoneTarget(b, "rightUpperArm", RX * 0.28, -F * 0.42, -D * 0.85);
-      this._setBoneTarget(b, "rightLowerArm", RX * 0.18, -F * 1.65, 0);
+      this._setBoneTarget(b, "rightLowerArm", RX * 0.18, -F * (1.65 - tRecoil * 2), 0);
 
       leftHandPreset = "fist";
       rightHandPreset = "fist";
       exprTargets.angry = 0.85;
       exprTargets.surprised = 0.40;
     } else if (state === "skirt_rejected_angry") {
+      const hmphBounce = Math.sin(tCore * 4.5) * 0.018;
       hipsZ = -0.042;
-      this._setBoneTarget(b, "hips", 0.02, 0, 0);
-      this._setBoneTarget(b, "spine", 0.08, 0, 0);
-      this._setBoneTarget(b, "chest", 0.04, 0, 0);
-      this._setBoneTarget(b, "head", 0.08, 0, 0);
+      hipsY = Math.abs(hmphBounce) * 0.4;
+      this._setBoneTarget(b, "hips", SF * 0.02, 0, SR * hmphBounce);
+      this._setBoneTarget(b, "spine", SF * 0.08, 0, SR * -hmphBounce * 0.6);
+      this._setBoneTarget(b, "chest", SF * 0.04, 0, 0);
+      this._setBoneTarget(b, "head", SF * 0.08, -0.10, SR * -0.06);
 
       this._setBoneTarget(b, "leftShoulder", 0, F * 0.06, -D * 0.06);
       this._setBoneTarget(b, "rightShoulder", 0, -F * 0.06, D * 0.06);
@@ -1427,35 +2100,51 @@ export class VrmPoseAnimator {
       exprTargets.angry = 1.0;
       exprTargets.blush = 0.90;
     } else if (state === "skirt_shy_allow") {
-      hipsZ = -0.018;
-      this._setBoneTarget(b, "spine", 0.06, -0.04, 0.03);
-      this._setBoneTarget(b, "head", 0.12, 0.10, -0.12);
+      // Intenta frenar el levantamiento de falda con las manos, rodillas juntas y vergüenza
+      const shyBob = expressiveWave(tCore * 2.4, 0.5) * 0.024;
+      const handTremor = Math.sin(tHands * 11.0) * 0.022;
+      const trackCursor = clamp(this.pointerLook?.x || 0, -0.5, 0.5) * 0.14;
+      hipsX = -0.015 + trackCursor * 0.08;
+      hipsY = -0.016;
+      hipsZ = -0.028;
+      this._setBoneTarget(b, "hips", SF * 0.04, -0.06 + trackCursor * 0.3, SR * (0.04 + shyBob * 0.5));
+      this._setBoneTarget(b, "spine", SF * 0.10, -0.04, SR * (0.04 + shyBob));
+      this._setBoneTarget(b, "chest", SF * 0.05, 0, 0);
+      this._setBoneTarget(b, "neck", SF * 0.06, 0.06, SR * -0.05);
+      this._setBoneTarget(b, "head", SF * 0.14, 0.14 - trackCursor * 0.25, SR * (-0.14 + shyBob * 0.8));
 
-      this._setBoneTarget(b, "leftUpperLeg", 0.06, 0.16, -0.03);
-      this._setBoneTarget(b, "rightUpperLeg", 0.06, -0.16, 0.03);
+      // Rodillas juntándose hacia adentro con timidez
+      this._setBoneTarget(b, "leftUpperLeg", LF * (-0.08), 0.16, LO * -0.055);
+      this._setBoneTarget(b, "rightUpperLeg", LF * (-0.08), -0.16, LO * 0.055);
+      this._setBoneTarget(b, "leftLowerLeg", KB * 0.18, 0, 0);
+      this._setBoneTarget(b, "rightLowerLeg", KB * 0.18, 0, 0);
 
-      this._setBoneTarget(b, "leftUpperArm", RX * 0.12, F * 0.15, D * 1.22);
-      this._setBoneTarget(b, "leftLowerArm", RX * 0.10, F * 0.55, 0);
-      this._setBoneTarget(b, "leftHand", 0.10, F * 0.10, 0);
+      // Ambas manos bajan al frente del borde de la falda para sujetarla/frenarla
+      this._setBoneTarget(b, "leftShoulder", 0, F * 0.10, -D * 0.08);
+      this._setBoneTarget(b, "leftUpperArm", RX * (0.34 + handTremor), F * (0.26 - trackCursor * 0.4), D * 1.12);
+      this._setBoneTarget(b, "leftLowerArm", RX * 0.16, F * (0.88 + handTremor), 0);
+      this._setBoneTarget(b, "leftHand", 0.18, F * 0.16, -D * 0.08);
 
-      this._setBoneTarget(b, "rightShoulder", 0, -F * 0.08, D * 0.08);
-      this._setBoneTarget(b, "rightUpperArm", RX * 0.32, -F * 0.36, -D * 0.75);
-      this._setBoneTarget(b, "rightLowerArm", RX * 0.18, -F * 1.82, 0);
-      this._setBoneTarget(b, "rightHand", 0.15, -F * 0.20, 0);
+      this._setBoneTarget(b, "rightShoulder", 0, -F * 0.10, D * 0.08);
+      this._setBoneTarget(b, "rightUpperArm", RX * (0.36 - handTremor), -F * (0.28 + trackCursor * 0.4), -D * 1.10);
+      this._setBoneTarget(b, "rightLowerArm", RX * 0.18, -F * (0.94 - handTremor), 0);
+      this._setBoneTarget(b, "rightHand", 0.20, -F * 0.16, D * 0.08);
 
       leftHandPreset = "hold_skirt";
-      rightHandPreset = "shy_point";
-      exprTargets.surprised = 0.70;
-      exprTargets.blush = 0.95;
+      rightHandPreset = "hold_skirt";
+      exprTargets.surprised = 0.62;
+      exprTargets.sad = 0.22;
+      exprTargets.blush = 1.0;
     } else if (state === "skirt_full_allow") {
-      hipsX = 0.026;
-      this._setBoneTarget(b, "hips", 0.02, 0.06, -0.04);
-      this._setBoneTarget(b, "spine", -0.02, -0.03, 0.03);
-      this._setBoneTarget(b, "head", -0.04, 0.06, 0.08);
+      const playfulSway = expressiveWave(tCore * 2.5, 0.1) * 0.03;
+      hipsX = 0.026 + playfulSway * 0.4;
+      this._setBoneTarget(b, "hips", SF * 0.02, 0.06, SR * (-0.04 + playfulSway * 0.5));
+      this._setBoneTarget(b, "spine", SF * -0.02, -0.03, SR * 0.03);
+      this._setBoneTarget(b, "head", SF * -0.04, 0.06, SR * (0.09 + playfulSway));
 
       this._setBoneTarget(b, "rightShoulder", 0, -F * 0.06, D * 0.06);
       this._setBoneTarget(b, "rightUpperArm", RX * 0.22, -F * 0.25, -D * 0.85);
-      this._setBoneTarget(b, "rightLowerArm", RX * 0.15, -F * 1.35, 0);
+      this._setBoneTarget(b, "rightLowerArm", RX * 0.15, -F * (1.35 + playfulSway * 1.5), 0);
       this._setBoneTarget(b, "leftUpperArm", RX * 0.08, F * 0.08, D * 1.15);
       this._setBoneTarget(b, "leftLowerArm", RX * 0.06, F * 0.35, 0);
 
@@ -1464,17 +2153,18 @@ export class VrmPoseAnimator {
       exprTargets.happy = 0.85;
       exprTargets.blush = 0.85;
     } else if (state === "idle_stretch" || state === "estirarse") {
-      hipsY = 0.015;
-      this._setBoneTarget(b, "spine", -0.12, 0, 0);
-      this._setBoneTarget(b, "chest", -0.14, 0, 0);
-      this._setBoneTarget(b, "head", -0.18, 0, 0);
+      const stPulse = expressiveWave(tCore * 1.6, 0.2) * 0.04;
+      hipsY = 0.018 + Math.max(0, stPulse) * 0.3;
+      this._setBoneTarget(b, "spine", SF * (-0.12 - Math.max(0, stPulse)), 0, SR * (stPulse * 0.35));
+      this._setBoneTarget(b, "chest", SF * (-0.14 - Math.max(0, stPulse)), 0, 0);
+      this._setBoneTarget(b, "head", SF * -0.18, stPulse * 0.6, SR * -stPulse * 0.4);
 
-      this._setBoneTarget(b, "leftShoulder", 0, F * 0.10, -D * 0.20);
-      this._setBoneTarget(b, "rightShoulder", 0, -F * 0.10, D * 0.20);
-      this._setBoneTarget(b, "leftUpperArm", RX * 0.20, F * 0.12, D * 0.22);
-      this._setBoneTarget(b, "leftLowerArm", RX * 0.10, F * 0.25, 0);
-      this._setBoneTarget(b, "rightUpperArm", RX * 0.20, -F * 0.12, -D * 0.22);
-      this._setBoneTarget(b, "rightLowerArm", RX * 0.10, -F * 0.25, 0);
+      this._setBoneTarget(b, "leftShoulder", 0, F * 0.10, -D * 0.22);
+      this._setBoneTarget(b, "rightShoulder", 0, -F * 0.10, D * 0.22);
+      this._setBoneTarget(b, "leftUpperArm", RX * 0.26, F * 0.14, D * (0.24 - stPulse * 0.8));
+      this._setBoneTarget(b, "leftLowerArm", RX * 0.12, F * 0.34, 0);
+      this._setBoneTarget(b, "rightUpperArm", RX * 0.26, -F * 0.14, -D * (0.24 - stPulse * 0.8));
+      this._setBoneTarget(b, "rightLowerArm", RX * 0.12, -F * 0.34, 0);
 
       leftHandPreset = "wave_open";
       rightHandPreset = "wave_open";
@@ -1482,43 +2172,46 @@ export class VrmPoseAnimator {
       exprTargets.happy = 0.40;
     } else if (state === "idle_look_around") {
       hipsZ = 0.032;
-      const lookScan = Math.sin(elapsed * 1.6) * 0.24;
-      this._setBoneTarget(b, "spine", 0.10, lookScan * 0.2, 0);
-      this._setBoneTarget(b, "head", 0.05, lookScan, lookScan * 0.15);
+      const lookScan = Math.sin(elapsed * 1.6) * 0.28;
+      this._setBoneTarget(b, "spine", SF * 0.09, lookScan * 0.24, SR * -lookScan * 0.08);
+      this._setBoneTarget(b, "head", SF * 0.04, lookScan, SR * lookScan * 0.18);
 
-      this._setBoneTarget(b, "leftUpperArm", RX * 0.14, F * 0.14, D * 1.12);
-      this._setBoneTarget(b, "leftLowerArm", RX * 0.10, F * 0.45, 0);
-      this._setBoneTarget(b, "rightUpperArm", RX * 0.14, -F * 0.14, -D * 1.12);
-      this._setBoneTarget(b, "rightLowerArm", RX * 0.10, -F * 0.45, 0);
+      this._setBoneTarget(b, "leftUpperArm", RX * 0.14, F * 0.14, D * 1.10);
+      this._setBoneTarget(b, "leftLowerArm", RX * 0.10, F * 0.52, 0);
+      this._setBoneTarget(b, "rightUpperArm", RX * 0.14, -F * 0.14, -D * 1.10);
+      this._setBoneTarget(b, "rightLowerArm", RX * 0.10, -F * 0.52, 0);
 
       leftHandPreset = "relaxed";
       rightHandPreset = "relaxed";
       exprTargets.surprised = 0.32;
       exprTargets.happy = 0.35;
     } else if (state === "idle_check_nails") {
-      this._setBoneTarget(b, "head", 0.14, 0.14, 0.10);
+      const inspectSway = expressiveWave(tHead * 1.8, 0.3) * 0.05;
+      this._setBoneTarget(b, "head", SF * (0.14 + inspectSway * 0.3), 0.14 + inspectSway, SR * 0.10);
       this._setBoneTarget(b, "rightShoulder", 0, -F * 0.06, D * 0.08);
-      this._setBoneTarget(b, "rightUpperArm", RX * 0.28, -F * 0.32, -D * 0.90);
-      this._setBoneTarget(b, "rightLowerArm", RX * 0.22, -F * 1.65, 0);
-      this._setBoneTarget(b, "rightHand", 0.12, -F * 0.24, 0);
+      this._setBoneTarget(b, "rightUpperArm", RX * 0.28, -F * 0.32, -D * 0.88);
+      this._setBoneTarget(b, "rightLowerArm", RX * 0.22, -F * (1.62 + inspectSway * 1.4), 0);
+      this._setBoneTarget(b, "rightHand", 0.12, -F * (0.24 + inspectSway * 1.2), 0);
 
       this._setBoneTarget(b, "leftUpperArm", RX * 0.08, F * 0.08, D * 1.18);
-      this._setBoneTarget(b, "leftLowerArm", RX * 0.06, F * 0.25, 0);
+      this._setBoneTarget(b, "leftLowerArm", RX * 0.06, F * 0.30, 0);
 
       leftHandPreset = "relaxed";
       rightHandPreset = "relaxed";
       exprTargets.relaxed = 0.65;
     } else if (state === "idle_hum_dance") {
-      const humSway = Math.sin(elapsed * 2.8) * 0.038;
+      const humSway = Math.sin(elapsed * 2.8) * 0.044;
+      const bounceH = Math.abs(Math.cos(elapsed * 2.8)) * 0.016;
       hipsX = humSway;
-      this._setBoneTarget(b, "hips", 0.02, humSway * 1.4, -humSway);
-      this._setBoneTarget(b, "spine", -0.02, -humSway * 0.6, humSway * 0.4);
-      this._setBoneTarget(b, "head", -0.04, humSway * 0.8, humSway * 0.6);
+      hipsY = bounceH - 0.008;
+      this._setBoneTarget(b, "hips", SF * 0.02, humSway * 1.4, SR * -humSway);
+      this._setBoneTarget(b, "spine", SF * -0.02, -humSway * 0.6, SR * humSway * 0.45);
+      this._setBoneTarget(b, "head", SF * -0.04, humSway * 0.8, SR * humSway * 0.75);
 
-      this._setBoneTarget(b, "leftUpperArm", RX * 0.05, -F * 0.24, D * 1.15);
-      this._setBoneTarget(b, "leftLowerArm", RX * 0.05, -F * 0.35, 0);
-      this._setBoneTarget(b, "rightUpperArm", RX * 0.05, F * 0.24, -D * 1.15);
-      this._setBoneTarget(b, "rightLowerArm", RX * 0.05, F * 0.35, 0);
+      this._setBoneTarget(b, "leftUpperArm", RX * (0.10 + humSway * 1.8), F * 0.12, D * 1.10);
+      this._setBoneTarget(b, "leftLowerArm", RX * 0.10, F * (0.55 + Math.max(0, humSway * 3)), 0);
+      this._setBoneTarget(b, "rightUpperArm", RX * (0.10 - humSway * 1.8), -F * 0.12, -D * 1.10);
+      this._setBoneTarget(b, "rightLowerArm", RX * 0.10, -F * (0.55 + Math.max(0, -humSway * 3)), 0);
 
       leftHandPreset = "relaxed";
       rightHandPreset = "relaxed";
@@ -1528,302 +2221,311 @@ export class VrmPoseAnimator {
       const nodT = Math.sin(elapsed * 1.2);
       const isStartle = nodT > 0.85;
       if (isStartle) {
-        this._setBoneTarget(b, "head", -0.08, 0, 0);
+        this._setBoneTarget(b, "head", SF * -0.10, 0, SR * 0.03);
         exprTargets.surprised = 0.55;
       } else {
         const droop = Math.max(0, -nodT) * 0.26;
-        this._setBoneTarget(b, "head", droop + 0.06, 0, 0.04);
+        this._setBoneTarget(b, "head", SF * (droop + 0.08), 0, SR * 0.05);
         exprTargets.relaxed = 0.75;
       }
       leftHandPreset = "relaxed";
       rightHandPreset = "relaxed";
     } else if (state === "festejo_paz") {
-      const hop = Math.pow(Math.max(0, Math.sin(tCore * 5.0)), 1.6) * 0.045;
+      const hop = Math.pow(Math.max(0, Math.sin(tCore * 5.0)), 1.6) * 0.048;
+      const swayF = expressiveWave(tCore * 2.5, 0.1) * 0.06;
       hipsY = hop;
+      this._setBoneTarget(b, "spine", SF * -0.03, swayF * 0.5, SR * swayF * 0.4);
+      this._setBoneTarget(b, "head", SF * (-0.04 + hop * 0.6), swayF, SR * (-0.08 + swayF));
       this._setBoneTarget(b, "leftShoulder", 0, F * 0.08, -D * 0.12);
       this._setBoneTarget(b, "rightShoulder", 0, -F * 0.08, D * 0.12);
-      this._setBoneTarget(b, "leftUpperArm", RX * 0.28, F * 0.28, D * 0.55);
-      this._setBoneTarget(b, "leftLowerArm", RX * 0.18, F * 1.65, 0);
-      this._setBoneTarget(b, "rightUpperArm", RX * 0.28, -F * 0.28, -D * 0.55);
-      this._setBoneTarget(b, "rightLowerArm", RX * 0.18, -F * 1.65, 0);
+      this._setBoneTarget(b, "leftUpperArm", RX * 0.28, F * 0.28, D * (0.52 - hop * 1.5));
+      this._setBoneTarget(b, "leftLowerArm", RX * 0.18, F * 1.68, 0);
+      this._setBoneTarget(b, "rightUpperArm", RX * 0.28, -F * 0.28, -D * (0.52 - hop * 1.5));
+      this._setBoneTarget(b, "rightLowerArm", RX * 0.18, -F * 1.68, 0);
 
       leftHandPreset = "peace";
       rightHandPreset = "peace";
       exprTargets.happy = 1.0;
       exprTargets.blush = 0.60;
     } else if (isIdle) {
+      const idleFloat = organicNoise(tCore * 0.9, 1.8) * 0.018;
       if (this.stanceTransitionTimer > 0) {
         const transNorm = this.stanceTransitionTimer / 0.55;
-        hipsY -= Math.sin(transNorm * Math.PI) * 0.014; // Agachado anticipatorio suave de amortiguaciÃ³n
+        const dip = Math.sin(transNorm * Math.PI);
+        hipsY -= dip * 0.024;
+        this._addBoneTarget(b, "leftLowerLeg", KB * dip * 0.14, 0, 0);
+        this._addBoneTarget(b, "rightLowerLeg", KB * dip * 0.14, 0, 0);
       }
       switch (this.currentIdleStance) {
         case 1: {
-          hipsX = coreSwayX * 0.022;
-          hipsZ = 0.018 + coreSwayZ * 0.01;
-          this._setBoneTarget(b, "hips", 0.03, coreSwayX * 0.08, -0.025);
-          this._setBoneTarget(b, "spine", 0.045 + chestRise + microSpinePitch, -0.04 + torsoSway * 0.05, 0.02);
-          this._setBoneTarget(b, "chest", 0.035 + chestRise, -0.02, 0.015);
-          this._setBoneTarget(b, "neck", -0.025 + eyeLeadX * 0.3, 0.05 + microHeadTurnY + eyeLeadY * 0.4, 0.04);
+          // Postura 1: Curiosa/atenta con mano derecha suavemente elevada y cabeza ladeada
+          const sway1 = expressiveWave(tTorso * 1.15, 0.7) * 0.035;
+          hipsX = -0.015 + coreSwayX * 0.015;
+          hipsZ = 0.022 + coreSwayZ * 0.01;
+          this._setBoneTarget(b, "hips", SF * 0.035, -0.04 + coreSwayX * 0.08, SR * (0.038 + sway1 * 0.25));
+          this._setBoneTarget(b, "spine", SF * (0.045 + chestRise + microSpinePitch), 0.03 + torsoSway * 0.05, SR * (-0.028 - sway1 * 0.15));
+          this._setBoneTarget(b, "chest", SF * (-chestRise * 0.8), 0.02, SR * (-0.018));
+          this._setBoneTarget(b, "neck", SF * (-0.02 - eyeLeadX * 0.3), 0.05 + microHeadTurnY + eyeLeadY * 0.4, SR * (-0.045));
           this._setBoneTarget(
             b,
             "head",
-            -0.02 + headDriftX + eyeLeadX * 0.6 + blinkDip,
+            SF * (-0.02 + headDriftX - eyeLeadX * 0.6 + blinkDip),
             0.10 + headDriftY + microHeadTurnY + eyeLeadY * 0.6,
-            -0.09 + microHeadTiltZ
+            SR * (-0.11 + microHeadTiltZ + sway1 * 0.45)
           );
           if (!this.isRoamMoving) {
-            this._setBoneTarget(b, "leftUpperArm", RX * 0.14, F * 0.14, D * 1.12);
-            this._setBoneTarget(b, "leftLowerArm", RX * 0.12, F * 0.52, 0);
-            this._setBoneTarget(b, "rightUpperArm", RX * 0.16, -F * 0.16, -D * 1.10);
-            this._setBoneTarget(b, "rightLowerArm", RX * 0.14, -F * 0.58, 0);
+            this._setBoneTarget(b, "leftUpperArm", RX * (0.14 + sway1 * 0.4), F * 0.14, D * 1.10);
+            this._setBoneTarget(b, "leftLowerArm", RX * 0.12, F * (0.58 + Math.max(0, sway1)), 0);
+            this._setBoneTarget(b, "leftHand", -0.04, F * 0.10, D * 0.08);
+            this._setBoneTarget(b, "rightUpperArm", RX * (0.20 + breathWave * 0.04), -F * 0.24, -D * (1.02 - breathWave * 0.05));
+            this._setBoneTarget(b, "rightLowerArm", RX * 0.16, -F * (0.94 + sway1 * 0.8), 0);
+            this._setBoneTarget(b, "rightHand", 0.08, -F * 0.16, -D * 0.06);
           }
           leftHandPreset = "relaxed";
-          rightHandPreset = "relaxed";
-          exprTargets.happy = 0.18;
+          rightHandPreset = "shy_point";
+          exprTargets.happy = 0.24;
           break;
         }
 
         case 2: {
-          hipsX = 0.010 + coreSwayX * 0.012;
+          // Postura 2: Contrapposto izquierdo con mano izquierda relajada atrás/cintura y peso suave
+          const breatheArc = breathWave * 0.025;
+          hipsX = 0.014 + coreSwayX * 0.012;
           hipsY -= 0.008;
-          this._setBoneTarget(b, "hips", -0.01, 0.07, -0.065);
-          this._setBoneTarget(b, "spine", chestRise + microSpinePitch, -0.04, 0.045);
-          this._setBoneTarget(b, "chest", chestRise * 1.1, -0.02, 0.035);
-          this._setBoneTarget(b, "neck", eyeLeadX * 0.3, microHeadTurnY + eyeLeadY * 0.4, 0.02);
+          this._setBoneTarget(b, "hips", SF * (-0.01), 0.06, SR * (-0.052));
+          this._setBoneTarget(b, "spine", SF * (chestRise * 0.7 + microSpinePitch), -0.04, SR * 0.036);
+          this._setBoneTarget(b, "chest", SF * (-chestRise * 0.8), -0.02, SR * 0.026);
+          this._setBoneTarget(b, "neck", SF * (-eyeLeadX * 0.3), microHeadTurnY + eyeLeadY * 0.4, SR * 0.02);
           this._setBoneTarget(
             b,
             "head",
-            -0.02 + headDriftX + eyeLeadX * 0.6 + blinkDip,
+            SF * (-0.02 + headDriftX - eyeLeadX * 0.6 + blinkDip),
             -0.06 + headDriftY + microHeadTurnY + eyeLeadY * 0.6,
-            0.065 + microHeadTiltZ
+            SR * (0.065 + microHeadTiltZ)
           );
-          this._setBoneTarget(b, "leftShoulder", 0, 0, -D * 0.03);
-          this._setBoneTarget(b, "rightShoulder", 0, 0, -D * 0.07);
+          this._setBoneTarget(b, "leftShoulder", 0, F * 0.03, D * (-0.06 - breatheArc));
+          this._setBoneTarget(b, "rightShoulder", 0, -F * 0.04, -D * (-0.04 - breatheArc));
           if (!this.isRoamMoving) {
-            this._setBoneTarget(b, "leftUpperArm", RX * 0.10, F * 0.10, D * 1.12);
-            this._setBoneTarget(b, "leftLowerArm", RX * 0.08, F * 0.42, 0);
-            this._setBoneTarget(b, "rightUpperArm", RX * 0.06, -F * 0.06, -D * 1.22);
-            this._setBoneTarget(b, "rightLowerArm", RX * 0.06, -F * 0.26, 0);
-            this._setBoneTarget(b, "leftUpperLeg", 0.06, -0.06, 0.04);
-            this._setBoneTarget(b, "leftLowerLeg", 0.14, 0, 0);
-            this._setBoneTarget(b, "rightUpperLeg", -0.02, 0.03, 0.04);
-            this._setBoneTarget(b, "rightLowerLeg", 0.04, 0, 0);
+            this._setBoneTarget(b, "leftUpperArm", RX * -0.05, F * -0.14, D * (1.06 + armSwingL * 0.4));
+            this._setBoneTarget(b, "leftLowerArm", RX * 0.08, F * (0.76 + breatheArc), 0);
+            this._setBoneTarget(b, "leftHand", 0.05, F * 0.12, D * 0.06);
+            this._setBoneTarget(b, "rightUpperArm", RX * (0.12 + armSwingR), -F * 0.12, -D * 1.15);
+            this._setBoneTarget(b, "rightLowerArm", RX * 0.08, -F * (0.42 + breatheArc), 0);
+            this._setBoneTarget(b, "leftUpperLeg", LF * (-0.055), -0.05, LO * 0.038);
+            this._setBoneTarget(b, "leftLowerLeg", KB * 0.14, 0, 0);
+            this._setBoneTarget(b, "rightUpperLeg", LF * 0.02, 0.03, LO * 0.025);
+            this._setBoneTarget(b, "rightLowerLeg", KB * 0.04, 0, 0);
           }
           leftHandPreset = "relaxed";
           rightHandPreset = "relaxed";
+          exprTargets.happy = 0.22;
+          exprTargets.relaxed = 0.25;
           break;
         }
 
         case 3: {
-          hipsX = -0.010 + coreSwayX * 0.012;
-          hipsY -= 0.008;
-          this._setBoneTarget(b, "hips", -0.01, -0.07, 0.065);
-          this._setBoneTarget(b, "spine", chestRise + microSpinePitch, 0.04, -0.045);
-          this._setBoneTarget(b, "chest", chestRise * 1.1, 0.02, -0.035);
-          this._setBoneTarget(b, "neck", eyeLeadX * 0.3, microHeadTurnY + eyeLeadY * 0.4, -0.02);
+          // Postura 3: Contrapposto derecho alegre con balanceo suave de cintura
+          const bouncySway = expressiveWave(tCore * 1.35, 2.1) * 0.026;
+          hipsX = -0.016 + coreSwayX * 0.012 + bouncySway * 0.35;
+          hipsY -= 0.006 - Math.abs(bouncySway) * 0.15;
+          this._setBoneTarget(b, "hips", SF * (-0.01), -0.06, SR * (0.050 - bouncySway * 0.3));
+          this._setBoneTarget(b, "spine", SF * (chestRise * 0.7 + microSpinePitch), 0.04, SR * (-0.036));
+          this._setBoneTarget(b, "chest", SF * (-chestRise * 0.85), 0.02, SR * (-0.026));
+          this._setBoneTarget(b, "neck", SF * (-eyeLeadX * 0.3), microHeadTurnY + eyeLeadY * 0.4, SR * (-0.02));
           this._setBoneTarget(
             b,
             "head",
-            -0.02 + headDriftX + eyeLeadX * 0.6 + blinkDip,
+            SF * (-0.02 + headDriftX - eyeLeadX * 0.6 + blinkDip),
             0.06 + headDriftY + microHeadTurnY + eyeLeadY * 0.6,
-            -0.065 + microHeadTiltZ
+            SR * (-0.065 + microHeadTiltZ + bouncySway * 0.5)
           );
           if (!this.isRoamMoving) {
-            this._setBoneTarget(b, "rightUpperArm", RX * 0.18, -F * 0.24, -D * 1.05);
-            this._setBoneTarget(b, "rightLowerArm", RX * 0.18, -F * 0.95, 0);
-            this._setBoneTarget(b, "leftUpperArm", RX * 0.06, F * 0.06, D * 1.22);
-            this._setBoneTarget(b, "leftLowerArm", RX * 0.06, F * 0.26, 0);
-            this._setBoneTarget(b, "rightUpperLeg", 0.06, 0.06, -0.04);
-            this._setBoneTarget(b, "rightLowerLeg", 0.14, 0, 0);
-            this._setBoneTarget(b, "leftUpperLeg", -0.02, -0.03, -0.04);
-            this._setBoneTarget(b, "leftLowerLeg", 0.04, 0, 0);
+            this._setBoneTarget(b, "rightUpperArm", RX * (0.20 + bouncySway * 0.3), -F * 0.24, -D * 1.00);
+            this._setBoneTarget(b, "rightLowerArm", RX * 0.18, -F * (0.98 + bouncySway * 1.2), 0);
+            this._setBoneTarget(b, "rightHand", 0.06, -F * 0.14, -D * 0.08);
+            this._setBoneTarget(b, "leftUpperArm", RX * (0.10 + armSwingL), F * 0.10, D * 1.15);
+            this._setBoneTarget(b, "leftLowerArm", RX * 0.08, F * 0.38, 0);
+            this._setBoneTarget(b, "rightUpperLeg", LF * (-0.055), 0.05, -LO * 0.038);
+            this._setBoneTarget(b, "rightLowerLeg", KB * 0.14, 0, 0);
+            this._setBoneTarget(b, "leftUpperLeg", LF * 0.02, -0.03, -LO * 0.025);
+            this._setBoneTarget(b, "leftLowerLeg", KB * 0.04, 0, 0);
           }
           leftHandPreset = "relaxed";
           rightHandPreset = "relaxed";
-          exprTargets.happy = 0.14;
+          exprTargets.happy = 0.26;
           break;
         }
 
         default: {
-          // Postura 0: Contrapposto femenino clÃ¡sico anime (peso en pierna derecha, cadera ladeada, rodilla izquierda suave)
-          hipsX = 0.008 + coreSwayX * 0.012;
-          hipsZ = 0.012 + coreSwayZ * 0.008;
-          this._setBoneTarget(b, "hips", 0.015, 0.05, -0.045);
-          this._setBoneTarget(b, "spine", chestRise + spineInhalePitch + microSpinePitch, -0.03, 0.035);
-          this._setBoneTarget(b, "chest", chestRise * 1.1, -0.015, 0.025);
-          this._setBoneTarget(b, "neck", eyeLeadX * 0.25, microHeadTurnY + eyeLeadY * 0.4, 0.03);
+          // Postura 0: Contrapposto anime clásico con silueta en S, antebrazo izquierdo abierto y balanceo suave
+          hipsX = 0.015 + coreSwayX * 0.013;
+          hipsZ = 0.014 + coreSwayZ * 0.008;
+          this._setBoneTarget(b, "hips", SF * 0.015, 0.06, SR * (-0.050 + idleFloat * 0.3));
+          this._setBoneTarget(b, "spine", SF * (chestRise * 0.7 + spineInhalePitch + microSpinePitch), -0.035, SR * 0.038);
+          this._setBoneTarget(b, "chest", SF * (-chestRise * 0.8), -0.02, SR * 0.028);
+          this._setBoneTarget(b, "neck", SF * (-eyeLeadX * 0.25), microHeadTurnY + eyeLeadY * 0.4, SR * 0.03);
           this._setBoneTarget(
             b,
             "head",
-            -0.015 + headDriftX + eyeLeadX * 0.6 + blinkDip,
-            -0.03 + headDriftY + microHeadTurnY + eyeLeadY * 0.6,
-            0.055 + microHeadTiltZ
+            SF * (-0.02 + headDriftX - eyeLeadX * 0.6 + blinkDip),
+            -0.04 + headDriftY + microHeadTurnY + eyeLeadY * 0.6,
+            SR * (0.070 + microHeadTiltZ + idleFloat * 0.4)
           );
           if (!this.isRoamMoving) {
-            this._setBoneTarget(b, "leftUpperArm", RX * 0.12, F * 0.12, D * 1.15);
-            this._setBoneTarget(b, "leftLowerArm", RX * 0.08, F * 0.40, 0);
-            this._setBoneTarget(b, "rightUpperArm", RX * 0.08, -F * 0.08, -D * 1.20);
-            this._setBoneTarget(b, "rightLowerArm", RX * 0.08, -F * 0.32, 0);
+            this._setBoneTarget(b, "leftUpperArm", RX * (0.16 + idleFloat * 0.4), F * 0.18, D * (1.06 - breathWave * 0.04));
+            this._setBoneTarget(b, "leftLowerArm", RX * 0.12, F * (0.64 + breathWave * 0.08), 0);
+            this._setBoneTarget(b, "leftHand", 0.02, F * 0.10, D * 0.09);
+            this._setBoneTarget(b, "rightUpperArm", RX * (0.10 + armSwingR), -F * 0.10, -D * 1.15);
+            this._setBoneTarget(b, "rightLowerArm", RX * 0.08, -F * (0.40 + Math.max(0, armSwingR)), 0);
+            this._setBoneTarget(b, "rightHand", -0.04, -F * 0.08, -D * 0.08);
 
             if (this.landingFlexAmount > 0.005) {
               const flex = this.landingFlexAmount * 2.2;
-              this._setBoneTarget(b, "rightUpperLeg", -0.02 - flex * 0.4, 0.02, 0.03);
-              this._setBoneTarget(b, "rightLowerLeg", 0.04 + flex, 0, 0);
-              this._setBoneTarget(b, "leftUpperLeg", 0.05 - flex * 0.4, -0.04, 0.04);
-              this._setBoneTarget(b, "leftLowerLeg", 0.12 + flex, 0, 0);
+              this._setBoneTarget(b, "rightUpperLeg", LF * (0.02 + flex * 0.4), 0.02, LO * 0.03);
+              this._setBoneTarget(b, "rightLowerLeg", KB * (0.05 + flex), 0, 0);
+              this._setBoneTarget(b, "leftUpperLeg", LF * (-0.055 + flex * 0.4), -0.04, LO * 0.035);
+              this._setBoneTarget(b, "leftLowerLeg", KB * (0.13 + flex), 0, 0);
             } else {
-              this._setBoneTarget(b, "rightUpperLeg", -0.02, 0.02, 0.03);
-              this._setBoneTarget(b, "rightLowerLeg", 0.04, 0, 0);
-              this._setBoneTarget(b, "leftUpperLeg", 0.05, -0.04, 0.04);
-              this._setBoneTarget(b, "leftLowerLeg", 0.12, 0, 0);
+              this._setBoneTarget(b, "rightUpperLeg", LF * 0.02, 0.02, LO * 0.03);
+              this._setBoneTarget(b, "rightLowerLeg", KB * 0.05, 0, 0);
+              this._setBoneTarget(b, "leftUpperLeg", LF * (-0.055), -0.04, LO * 0.035);
+              this._setBoneTarget(b, "leftLowerLeg", KB * 0.13, 0, 0);
             }
           }
 
           leftHandPreset = "relaxed";
           rightHandPreset = "relaxed";
-          exprTargets.happy = 0.16;
-          exprTargets.relaxed = 0.20;
+          exprTargets.happy = 0.24;
+          exprTargets.relaxed = 0.22;
           break;
         }
       }
 
       if (this.isRoamMoving) {
-        // --- CICLO DE MARCHA ANIME DE ALTA FLUIDEZ (Estándar Kyoto Animation) ---
-        // 1. Envolvente suave al arrancar y frenar (inicio y parada orgánicos sin tirones)
-        const walkEnvelope = Math.sin(Math.PI * THREE.MathUtils.clamp(this.roamProgress, 0, 1));
+        // --- CICLO DE MARCHA BIOMECÁNICA ORGÁNICA CON ANTICIPACIÓN Y FRENADO ---
+        const t = THREE.MathUtils.clamp(this.roamProgress, 0, 1);
+        const smooth = (edge0, edge1, x) => {
+          const u = THREE.MathUtils.clamp((x - edge0) / (edge1 - edge0), 0, 1);
+          return u * u * (3 - 2 * u);
+        };
+        const walkEnvelope = smooth(0.04, 0.22, t) * (1.0 - smooth(0.76, 0.96, t));
+        const lookAnticipation = smooth(0.0, 0.20, t) * (1.0 - smooth(0.80, 1.0, t));
+        const settleSquash = Math.sin(smooth(0.84, 1.0, t) * Math.PI) * 0.022;
+
         const totalStrides = Math.max(1.0, (this.roamTotalSteps || 2) / 2);
-        const walkPhase = this.roamProgress * Math.PI * 2 * totalStrides;
+        const walkPhase = smooth(0.05, 0.92, t) * Math.PI * 2 * totalStrides;
 
         const phiL = walkPhase;
         const phiR = walkPhase + Math.PI;
 
-        // 2. REBOTE VERTICAL PÉLVICO VIVO ("Bounce" anime elástico: 3.8 cm con doble frecuencia)
-        // En contacto baja (absorbe peso), en paso medio se eleva sobre la pierna de apoyo
-        const bounceY = -Math.cos(2 * walkPhase) * 0.038 * walkEnvelope;
+        const doubleSupportDrop = Math.abs(Math.sin(walkPhase)) * 0.014;
+        const bounceY = (-Math.cos(2 * walkPhase) * 0.022 - doubleSupportDrop) * walkEnvelope - settleSquash;
         hipsY += bounceY;
 
-        // 3. TRANSFERENCIA LATERAL DEL CENTRO DE MASA (El cuerpo oscila sobre el pie de apoyo)
-        const lateralShift = -Math.sin(walkPhase) * 0.028 * walkEnvelope;
+        const lateralShift = -Math.sin(walkPhase) * 0.020 * walkEnvelope;
         hipsX += lateralShift;
 
-        // 4. CONTRAPPOSTO PÉLVICO Y VAIVÉN DE CADERAS
-        // Elevación de cadera en pierna de apoyo (Roll Z: ~6.5°) y giro transversal con el paso (Yaw Y: ~8°)
-        const pelvisRoll = Math.sin(walkPhase) * 0.11 * walkEnvelope;
-        const pelvisYaw = -Math.cos(walkPhase) * 0.13 * walkEnvelope;
-        const pelvisPitch = -Math.sin(2 * walkPhase) * 0.03 * walkEnvelope;
+        const pelvisRoll = SR * (Math.sin(walkPhase) * 0.082 * walkEnvelope);
+        const pelvisYaw = -Math.cos(walkPhase) * 0.11 * walkEnvelope;
+        const pelvisPitch = SF * (-Math.sin(2 * walkPhase) * 0.022 * walkEnvelope);
 
         this._addBoneTarget(b, "hips", pelvisPitch, pelvisYaw, pelvisRoll);
+        this._addBoneTarget(b, "spine", SF * 0.048 * walkEnvelope, -pelvisYaw * 0.72, -pelvisRoll * 0.65);
+        this._addBoneTarget(b, "chest", SF * 0.028 * walkEnvelope, -pelvisYaw * 0.48, -pelvisRoll * 0.42);
 
-        // 5. TORSO Y ESPINA: CONTRA-ROTACIÓN DINÁMICA (Mantiene los hombros equilibrados)
-        this._addBoneTarget(b, "spine", 0.03 * walkEnvelope, -pelvisYaw * 0.72, -pelvisRoll * 0.68);
-        this._addBoneTarget(b, "chest", 0.02 * walkEnvelope, -pelvisYaw * 0.50, -pelvisRoll * 0.45);
-
-        // 6. ESTABILIZACIÓN DE CABEZA CON MIRADA HACIA EL USUARIO
-        // Compensación de cabeceo vertical para que los ojos no tiemblen
-        const headBob = -bounceY * 2.4;
-        // La dirección física de avance
+        const headBob = -bounceY * 1.9;
         const moveDir = Math.sign(this.roamTargetX - this.roamStartX) || 1;
-        // Cuando el cuerpo gira 55° hacia la marcha, la cabeza se gira de vuelta hacia la cámara
-        const headFaceUser = moveDir * 0.38 * walkEnvelope;
-        this._addBoneTarget(b, "neck", headBob * 0.35, headFaceUser * 0.4, -pelvisRoll * 0.30);
-        this._addBoneTarget(b, "head", headBob * 0.65, headFaceUser * 0.6, -pelvisRoll * 0.20);
+        const headLeadTurn = moveDir * 0.16 * lookAnticipation + moveDir * 0.24 * walkEnvelope;
+        this._addBoneTarget(b, "neck", SF * (headBob * 0.35), headLeadTurn * 0.42, -pelvisRoll * 0.28);
+        this._addBoneTarget(b, "head", SF * (headBob * 0.62), headLeadTurn * 0.58, -pelvisRoll * 0.18);
 
-        // 7. CINEMÁTICA BIOMECÁNICA DE PIERNAS (Fase de Oscilación vs Fase de Apoyo)
-        // Pierna Izquierda
-        const thighL = Math.sin(phiL) * 0.45 * walkEnvelope;
-        // Retraso de rodilla: flexiona fuertemente durante el balanceo (hasta 52°) para despegar limpiamente del suelo
-        const swingKneeL = Math.max(0, Math.sin(phiL - 0.38)) * 0.92 * walkEnvelope;
-        const stanceKneeL = 0.06 + Math.max(0, -Math.sin(phiL)) * 0.06 * walkEnvelope;
-        const kneeL = swingKneeL + stanceKneeL;
-        // Rueda del pie (Talón en contacto, plano en apoyo, despegue en punta de dedos)
-        const footPitchL = (-Math.sin(phiL) * 0.24 - Math.cos(phiL) * 0.20) * walkEnvelope;
-        const footRollL = -pelvisRoll * 0.65; // Planta paralela al suelo
+        const stepCurve = (phi) => {
+          const swingSin = Math.sin(phi);
+          const forwardSwing = Math.max(0, swingSin);
+          const backStance = Math.max(0, -swingSin);
+          const thigh = LF * ((forwardSwing * 0.50 - backStance * 0.32) * walkEnvelope);
+          const kneeSwing = Math.max(0, Math.sin(phi - 0.50)) * 0.94 * walkEnvelope;
+          const kneeStance = (0.06 + backStance * 0.10) * walkEnvelope + settleSquash * 5.5;
+          const knee = KB * (kneeSwing + kneeStance);
+          const ankle = FT * ((-Math.sin(phi) * 0.22 + Math.cos(phi) * 0.18) * walkEnvelope);
+          return { thigh, knee, ankle };
+        };
 
-        // Pierna Derecha
-        const thighR = Math.sin(phiR) * 0.45 * walkEnvelope;
-        const swingKneeR = Math.max(0, Math.sin(phiR - 0.38)) * 0.92 * walkEnvelope;
-        const stanceKneeR = 0.06 + Math.max(0, -Math.sin(phiR)) * 0.06 * walkEnvelope;
-        const kneeR = swingKneeR + stanceKneeR;
-        const footPitchR = (-Math.sin(phiR) * 0.24 - Math.cos(phiR) * 0.20) * walkEnvelope;
-        const footRollR = pelvisRoll * 0.65;
+        const legL = stepCurve(phiL);
+        const legR = stepCurve(phiR);
 
-        // Inclinación anatómica femenina sutil (las rodillas rozan ligeramente hacia dentro)
-        this._setBoneTarget(b, "leftUpperLeg", thighL, -0.04, -pelvisRoll * 0.35 - 0.02);
-        this._setBoneTarget(b, "leftLowerLeg", kneeL, 0, 0);
-        this._setBoneTarget(b, "leftFoot", footPitchL, 0, footRollL);
+        this._setBoneTarget(b, "leftUpperLeg", legL.thigh, -0.03, -pelvisRoll * 0.30 + LO * 0.015);
+        this._setBoneTarget(b, "leftLowerLeg", legL.knee, 0, 0);
+        this._setBoneTarget(b, "leftFoot", legL.ankle, 0, -pelvisRoll * 0.52);
 
-        this._setBoneTarget(b, "rightUpperLeg", thighR, 0.04, pelvisRoll * 0.35 + 0.02);
-        this._setBoneTarget(b, "rightLowerLeg", kneeR, 0, 0);
-        this._setBoneTarget(b, "rightFoot", footPitchR, 0, footRollR);
+        this._setBoneTarget(b, "rightUpperLeg", legR.thigh, 0.03, pelvisRoll * 0.30 - LO * 0.015);
+        this._setBoneTarget(b, "rightLowerLeg", legR.knee, 0, 0);
+        this._setBoneTarget(b, "rightFoot", legR.ankle, 0, pelvisRoll * 0.52);
 
-        // 8. BRACEO VIVO DE ANIME CON ACCIÓN SUPERPUESTA EN ANTEBRAZOS Y MUÑECAS
-        // Braceo en contrafase al paso: el brazo izquierdo avanza con la pierna derecha
-        const armSwingL = Math.sin(phiR) * 0.38 * walkEnvelope;
-        const armSwingR = Math.sin(phiL) * 0.38 * walkEnvelope;
-        // Retraso de codo
-        const elbowLagL = Math.max(0, Math.sin(phiR - 0.45)) * 0.35 * walkEnvelope;
-        const elbowLagR = Math.max(0, Math.sin(phiL - 0.45)) * 0.35 * walkEnvelope;
-        // Muñeca con rebote elástico (Overlapping action que elimina la sensación de marioneta tiesa)
+        const armSwingL = Math.sin(phiR) * 0.36 * walkEnvelope;
+        const armSwingR = Math.sin(phiL) * 0.36 * walkEnvelope;
+        const elbowLagL = Math.max(0, Math.sin(phiR - 0.50)) * 0.42 * walkEnvelope;
+        const elbowLagR = Math.max(0, Math.sin(phiL - 0.50)) * 0.42 * walkEnvelope;
         const wristFlopL = -Math.cos(phiR) * 0.18 * walkEnvelope;
         const wristFlopR = -Math.cos(phiL) * 0.18 * walkEnvelope;
 
-        this._setBoneTarget(b, "leftUpperArm", RX * 0.10 + armSwingL, F * 0.08, D * 1.14 + armSwingL * 0.15);
-        this._setBoneTarget(b, "leftLowerArm", RX * 0.08, F * (0.34 + elbowLagL), 0);
-        this._setBoneTarget(b, "leftHand", wristFlopL, F * 0.05, D * 0.08);
+        this._setBoneTarget(b, "leftUpperArm", RX * (0.10 + armSwingL), F * 0.08, D * (1.16 + armSwingL * 0.14));
+        this._setBoneTarget(b, "leftLowerArm", RX * 0.08, F * (0.36 + elbowLagL), 0);
+        this._setBoneTarget(b, "leftHand", wristFlopL, F * 0.06, D * 0.08);
 
-        this._setBoneTarget(b, "rightUpperArm", RX * 0.10 + armSwingR, -F * 0.08, -D * 1.14 - armSwingR * 0.15);
-        this._setBoneTarget(b, "rightLowerArm", RX * 0.08, -F * (0.34 + elbowLagR), 0);
-        this._setBoneTarget(b, "rightHand", wristFlopR, -F * 0.05, -D * 0.08);
+        this._setBoneTarget(b, "rightUpperArm", RX * (0.10 + armSwingR), -F * 0.08, -D * (1.16 + armSwingR * 0.14));
+        this._setBoneTarget(b, "rightLowerArm", RX * 0.08, -F * (0.36 + elbowLagR), 0);
+        this._setBoneTarget(b, "rightHand", wristFlopR, -F * 0.06, -D * 0.08);
 
-        // 9. EXPRESIÓN FACIAL VIVA Y ALEGRE AL PASEAR
-        exprTargets.happy = Math.max(exprTargets.happy, 0.35 * walkEnvelope);
-        exprTargets.relaxed = Math.max(exprTargets.relaxed, 0.28 * walkEnvelope);
+        exprTargets.happy = Math.max(exprTargets.happy, 0.38 * walkEnvelope);
+        exprTargets.relaxed = Math.max(exprTargets.relaxed, 0.24 * walkEnvelope);
       }
     } else if (state === "escuchando") {
-      const nod = asymmetricPulse(tHead * 3.1, 0.4) * 0.065;
-      hipsX = -0.015 + coreSwayX * 0.01;
-      hipsY = 0.010 + Math.sin(tCore * 2.1) * 0.007;
-      hipsZ = 0.022;
+      const nod = asymmetricPulse(tHead * 2.8, 0.4) * 0.072;
+      const swayL = expressiveWave(tCore * 1.2, 0.6) * 0.015;
+      hipsX = -0.016 + coreSwayX * 0.012 + swayL;
+      hipsY = 0.010 + Math.sin(tCore * 2.1) * 0.008;
+      hipsZ = 0.024;
 
-      this._setBoneTarget(b, "hips", 0.035, -0.06, 0.025);
-      this._setBoneTarget(b, "spine", 0.055 + chestRise, -0.03, -0.02);
-      this._setBoneTarget(b, "chest", 0.04 + chestRise, -0.02, -0.01);
-      this._setBoneTarget(b, "neck", 0.02 + nod * 0.35, -0.04, -0.03);
-      this._setBoneTarget(b, "head", 0.03 + nod * 0.75, -0.07 + headDriftY * 0.5, -0.11);
+      this._setBoneTarget(b, "hips", SF * 0.035, -0.06, SR * 0.03);
+      this._setBoneTarget(b, "spine", SF * (0.06 + chestRise), -0.03, SR * -0.022);
+      this._setBoneTarget(b, "chest", SF * (-chestRise * 0.7), -0.02, SR * -0.012);
+      this._setBoneTarget(b, "neck", SF * (0.02 + nod * 0.38), -0.04, SR * -0.02);
+      this._setBoneTarget(b, "head", SF * (0.025 + nod * 0.74), -0.05 + headDriftY * 0.5, SR * (-0.085 + swayL));
 
       this._setBoneTarget(b, "leftShoulder", 0, F * 0.05, -D * 0.06);
       this._setBoneTarget(b, "rightShoulder", 0, -F * 0.05, D * 0.06);
-      this._setBoneTarget(b, "rightUpperArm", RX * 0.18, -F * 0.18, -D * 1.06);
-      this._setBoneTarget(b, "rightLowerArm", RX * 0.14, -F * 0.68, 0);
+      this._setBoneTarget(b, "rightUpperArm", RX * (0.18 + swayL), -F * 0.18, -D * 1.05);
+      this._setBoneTarget(b, "rightLowerArm", RX * 0.14, -F * (0.72 + Math.abs(nod) * 1.2), 0);
       this._setBoneTarget(b, "leftUpperArm", RX * 0.14, F * 0.14, D * 1.10);
-      this._setBoneTarget(b, "leftLowerArm", RX * 0.10, F * 0.48, 0);
+      this._setBoneTarget(b, "leftLowerArm", RX * 0.10, F * 0.50, 0);
 
       leftHandPreset = "relaxed";
       rightHandPreset = "relaxed";
       exprTargets.happy = 0.36;
       exprTargets.relaxed = 0.28;
     } else if (state === "pensando" || state === "pensando_arquitectura") {
-      const thinkTap = expressiveWave(tHands * 2.6, 1.1) * 0.04;
-      const torsoBreath = organicNoise(tTorso * 0.8, 3.3) * 0.035;
-      hipsX = 0.028;
-      hipsY = -0.012;
+      const thinkTap = expressiveWave(tHands * 2.8, 1.1) * 0.06;
+      const torsoRock = expressiveWave(tTorso * 0.9, 3.3) * 0.035;
+      hipsX = 0.028 + torsoRock * 0.35;
+      hipsY = -0.012 + Math.abs(torsoRock) * 0.2;
 
-      this._setBoneTarget(b, "hips", -0.02, 0.11, -0.055);
-      this._setBoneTarget(b, "spine", -0.03 + chestRise, 0.05, 0.04);
-      this._setBoneTarget(b, "chest", -0.02 + chestRise, 0.03, 0.025);
-      this._setBoneTarget(b, "neck", -0.04, 0.05, 0.05);
-      this._setBoneTarget(b, "head", -0.09 + torsoBreath, 0.14, 0.15 + torsoBreath * 0.5);
+      this._setBoneTarget(b, "hips", SF * -0.02, 0.11, SR * (-0.055 - torsoRock * 0.3));
+      this._setBoneTarget(b, "spine", SF * (-0.03 + chestRise), 0.05, SR * 0.04);
+      this._setBoneTarget(b, "chest", SF * (-chestRise * 0.8), 0.03, SR * 0.025);
+      this._setBoneTarget(b, "neck", SF * -0.04, 0.05, SR * 0.05);
+      this._setBoneTarget(b, "head", SF * (-0.09 + torsoRock * 0.6), 0.14 + torsoRock, SR * (0.16 + torsoRock * 0.6));
 
       this._setBoneTarget(b, "rightShoulder", 0, -F * 0.10, D * 0.08);
-      this._setBoneTarget(b, "rightUpperArm", RX * 0.34, -F * 0.48, -D * 0.58);
-      this._setBoneTarget(b, "rightLowerArm", RX * 0.22, -F * 2.08, 0);
+      this._setBoneTarget(b, "rightUpperArm", RX * (0.34 * reachScale), -F * (0.48 * reachScale), -D * 0.58);
+      this._setBoneTarget(b, "rightLowerArm", RX * 0.22, -F * clamp(2.06 * reachScale + thinkTap * 0.5, 1.35, 2.22), 0);
       this._setBoneTarget(b, "rightHand", 0.18 + thinkTap, F * 0.18, 0);
 
       this._setBoneTarget(b, "leftUpperArm", RX * 0.16, F * 0.34, D * 1.04);
       this._setBoneTarget(b, "leftLowerArm", RX * 0.15, F * 1.05, 0);
 
-      this._setBoneTarget(b, "leftUpperLeg", 0.05, -0.05, 0.035);
-      this._setBoneTarget(b, "leftLowerLeg", 0.12, 0, 0);
+      this._setBoneTarget(b, "leftUpperLeg", LF * (-0.05), -0.05, LO * 0.035);
+      this._setBoneTarget(b, "leftLowerLeg", KB * 0.12, 0, 0);
 
       leftHandPreset = "relaxed";
       rightHandPreset = "shy_point";
@@ -1831,25 +2533,25 @@ export class VrmPoseAnimator {
       exprTargets.surprised = 0.12;
       exprTargets.happy = 0.0;
     } else if (state === "confundido" || state === "confundida") {
-      const shrugWave = expressiveWave(tTorso * 2.2, 0.5) * 0.045;
-      hipsX = -0.020;
+      const shrugWave = expressiveWave(tTorso * 2.2, 0.5) * 0.055;
+      hipsX = -0.020 + shrugWave * 0.25;
       hipsY = -0.010;
 
-      this._setBoneTarget(b, "hips", 0, -0.08, 0.035);
-      this._setBoneTarget(b, "spine", 0.02, -0.04, -0.025 + shrugWave * 0.3);
-      this._setBoneTarget(b, "chest", 0.02 + chestRise, 0, -0.02);
-      this._setBoneTarget(b, "neck", 0.02, -0.04, -0.08);
-      this._setBoneTarget(b, "head", 0.04, -0.08, -0.22 + shrugWave);
+      this._setBoneTarget(b, "hips", 0, -0.08, SR * 0.035);
+      this._setBoneTarget(b, "spine", SF * 0.02, -0.04, SR * (-0.025 + shrugWave * 0.35));
+      this._setBoneTarget(b, "chest", SF * (-chestRise * 0.8), 0, SR * -0.02);
+      this._setBoneTarget(b, "neck", SF * 0.02, -0.04, SR * -0.08);
+      this._setBoneTarget(b, "head", SF * 0.04, -0.08, SR * (-0.24 + shrugWave * 1.2));
 
       this._setBoneTarget(b, "leftShoulder", 0, F * 0.06, -D * (0.14 + Math.max(0, shrugWave)));
       this._setBoneTarget(b, "rightShoulder", 0, -F * 0.06, D * (0.14 + Math.max(0, shrugWave)));
 
       this._setBoneTarget(b, "leftUpperArm", RX * 0.20, F * 0.24, D * 0.88);
-      this._setBoneTarget(b, "leftLowerArm", RX * 0.25, F * (1.28 + shrugWave), 0);
+      this._setBoneTarget(b, "leftLowerArm", RX * 0.25, F * (1.28 + shrugWave * 1.4), 0);
       this._setBoneTarget(b, "leftHand", 0.24, F * 0.35, -D * 0.12);
 
       this._setBoneTarget(b, "rightUpperArm", RX * 0.20, -F * 0.24, -D * 0.88);
-      this._setBoneTarget(b, "rightLowerArm", RX * 0.25, -F * (1.28 + shrugWave), 0);
+      this._setBoneTarget(b, "rightLowerArm", RX * 0.25, -F * (1.28 + shrugWave * 1.4), 0);
       this._setBoneTarget(b, "rightHand", 0.24, -F * 0.35, D * 0.12);
 
       leftHandPreset = "wave_open";
@@ -1859,32 +2561,32 @@ export class VrmPoseAnimator {
       exprTargets.relaxed = 0.08;
     } else if (state === "celebrando" || state === "alegre" || state === "victoria") {
       const hopPhase = tCore * 4.4;
-      const hop = Math.pow(Math.max(0, Math.sin(hopPhase)), 1.6) * 0.042;
+      const hop = Math.pow(Math.max(0, Math.sin(hopPhase)), 1.6) * 0.045;
       const sway = expressiveWave(tCore * 2.2, 0.2);
-      const armCheer = expressiveWave(tHands * 4.4, 0.8) * 0.12;
+      const armCheer = expressiveWave(tHands * 4.4, 0.8) * 0.15;
 
-      hipsX = sway * 0.028;
+      hipsX = sway * 0.030;
       hipsY = hop - 0.008;
 
-      this._setBoneTarget(b, "hips", 0.02, sway * 0.09, -sway * 0.06);
-      this._setBoneTarget(b, "spine", -0.045, -sway * 0.05, sway * 0.045);
-      this._setBoneTarget(b, "chest", 0.065 + chestRise, 0, sway * 0.03);
-      this._setBoneTarget(b, "neck", -0.04, sway * 0.04, sway * 0.03);
-      this._setBoneTarget(b, "head", -0.06 + hop * 0.6, sway * 0.08, sway * 0.09);
+      this._setBoneTarget(b, "hips", SF * 0.02, sway * 0.10, SR * (-sway * 0.065));
+      this._setBoneTarget(b, "spine", SF * -0.045, -sway * 0.05, SR * (sway * 0.05));
+      this._setBoneTarget(b, "chest", SF * (-0.05 - chestRise * 0.8), 0, SR * sway * 0.03);
+      this._setBoneTarget(b, "neck", SF * -0.04, sway * 0.04, SR * sway * 0.03);
+      this._setBoneTarget(b, "head", SF * (-0.06 + hop * 0.6), sway * 0.09, SR * sway * 0.10);
 
       this._setBoneTarget(b, "leftShoulder", 0, F * 0.08, -D * (0.12 + hop * 1.5));
       this._setBoneTarget(b, "rightShoulder", 0, -F * 0.08, D * (0.12 + hop * 1.5));
 
-      this._setBoneTarget(b, "leftUpperArm", RX * 0.28, F * 0.28, D * (0.48 - armCheer));
+      this._setBoneTarget(b, "leftUpperArm", RX * 0.28, F * 0.28, D * (0.46 - armCheer));
       this._setBoneTarget(b, "leftLowerArm", RX * 0.18, F * (1.62 + armCheer), 0);
-      this._setBoneTarget(b, "rightUpperArm", RX * 0.28, -F * 0.28, -D * (0.48 + armCheer));
+      this._setBoneTarget(b, "rightUpperArm", RX * 0.28, -F * 0.28, -D * (0.46 + armCheer));
       this._setBoneTarget(b, "rightLowerArm", RX * 0.18, -F * (1.62 - armCheer), 0);
 
-      const kneeSquash = Math.max(0, 0.025 - hop) * 3.2;
-      this._setBoneTarget(b, "leftUpperLeg", -0.05 - kneeSquash, -0.04, sway * 0.04);
-      this._setBoneTarget(b, "rightUpperLeg", -0.05 - kneeSquash, 0.04, sway * 0.04);
-      this._setBoneTarget(b, "leftLowerLeg", 0.10 + kneeSquash * 1.8, 0, 0);
-      this._setBoneTarget(b, "rightLowerLeg", 0.10 + kneeSquash * 1.8, 0, 0);
+      const kneeSquash = Math.max(0, 0.025 - hop) * 3.0;
+      this._setBoneTarget(b, "leftUpperLeg", LF * (-0.04 - kneeSquash), -0.04, LO * sway * 0.035);
+      this._setBoneTarget(b, "rightUpperLeg", LF * (-0.04 - kneeSquash), 0.04, LO * sway * 0.035);
+      this._setBoneTarget(b, "leftLowerLeg", KB * (0.09 + kneeSquash * 1.7), 0, 0);
+      this._setBoneTarget(b, "rightLowerLeg", KB * (0.09 + kneeSquash * 1.7), 0, 0);
 
       leftHandPreset = "peace";
       rightHandPreset = "peace";
@@ -1893,17 +2595,17 @@ export class VrmPoseAnimator {
       exprTargets.blush = 0.65;
     } else if (state === "timida" || state === "apenada") {
       const shySway = expressiveWave(tCore * 1.5, 0.3);
-      const fidget = expressiveWave(tHands * 4.2, 1.4) * 0.045;
+      const fidget = expressiveWave(tHands * 4.2, 1.4) * 0.055;
 
-      hipsX = shySway * 0.020;
-      hipsY = -0.014 + breathWave * 0.005;
+      hipsX = shySway * 0.022;
+      hipsY = -0.014 + breathWave * 0.006;
       hipsZ = -0.015;
 
-      this._setBoneTarget(b, "hips", 0.03, shySway * 0.06, -shySway * 0.04);
-      this._setBoneTarget(b, "spine", 0.055, -shySway * 0.04, shySway * 0.03);
-      this._setBoneTarget(b, "chest", 0.04, 0, 0);
-      this._setBoneTarget(b, "neck", 0.05, 0.04, -0.04);
-      this._setBoneTarget(b, "head", 0.13, 0.08 + shySway * 0.05, -0.10 + shySway * 0.04);
+      this._setBoneTarget(b, "hips", SF * 0.03, shySway * 0.06, SR * (-shySway * 0.045));
+      this._setBoneTarget(b, "spine", SF * 0.055, -shySway * 0.04, SR * shySway * 0.035);
+      this._setBoneTarget(b, "chest", SF * 0.04, 0, 0);
+      this._setBoneTarget(b, "neck", SF * 0.05, 0.04, SR * -0.04);
+      this._setBoneTarget(b, "head", SF * 0.13, 0.08 + shySway * 0.05, SR * (-0.11 + shySway * 0.05));
 
       this._setBoneTarget(b, "leftShoulder", 0, F * 0.12, -D * 0.11);
       this._setBoneTarget(b, "rightShoulder", 0, -F * 0.12, D * 0.11);
@@ -1916,10 +2618,10 @@ export class VrmPoseAnimator {
       this._setBoneTarget(b, "rightLowerArm", RX * 0.20, -F * (1.42 - fidget), 0);
       this._setBoneTarget(b, "rightHand", 0.10, -F * 0.22, D * 0.12);
 
-      this._setBoneTarget(b, "leftUpperLeg", 0.04, 0.12, -0.03);
-      this._setBoneTarget(b, "rightUpperLeg", 0.04, -0.12, 0.03);
-      this._setBoneTarget(b, "leftLowerLeg", 0.10, 0, 0);
-      this._setBoneTarget(b, "rightLowerLeg", 0.10, 0, 0);
+      this._setBoneTarget(b, "leftUpperLeg", LF * (-0.04), 0.11, LO * -0.03);
+      this._setBoneTarget(b, "rightUpperLeg", LF * (-0.04), -0.11, LO * 0.03);
+      this._setBoneTarget(b, "leftLowerLeg", KB * 0.10, 0, 0);
+      this._setBoneTarget(b, "rightLowerLeg", KB * 0.10, 0, 0);
 
       leftHandPreset = "shy_point";
       rightHandPreset = "shy_point";
@@ -1927,69 +2629,71 @@ export class VrmPoseAnimator {
       exprTargets.happy = 0.45;
       exprTargets.relaxed = 0.65;
     } else if (state === "tsundere" || state === "puchero") {
-      // Tsundere: postura clÃ¡sica anime "Â¡Hmph! Â¡Baka!" con cabeza ladeada y brazos firmes
-      hipsX = -0.025;
-      hipsY = 0.005;
-      this._setBoneTarget(b, "hips", 0.02, -0.08, 0.04);
-      this._setBoneTarget(b, "spine", -0.06, 0.08, -0.03);
-      this._setBoneTarget(b, "chest", 0.08 + chestRise, 0.06, 0.02);
-      this._setBoneTarget(b, "neck", -0.06, -0.15, -0.08);
-      this._setBoneTarget(b, "head", -0.14, -0.25, -0.12); // Cabeza levantada con desdÃ©n hacia un lado
+      const puff = expressiveWave(tCore * 2.1, 0.4) * 0.03;
+      hipsX = -0.026 + puff * 0.3;
+      hipsY = 0.005 + Math.abs(puff) * 0.35;
+      this._setBoneTarget(b, "hips", SF * 0.02, -0.09, SR * (0.045 + puff * 0.4));
+      this._setBoneTarget(b, "spine", SF * (-0.06 - Math.max(0, puff)), 0.08, SR * -0.035);
+      this._setBoneTarget(b, "chest", SF * (-0.05 - chestRise), 0.06, SR * 0.025);
+      this._setBoneTarget(b, "neck", SF * -0.06, -0.15, SR * -0.08);
+      this._setBoneTarget(b, "head", SF * (-0.14 - puff * 0.5), -0.26 + puff * 0.8, SR * (-0.13 + puff));
 
       this._setBoneTarget(b, "leftShoulder", 0, F * 0.06, -D * 0.08);
       this._setBoneTarget(b, "rightShoulder", 0, -F * 0.06, D * 0.08);
-      this._setBoneTarget(b, "leftUpperArm", RX * 0.18, F * 0.16, D * 0.88);
-      this._setBoneTarget(b, "leftLowerArm", RX * 0.14, F * 0.85, 0);
-      this._setBoneTarget(b, "rightUpperArm", RX * 0.18, -F * 0.16, -D * 0.88);
-      this._setBoneTarget(b, "rightLowerArm", RX * 0.14, -F * 0.85, 0);
+      this._setBoneTarget(b, "leftUpperArm", RX * 0.18, F * 0.16, D * (0.86 - puff * 0.8));
+      this._setBoneTarget(b, "leftLowerArm", RX * 0.14, F * 0.90, 0);
+      this._setBoneTarget(b, "rightUpperArm", RX * 0.18, -F * 0.16, -D * (0.86 - puff * 0.8));
+      this._setBoneTarget(b, "rightLowerArm", RX * 0.14, -F * 0.90, 0);
+
+      // Peso marcado en pierna derecha, pierna izquierda ligeramente adelantada en rechazo
+      this._setBoneTarget(b, "rightUpperLeg", LF * 0.02, 0.04, LO * 0.03);
+      this._setBoneTarget(b, "rightLowerLeg", KB * 0.05, 0, 0);
+      this._setBoneTarget(b, "leftUpperLeg", LF * (-0.06), -0.06, LO * 0.05);
+      this._setBoneTarget(b, "leftLowerLeg", KB * 0.14, 0, 0);
 
       leftHandPreset = "hold_skirt";
       rightHandPreset = "fist";
       exprTargets.angry = 0.85;
       exprTargets.blush = 0.90;
     } else if (state === "tehepero") {
-      // Tehepero (ã¦ã¸ãºã‚): pose maestra de anime (Kyoto Animation / Hololive standard)
-      // LÃ­nea de acciÃ³n asimÃ©trica: cadera desplazada, pecho alegre, cabeza ladeada 14Â°
-      hipsX = -0.032;
-      hipsY = -0.012;
-      this._setBoneTarget(b, "hips", 0.02, -0.04, 0.04);
-      this._setBoneTarget(b, "spine", 0.03, 0.03, -0.035);
-      this._setBoneTarget(b, "chest", 0.05 + chestRise, 0.02, -0.02);
-      this._setBoneTarget(b, "neck", -0.03, -0.04, 0.08);
-      this._setBoneTarget(b, "head", -0.05, -0.05, 0.24); // InclinaciÃ³n dulce de cabeza hacia el signo de paz
+      const teheWave = expressiveWave(tCore * 2.6, 0.2) * 0.04;
+      hipsX = -0.032 + teheWave * 0.35;
+      hipsY = -0.012 + Math.abs(teheWave) * 0.25;
+      this._setBoneTarget(b, "hips", SF * 0.02, -0.04, SR * (0.045 + teheWave * 0.4));
+      this._setBoneTarget(b, "spine", SF * 0.03, 0.03, SR * -0.035);
+      this._setBoneTarget(b, "chest", SF * (-chestRise * 0.7), 0.02, SR * -0.02);
+      this._setBoneTarget(b, "neck", SF * -0.03, -0.04, SR * 0.08);
+      this._setBoneTarget(b, "head", SF * -0.05, -0.05, SR * (0.24 + teheWave * 1.1));
 
-      // Brazo derecho: signo de paz âœŒï¸ posicionado nÃ­tidamente al lado de la sien
       this._setBoneTarget(b, "rightShoulder", 0, -F * 0.08, D * 0.12);
-      this._setBoneTarget(b, "rightUpperArm", RX * 0.32, -F * 0.35, -D * 0.42);
-      this._setBoneTarget(b, "rightLowerArm", RX * 0.15, -F * 2.15, 0);
-      this._setBoneTarget(b, "rightHand", 0.12, -F * 0.20, D * 0.15);
+      this._setBoneTarget(b, "rightUpperArm", RX * (0.32 * reachScale), -F * (0.35 * reachScale), -D * 0.42);
+      this._setBoneTarget(b, "rightLowerArm", RX * 0.15, -F * clamp(2.12 * reachScale + teheWave * 1.2, 1.40, 2.25), 0);
+      this._setBoneTarget(b, "rightHand", 0.12, -F * 0.20, D * (0.15 + teheWave * 1.8));
 
-      // Brazo izquierdo: reposo natural sobre la cadera/falda
       this._setBoneTarget(b, "leftShoulder", 0, F * 0.02, -D * 0.02);
       this._setBoneTarget(b, "leftUpperArm", RX * 0.08, F * 0.08, D * 1.18);
-      this._setBoneTarget(b, "leftLowerArm", RX * 0.06, F * 0.35, 0);
+      this._setBoneTarget(b, "leftLowerArm", RX * 0.06, F * 0.38, 0);
       this._setBoneTarget(b, "leftHand", -0.04, F * 0.06, D * 0.04);
 
-      // Piernas: peso sobre pierna izquierda, rodilla derecha ligeramente flexionada
-      this._setBoneTarget(b, "leftUpperLeg", -0.02, -0.04, -0.03);
-      this._setBoneTarget(b, "rightUpperLeg", 0.04, 0.08, 0.05);
-      this._setBoneTarget(b, "rightLowerLeg", 0.12, 0, 0);
+      this._setBoneTarget(b, "leftUpperLeg", LF * 0.02, -0.04, LO * -0.03);
+      this._setBoneTarget(b, "rightUpperLeg", LF * (-0.04), 0.07, LO * 0.045);
+      this._setBoneTarget(b, "rightLowerLeg", KB * 0.11, 0, 0);
 
       leftHandPreset = "relaxed";
       rightHandPreset = "peace";
       exprTargets.blush = 0.65;
     } else if (state === "smug" || state === "niyari") {
-      // Smug / Niyari (ã«ã‚„ã‚Š): postura de superioridad presumida anime con barbilla alzada
-      hipsX = 0.025;
-      this._setBoneTarget(b, "hips", 0.02, 0.06, -0.04);
-      this._setBoneTarget(b, "spine", -0.04, -0.04, 0.03);
-      this._setBoneTarget(b, "chest", 0.06, 0.02, 0.02);
-      this._setBoneTarget(b, "neck", -0.05, 0.08, -0.04);
-      this._setBoneTarget(b, "head", -0.12, 0.14, -0.06); // Barbilla alzada con orgullo
+      const smugRock = expressiveWave(tCore * 1.7, 0.5) * 0.03;
+      hipsX = 0.026 + smugRock * 0.4;
+      this._setBoneTarget(b, "hips", SF * 0.02, 0.06, SR * (-0.045 + smugRock * 0.5));
+      this._setBoneTarget(b, "spine", SF * -0.04, -0.04, SR * 0.03);
+      this._setBoneTarget(b, "chest", SF * (-0.04 - chestRise * 0.6), 0.02, SR * 0.02);
+      this._setBoneTarget(b, "neck", SF * -0.05, 0.08, SR * -0.04);
+      this._setBoneTarget(b, "head", SF * (-0.12 - smugRock * 0.5), 0.14, SR * (-0.07 + smugRock));
 
       this._setBoneTarget(b, "rightShoulder", 0, -F * 0.06, D * 0.08);
       this._setBoneTarget(b, "rightUpperArm", RX * 0.22, -F * 0.28, -D * 0.68);
-      this._setBoneTarget(b, "rightLowerArm", RX * 0.18, -F * 1.45, 0);
+      this._setBoneTarget(b, "rightLowerArm", RX * 0.18, -F * (1.45 + smugRock * 1.5), 0);
       this._setBoneTarget(b, "rightHand", 0.10, -F * 0.12, 0);
       this._setBoneTarget(b, "leftUpperArm", RX * 0.10, F * 0.12, D * 1.15);
       this._setBoneTarget(b, "leftLowerArm", RX * 0.08, F * 0.45, 0);
@@ -1999,21 +2703,20 @@ export class VrmPoseAnimator {
       exprTargets.relaxed = 0.85;
       exprTargets.blush = 0.30;
     } else if (state === "deredere" || state === "enamorada") {
-      // Deredere: enamorada, balanceo dulce con rubor ardiente
-      const loveSway = Math.sin(tCore * 2.0) * 0.03;
+      const loveSway = expressiveWave(tCore * 2.1, 0.2) * 0.036;
       hipsX = loveSway;
-      hipsY = Math.sin(tCore * 4.0) * 0.01;
-      this._setBoneTarget(b, "hips", 0.02, loveSway * 0.06, 0);
-      this._setBoneTarget(b, "spine", 0.03, 0, loveSway * 0.03);
-      this._setBoneTarget(b, "chest", 0.05, 0, 0);
-      this._setBoneTarget(b, "neck", 0.02, 0, loveSway * 0.04);
-      this._setBoneTarget(b, "head", 0.04, 0, loveSway * 0.08 + 0.08);
+      hipsY = Math.sin(tCore * 4.2) * 0.012;
+      this._setBoneTarget(b, "hips", SF * 0.02, loveSway * 0.8, SR * (-loveSway * 0.4));
+      this._setBoneTarget(b, "spine", SF * 0.03, 0, SR * (loveSway * 0.5));
+      this._setBoneTarget(b, "chest", SF * (-chestRise * 0.8), 0, 0);
+      this._setBoneTarget(b, "neck", SF * 0.02, 0, SR * (loveSway * 0.6));
+      this._setBoneTarget(b, "head", SF * 0.04, 0, SR * (loveSway * 1.4 + 0.09));
 
       this._setBoneTarget(b, "leftUpperArm", RX * 0.24, F * 0.30, D * 0.76);
-      this._setBoneTarget(b, "leftLowerArm", RX * 0.20, F * 1.55, 0);
+      this._setBoneTarget(b, "leftLowerArm", RX * 0.20, F * (1.55 + Math.max(0, loveSway) * 1.5), 0);
       this._setBoneTarget(b, "leftHand", 0.12, F * 0.18, -D * 0.10);
       this._setBoneTarget(b, "rightUpperArm", RX * 0.24, -F * 0.30, -D * 0.76);
-      this._setBoneTarget(b, "rightLowerArm", RX * 0.20, -F * 1.55, 0);
+      this._setBoneTarget(b, "rightLowerArm", RX * 0.20, -F * (1.55 + Math.max(0, -loveSway) * 1.5), 0);
       this._setBoneTarget(b, "rightHand", 0.12, -F * 0.18, D * 0.10);
 
       leftHandPreset = "shy_point";
@@ -2021,14 +2724,13 @@ export class VrmPoseAnimator {
       exprTargets.happy = 0.95;
       exprTargets.blush = 1.0;
     } else if (state === "shock_anime" || state === "nani") {
-      // Shock Anime (Â¡NANI?!): retroceso cÃ³mico con micro-temblor de impacto
-      const shockTremor = Math.sin(tCore * 24.0) * 0.008;
+      const shockTremor = Math.sin(tCore * 24.0) * 0.010;
       hipsZ = -0.06;
-      this._setBoneTarget(b, "hips", 0.06, 0, 0);
-      this._setBoneTarget(b, "spine", -0.14, 0, shockTremor);
-      this._setBoneTarget(b, "chest", -0.08, 0, 0);
-      this._setBoneTarget(b, "neck", 0.08, 0, 0);
-      this._setBoneTarget(b, "head", 0.10, shockTremor * 1.5, 0);
+      this._setBoneTarget(b, "hips", SF * -0.04, 0, 0);
+      this._setBoneTarget(b, "spine", SF * -0.14, 0, SR * shockTremor);
+      this._setBoneTarget(b, "chest", SF * -0.08, 0, 0);
+      this._setBoneTarget(b, "neck", SF * -0.04, 0, 0);
+      this._setBoneTarget(b, "head", SF * -0.06, shockTremor * 1.8, 0);
 
       this._setBoneTarget(b, "leftShoulder", 0, F * 0.14, -D * 0.18);
       this._setBoneTarget(b, "rightShoulder", 0, -F * 0.14, D * 0.18);
@@ -2039,45 +2741,52 @@ export class VrmPoseAnimator {
       this._setBoneTarget(b, "rightLowerArm", RX * 0.22, -F * 1.35, 0);
       this._setBoneTarget(b, "rightHand", -0.18, -F * 0.10, 0);
 
+      // Postura de impacto anclada: rodillas flexionadas y pies ligeramente abiertos
+      this._setBoneTarget(b, "leftUpperLeg", LF * (-0.08), -0.06, LO * 0.06);
+      this._setBoneTarget(b, "rightUpperLeg", LF * (-0.08), 0.06, LO * -0.06);
+      this._setBoneTarget(b, "leftLowerLeg", KB * 0.18, 0, 0);
+      this._setBoneTarget(b, "rightLowerLeg", KB * 0.18, 0, 0);
+
       leftHandPreset = "wave_open";
       rightHandPreset = "wave_open";
       exprTargets.surprised = 1.0;
     } else if (state === "nya_cat" || state === "nya") {
-      // Nya Chibi (:3): manitos en garra de gato con muÃ±ecas flexionadas estilo Maneki-neko
-      const catSway = Math.sin(tCore * 3.2) * 0.025;
+      const catSway = expressiveWave(tCore * 3.2, 0.2) * 0.032;
+      const pawBobL = Math.max(0, Math.sin(tHands * 6.4)) * 0.14;
+      const pawBobR = Math.max(0, -Math.sin(tHands * 6.4)) * 0.14;
       hipsX = catSway;
-      this._setBoneTarget(b, "hips", 0, catSway * 0.05, 0);
-      this._setBoneTarget(b, "spine", 0.03, 0, -catSway * 0.03);
-      this._setBoneTarget(b, "head", 0.02, 0, catSway * 0.12 + 0.10);
+      hipsY = Math.abs(catSway) * 0.3;
+      this._setBoneTarget(b, "hips", 0, catSway * 0.8, SR * -catSway * 0.5);
+      this._setBoneTarget(b, "spine", SF * 0.03, 0, SR * -catSway * 0.4);
+      this._setBoneTarget(b, "head", SF * 0.02, 0, SR * (catSway * 1.6 + 0.10));
 
       this._setBoneTarget(b, "leftShoulder", 0, F * 0.06, -D * 0.10);
       this._setBoneTarget(b, "rightShoulder", 0, -F * 0.06, D * 0.10);
-      this._setBoneTarget(b, "leftUpperArm", RX * 0.28, F * 0.34, D * 0.62);
-      this._setBoneTarget(b, "leftLowerArm", RX * 0.22, F * 1.72, 0);
-      this._setBoneTarget(b, "leftHand", 0.48, F * 0.15, D * 0.12);
-      this._setBoneTarget(b, "rightUpperArm", RX * 0.28, -F * 0.34, -D * 0.62);
-      this._setBoneTarget(b, "rightLowerArm", RX * 0.22, -F * 1.72, 0);
-      this._setBoneTarget(b, "rightHand", 0.48, -F * 0.15, -D * 0.12);
+      this._setBoneTarget(b, "leftUpperArm", RX * (0.28 + pawBobL * 0.35), F * 0.34, D * 0.62);
+      this._setBoneTarget(b, "leftLowerArm", RX * 0.22, F * (1.70 + pawBobL), 0);
+      this._setBoneTarget(b, "leftHand", 0.48 + pawBobL * 0.6, F * 0.15, D * 0.12);
+      this._setBoneTarget(b, "rightUpperArm", RX * (0.28 + pawBobR * 0.35), -F * 0.34, -D * 0.62);
+      this._setBoneTarget(b, "rightLowerArm", RX * 0.22, -F * (1.70 + pawBobR), 0);
+      this._setBoneTarget(b, "rightHand", 0.48 + pawBobR * 0.6, -F * 0.15, -D * 0.12);
 
       leftHandPreset = "cat_paw";
       rightHandPreset = "cat_paw";
       exprTargets.happy = 0.85;
       exprTargets.blush = 0.60;
     } else if (state === "llorar" || state === "berrinche") {
-      // Llorar Anime (Berrinche cÃ³mico): sollozo rÃ­tmico con puÃ±os secÃ¡ndose las lÃ¡grimas
-      const sob = Math.sin(tCore * 8.0) * 0.015;
-      hipsY = sob * 0.5;
-      this._setBoneTarget(b, "spine", 0.08 + sob * 0.4, 0, 0);
-      this._setBoneTarget(b, "neck", 0.06, 0, 0);
-      this._setBoneTarget(b, "head", 0.14 + sob * 0.8, 0, 0);
+      const sob = expressiveWave(tCore * 3.8, 0.2) * 0.018;
+      hipsY = sob * 0.45;
+      this._setBoneTarget(b, "spine", SF * (0.08 + sob * 0.5), 0, SR * (Math.sin(tCore * 2.0) * 0.025));
+      this._setBoneTarget(b, "neck", SF * 0.06, 0, 0);
+      this._setBoneTarget(b, "head", SF * (0.14 + sob * 0.9), 0, 0);
 
       this._setBoneTarget(b, "leftShoulder", 0, F * 0.12, -D * (0.20 + sob));
       this._setBoneTarget(b, "rightShoulder", 0, -F * 0.12, D * (0.20 + sob));
       this._setBoneTarget(b, "leftUpperArm", RX * 0.30, F * 0.35, D * 0.52);
-      this._setBoneTarget(b, "leftLowerArm", RX * 0.25, F * 1.78, 0);
+      this._setBoneTarget(b, "leftLowerArm", RX * 0.25, F * (1.78 + Math.max(0, sob) * 3), 0);
       this._setBoneTarget(b, "leftHand", -0.20, -F * 0.22, 0);
       this._setBoneTarget(b, "rightUpperArm", RX * 0.30, -F * 0.35, -D * 0.52);
-      this._setBoneTarget(b, "rightLowerArm", RX * 0.25, -F * 1.78, 0);
+      this._setBoneTarget(b, "rightLowerArm", RX * 0.25, -F * (1.78 + Math.max(0, -sob) * 3), 0);
       this._setBoneTarget(b, "rightHand", -0.20, F * 0.22, 0);
 
       leftHandPreset = "fist";
@@ -2088,35 +2797,35 @@ export class VrmPoseAnimator {
       const phraseWaveR = expressiveWave(tHands * 2.4, 0.0);
       const phraseWaveL = expressiveWave(tHands * 1.9, 2.2);
       const liftR = Math.max(0, phraseWaveR);
-      const liftL = Math.max(0, -phraseWaveL) * 0.65;
+      const liftL = Math.max(0, -phraseWaveL) * 0.72;
 
-      hipsX = phraseWaveR * 0.018;
+      hipsX = phraseWaveR * 0.020;
       hipsZ = 0.015;
 
-      this._setBoneTarget(b, "hips", 0.02, 0.07 + phraseWaveR * 0.04, -0.03);
-      this._setBoneTarget(b, "spine", 0.035 + chestRise, 0.04, 0.02);
-      this._setBoneTarget(b, "chest", 0.03 + chestRise, 0.03, 0.01);
-      this._setBoneTarget(b, "head", -0.03 + liftR * 0.05, 0.06 + phraseWaveR * 0.05, -0.04 + phraseWaveL * 0.04);
+      this._setBoneTarget(b, "hips", SF * 0.02, 0.07 + phraseWaveR * 0.04, SR * -0.03);
+      this._setBoneTarget(b, "spine", SF * (0.035 + chestRise), 0.04, SR * 0.02);
+      this._setBoneTarget(b, "chest", SF * (-chestRise * 0.7), 0.03, SR * 0.01);
+      this._setBoneTarget(b, "head", SF * (-0.03 + liftR * 0.05), 0.06 + phraseWaveR * 0.05, SR * (-0.04 + phraseWaveL * 0.05));
 
       this._setBoneTarget(b, "rightShoulder", 0, -F * (0.06 + liftR * 0.06), D * (0.04 + liftR * 0.06));
       this._setBoneTarget(
         b,
         "rightUpperArm",
-        RX * (0.28 + liftR * 0.16),
-        -F * (0.22 + liftR * 0.12),
-        -D * (0.72 - liftR * 0.12)
+        RX * (0.30 + liftR * 0.18),
+        -F * (0.24 + liftR * 0.14),
+        -D * (0.70 - liftR * 0.12)
       );
-      this._setBoneTarget(b, "rightLowerArm", RX * (0.22 + liftR * 0.15), -F * (1.32 + liftR * 0.25), 0);
+      this._setBoneTarget(b, "rightLowerArm", RX * (0.22 + liftR * 0.15), -F * (1.34 + liftR * 0.25), 0);
       this._setBoneTarget(b, "rightHand", 0.14 + liftR * 0.10, -F * 0.28, D * (phraseWaveR * 0.12));
 
       this._setBoneTarget(
         b,
         "leftUpperArm",
-        RX * (0.14 + liftL * 0.12),
-        F * (0.14 + liftL * 0.10),
-        D * (1.08 - liftL * 0.10)
+        RX * (0.16 + liftL * 0.14),
+        F * (0.16 + liftL * 0.12),
+        D * (1.06 - liftL * 0.12)
       );
-      this._setBoneTarget(b, "leftLowerArm", RX * 0.14, F * (0.55 + liftL * 0.45), 0);
+      this._setBoneTarget(b, "leftLowerArm", RX * 0.14, F * (0.60 + liftL * 0.45), 0);
 
       leftHandPreset = "relaxed";
       rightHandPreset = "wave_open";
@@ -2124,13 +2833,13 @@ export class VrmPoseAnimator {
       exprTargets.relaxed = 0.35;
     } else if (state === "asentir") {
       const nodPulse = asymmetricPulse(tHead * 4.4, 0.2);
-      const downNod = Math.max(0, nodPulse) * 0.22;
+      const downNod = Math.max(0, nodPulse) * 0.24;
       hipsY = 0.008 - downNod * 0.04;
 
-      this._setBoneTarget(b, "spine", downNod * 0.24 + chestRise, 0, 0);
-      this._setBoneTarget(b, "chest", downNod * 0.28 + chestRise, 0, 0);
-      this._setBoneTarget(b, "neck", downNod * 0.42, 0, 0);
-      this._setBoneTarget(b, "head", downNod * 0.72 - 0.03, 0, -0.03);
+      this._setBoneTarget(b, "spine", SF * (downNod * 0.24 + chestRise), 0, 0);
+      this._setBoneTarget(b, "chest", SF * (downNod * 0.28 - chestRise * 0.6), 0, 0);
+      this._setBoneTarget(b, "neck", SF * (downNod * 0.42), 0, 0);
+      this._setBoneTarget(b, "head", SF * (downNod * 0.72 - 0.03), 0, SR * -0.04);
 
       this._setBoneTarget(b, "leftUpperArm", RX * 0.14, F * 0.16, D * 1.10);
       this._setBoneTarget(b, "leftLowerArm", RX * 0.12, F * (0.52 + downNod * 0.4), 0);
@@ -2146,9 +2855,9 @@ export class VrmPoseAnimator {
       const shake = expressiveWave(tHead * 5.0, 0.0) * 0.22;
       const handWag = expressiveWave(tHands * 6.8, 0.6) * 0.28;
 
-      this._setBoneTarget(b, "spine", 0.02, -shake * 0.16, 0);
+      this._setBoneTarget(b, "spine", SF * 0.02, -shake * 0.16, 0);
       this._setBoneTarget(b, "neck", 0, shake * 0.38, 0);
-      this._setBoneTarget(b, "head", -0.02, shake * 0.68, shake * 0.12);
+      this._setBoneTarget(b, "head", SF * -0.02, shake * 0.68, SR * shake * 0.14);
 
       this._setBoneTarget(b, "rightUpperArm", RX * 0.26, -F * 0.28, -D * 0.68);
       this._setBoneTarget(b, "rightLowerArm", RX * 0.20, -F * 1.48, 0);
@@ -2160,16 +2869,16 @@ export class VrmPoseAnimator {
       exprTargets.surprised = 0.14;
       exprTargets.relaxed = 0.25;
     } else if (state === "programando" || state === "navegando_web") {
-      const typeL = expressiveWave(tHands * 9.5, 0.0) * 0.11;
-      const typeR = expressiveWave(tHands * 9.5, 1.9) * 0.11;
-      const scanX = expressiveWave(tHead * 1.6, 0.5) * 0.12;
+      const typeL = expressiveWave(tHands * 5.2, 0.0) * 0.09;
+      const typeR = expressiveWave(tHands * 5.2, 1.9) * 0.09;
+      const scanX = expressiveWave(tHead * 1.4, 0.5) * 0.11;
       hipsZ = 0.020;
 
-      this._setBoneTarget(b, "hips", 0.04, 0, 0);
-      this._setBoneTarget(b, "spine", 0.08 + chestRise, 0, 0);
-      this._setBoneTarget(b, "chest", 0.05 + chestRise, 0, 0);
-      this._setBoneTarget(b, "neck", 0.06, scanX * 0.35, 0);
-      this._setBoneTarget(b, "head", 0.14, scanX, scanX * 0.2);
+      this._setBoneTarget(b, "hips", SF * 0.04, 0, 0);
+      this._setBoneTarget(b, "spine", SF * (0.08 + chestRise), 0, 0);
+      this._setBoneTarget(b, "chest", SF * (0.05 - chestRise * 0.6), 0, 0);
+      this._setBoneTarget(b, "neck", SF * 0.06, scanX * 0.35, 0);
+      this._setBoneTarget(b, "head", SF * 0.14, scanX, SR * scanX * 0.22);
 
       this._setBoneTarget(b, "leftShoulder", 0, F * 0.08, -D * 0.05);
       this._setBoneTarget(b, "rightShoulder", 0, -F * 0.08, D * 0.05);
@@ -2185,8 +2894,8 @@ export class VrmPoseAnimator {
     } else if (state === "alerta_sistema") {
       const alertWave = expressiveWave(tTorso * 5.8, 0.0) * 0.06;
       hipsY = 0.015;
-      this._setBoneTarget(b, "spine", -0.04, 0, alertWave * 0.4);
-      this._setBoneTarget(b, "head", -0.05, alertWave, alertWave * 0.5);
+      this._setBoneTarget(b, "spine", SF * -0.04, 0, SR * alertWave * 0.4);
+      this._setBoneTarget(b, "head", SF * -0.05, alertWave, SR * alertWave * 0.5);
       this._setBoneTarget(b, "rightUpperArm", RX * 0.48, -F * 0.15, -D * 0.72);
       this._setBoneTarget(b, "rightLowerArm", RX * 0.20, -F * 1.18, 0);
       rightHandPreset = "fist";
@@ -2195,82 +2904,90 @@ export class VrmPoseAnimator {
       exprTargets.angry = 0.20;
     } else if (state === "modo_gaming_dormida" || state === "dormida") {
       const sleepBreath = Math.sin(tCore * 1.15);
+      const drowsyNod = Math.max(0, Math.sin(tCore * 0.45)) * 0.04;
       hipsX = 0.015;
       hipsY = -0.022 + sleepBreath * 0.006;
-      this._setBoneTarget(b, "hips", 0.02, 0.03, -0.03);
-      this._setBoneTarget(b, "spine", 0.08 + sleepBreath * 0.03, 0, 0.02);
-      this._setBoneTarget(b, "chest", 0.06 + sleepBreath * 0.025, 0, 0.01);
-      this._setBoneTarget(b, "neck", 0.12, 0, 0.04);
-      this._setBoneTarget(b, "head", 0.26 + sleepBreath * 0.035, 0.04, 0.09);
+      this._setBoneTarget(b, "hips", SF * 0.02, 0.03, SR * -0.03);
+      this._setBoneTarget(b, "spine", SF * (0.08 + sleepBreath * 0.03), 0, SR * 0.02);
+      this._setBoneTarget(b, "chest", SF * (0.06 + sleepBreath * 0.025), 0, SR * 0.01);
+      this._setBoneTarget(b, "neck", SF * 0.12, 0, SR * 0.04);
+      this._setBoneTarget(b, "head", SF * (0.26 + drowsyNod + sleepBreath * 0.035), 0.04, SR * 0.09);
       this._setBoneTarget(b, "leftUpperArm", RX * 0.06, F * 0.06, D * 1.22);
-      this._setBoneTarget(b, "leftLowerArm", RX * 0.06, F * 0.24, 0);
+      this._setBoneTarget(b, "leftLowerArm", RX * 0.06, F * 0.28, 0);
       this._setBoneTarget(b, "rightUpperArm", RX * 0.06, -F * 0.06, -D * 1.22);
-      this._setBoneTarget(b, "rightLowerArm", RX * 0.06, -F * 0.24, 0);
+      this._setBoneTarget(b, "rightLowerArm", RX * 0.06, -F * 0.28, 0);
       leftHandPreset = "relaxed";
       rightHandPreset = "relaxed";
       exprTargets.relaxed = 0.55;
     }
 
-    // --- CAPA 3: CAPA ADITIVA PROSÃ“DICA DE HABLA ---
+    // --- CAPA 3: CAPA ADITIVA PROSÓDICA DE HABLA (multifrase expresiva) ---
     const isSpeakingActive = smoothLevel > 0.03 || state === "hablando";
-    if (isSpeakingActive && !this.isDragging && state !== "modo_gaming_dormida" && state !== "dormida") {
-      const voiceIntensity = clamp(smoothLevel * 1.9, state === "hablando" ? 0.28 : 0.0, 1.0);
-      const cadenceA = expressiveWave(tTorso * 3.2, 0.4) * voiceIntensity;
-      const cadenceB = asymmetricPulse(tHead * 3.8, 1.7) * voiceIntensity;
-      const handBeatR = Math.max(0, expressiveWave(tHands * 3.4, 0.9)) * voiceIntensity;
-      const handBeatL = Math.max(0, expressiveWave(tHands * 2.9, 3.1)) * voiceIntensity;
+    if (isSpeakingActive && !this.isDragging && state !== "modo_gaming_dormida" && state !== "dormida" && state !== "caida_equilibrio") {
+      const voiceIntensity = clamp(smoothLevel * 2.0, state === "hablando" ? 0.34 : 0.0, 1.0);
+      const phraseSelector = Math.sin(tTorso * 0.95);
+      const cadenceA = expressiveWave(tTorso * 2.9, 0.4) * voiceIntensity;
+      const cadenceB = asymmetricPulse(tHead * 3.6, 1.7) * voiceIntensity;
+      const leadR = (0.55 + 0.45 * Math.max(0, phraseSelector));
+      const leadL = (0.40 + 0.45 * Math.max(0, -phraseSelector));
+      const handBeatR = Math.max(0, expressiveWave(tHands * 3.1, 0.9)) * voiceIntensity * leadR;
+      const handBeatL = Math.max(0, expressiveWave(tHands * 2.7, 3.1)) * voiceIntensity * leadL;
 
-      hipsX += cadenceA * 0.016;
-      hipsY += Math.abs(cadenceB) * 0.010;
-      hipsZ += voiceIntensity * 0.012;
+      hipsX += cadenceA * 0.018;
+      hipsY += Math.abs(cadenceB) * 0.012;
+      hipsZ += voiceIntensity * 0.014;
 
-      this._addBoneTarget(b, "hips", 0.01 * voiceIntensity, cadenceA * 0.055, -cadenceA * 0.025);
-      this._addBoneTarget(b, "spine", 0.025 * voiceIntensity + cadenceB * 0.02, cadenceA * 0.045, cadenceA * 0.02);
-      this._addBoneTarget(b, "chest", 0.025 * voiceIntensity + Math.abs(cadenceB) * 0.025, cadenceA * 0.03, 0);
-      this._addBoneTarget(b, "neck", cadenceB * 0.04, cadenceA * 0.04, -cadenceA * 0.03);
+      this._addBoneTarget(b, "hips", SF * 0.015 * voiceIntensity, cadenceA * 0.065, SR * -cadenceA * 0.032);
+      this._addBoneTarget(b, "spine", SF * (0.03 * voiceIntensity + cadenceB * 0.025), cadenceA * 0.055, SR * cadenceA * 0.025);
+      this._addBoneTarget(b, "chest", SF * (0.02 * voiceIntensity + Math.abs(cadenceB) * 0.025), cadenceA * 0.035, 0);
+      this._addBoneTarget(b, "neck", SF * (cadenceB * 0.045), cadenceA * 0.045, SR * -cadenceA * 0.035);
       this._addBoneTarget(
         b,
         "head",
-        cadenceB * 0.075 - 0.02 * voiceIntensity,
-        organicNoise(tHead * 1.6, 9.1) * 0.08 * voiceIntensity,
-        cadenceA * 0.07
+        SF * (cadenceB * 0.085 - 0.025 * voiceIntensity),
+        organicNoise(tHead * 1.6, 9.1) * 0.095 * voiceIntensity,
+        SR * cadenceA * 0.085
       );
 
-      const armFreedom = (state === "hablando" || isIdle) ? 1.0 : 0.35;
-      this._addBoneTarget(b, "rightShoulder", 0, -F * 0.05 * handBeatR * armFreedom, D * 0.05 * handBeatR * armFreedom);
+      const armFreedom = (state === "hablando" || isIdle) ? 1.0 : 0.32;
+      this._addBoneTarget(b, "rightShoulder", 0, -F * 0.06 * handBeatR * armFreedom, -D * 0.06 * handBeatR * armFreedom);
       this._addBoneTarget(
         b,
         "rightUpperArm",
-        RX * (0.16 + handBeatR * 0.18) * armFreedom,
-        -F * (0.14 + handBeatR * 0.12) * armFreedom,
-        -D * (-0.22 - handBeatR * 0.16) * armFreedom
+        RX * (0.20 + handBeatR * 0.24) * armFreedom,
+        -F * (0.18 + handBeatR * 0.16) * armFreedom,
+        D * (0.24 + handBeatR * 0.20) * armFreedom
       );
       this._addBoneTarget(
         b,
         "rightLowerArm",
-        RX * 0.16 * handBeatR * armFreedom,
-        -F * (0.48 + handBeatR * 0.38) * armFreedom,
+        RX * 0.18 * handBeatR * armFreedom,
+        -F * (0.62 + handBeatR * 0.48) * armFreedom,
         0
       );
-      this._addBoneTarget(b, "rightHand", 0.12 * handBeatR * armFreedom, -F * 0.18 * handBeatR * armFreedom, 0);
+      this._addBoneTarget(b, "rightHand", 0.14 * handBeatR * armFreedom, -F * 0.20 * handBeatR * armFreedom, 0);
 
-      this._addBoneTarget(b, "leftShoulder", 0, F * 0.04 * handBeatL * armFreedom, -D * 0.04 * handBeatL * armFreedom);
+      this._addBoneTarget(b, "leftShoulder", 0, F * 0.05 * handBeatL * armFreedom, -D * 0.05 * handBeatL * armFreedom);
       this._addBoneTarget(
         b,
         "leftUpperArm",
-        RX * (0.10 + handBeatL * 0.14) * armFreedom,
-        F * (0.10 + handBeatL * 0.10) * armFreedom,
-        D * (-0.14 - handBeatL * 0.12) * armFreedom
+        RX * (0.14 + handBeatL * 0.20) * armFreedom,
+        F * (0.14 + handBeatL * 0.14) * armFreedom,
+        -D * (0.18 + handBeatL * 0.16) * armFreedom
       );
       this._addBoneTarget(
         b,
         "leftLowerArm",
-        RX * 0.12 * handBeatL * armFreedom,
-        F * (0.32 + handBeatL * 0.28) * armFreedom,
+        RX * 0.14 * handBeatL * armFreedom,
+        F * (0.44 + handBeatL * 0.38) * armFreedom,
         0
       );
 
-      exprTargets.happy = Math.max(exprTargets.happy, 0.32 + voiceIntensity * 0.22);
+      if (state === "hablando") {
+        rightHandPreset = handBeatR > 0.25 ? "wave_open" : rightHandPreset;
+        leftHandPreset = handBeatL > 0.28 ? "wave_open" : leftHandPreset;
+      }
+      exprTargets.happy = Math.max(exprTargets.happy, 0.34 + voiceIntensity * 0.24);
       exprTargets.surprised = Math.max(exprTargets.surprised, Math.max(0, voiceIntensity - 0.55) * 0.28);
     }
 
@@ -2278,11 +2995,11 @@ export class VrmPoseAnimator {
       const p = Math.sin((this.headpatTimer / 1.65) * Math.PI);
       const purrSway = Math.sin(tHead * 6.5) * 0.05 * p;
       hipsY -= 0.012 * p;
-      this._addBoneTarget(b, "spine", 0.03 * p, 0, purrSway * 0.4);
+      this._addBoneTarget(b, "spine", SF * 0.03 * p, 0, SR * purrSway * 0.4);
       this._addBoneTarget(b, "leftShoulder", 0, 0, -D * 0.08 * p);
       this._addBoneTarget(b, "rightShoulder", 0, 0, D * 0.08 * p);
-      this._setBoneTarget(b, "neck", -0.02, purrSway * 0.5, 0.06 * p);
-      this._setBoneTarget(b, "head", 0.04 * p, purrSway, (0.14 + purrSway) * p);
+      this._setBoneTarget(b, "neck", SF * -0.02, purrSway * 0.5, SR * 0.06 * p);
+      this._setBoneTarget(b, "head", SF * 0.04 * p, purrSway, SR * (0.14 + purrSway) * p);
       leftHandPreset = "relaxed";
       rightHandPreset = "relaxed";
       exprTargets.relaxed = Math.max(exprTargets.relaxed, 0.88);
@@ -2296,8 +3013,8 @@ export class VrmPoseAnimator {
       const easeIntro = Math.sin(Math.min(1, t * 1.5) * Math.PI * 0.5);
 
       hipsY += Math.max(0, Math.sin(t * Math.PI)) * 0.022;
-      this._setBoneTarget(b, "head", -0.04, 0.06, -0.11 * easeIntro);
-      this._setBoneTarget(b, "neck", -0.02, 0.03, -0.04 * easeIntro);
+      this._setBoneTarget(b, "head", SF * -0.04, 0.06, SR * -0.11 * easeIntro);
+      this._setBoneTarget(b, "neck", SF * -0.02, 0.03, SR * -0.04 * easeIntro);
       this._setBoneTarget(b, "rightShoulder", 0, -F * 0.08, D * 0.12 * easeIntro);
       this._setBoneTarget(b, "rightUpperArm", RX * 0.24, -F * 0.38, D * (0.06 * easeIntro));
       this._setBoneTarget(b, "rightLowerArm", RX * 0.18, -F * (1.82 * easeIntro), 0);
@@ -2313,9 +3030,9 @@ export class VrmPoseAnimator {
     if (this.disappearTimer > 0) {
       hipsY -= 0.022;
       hipsZ -= 0.025;
-      this._setBoneTarget(b, "spine", 0.18, 0, 0);
-      this._setBoneTarget(b, "chest", 0.12, 0, 0);
-      this._setBoneTarget(b, "head", 0.20, 0, 0);
+      this._setBoneTarget(b, "spine", SF * 0.18, 0, 0);
+      this._setBoneTarget(b, "chest", SF * 0.12, 0, 0);
+      this._setBoneTarget(b, "head", SF * 0.20, 0, 0);
       exprTargets.relaxed = 0.70;
     }
 
@@ -2325,7 +3042,7 @@ export class VrmPoseAnimator {
       const easeIntro = Math.sin(Math.min(1, t * 1.8) * Math.PI * 0.5);
 
       hipsY += Math.sin(t * Math.PI) * 0.028;
-      this._setBoneTarget(b, "head", -0.04, -0.05, 0.11 * easeIntro);
+      this._setBoneTarget(b, "head", SF * -0.04, -0.05, SR * 0.11 * easeIntro);
       this._setBoneTarget(b, "leftShoulder", 0, F * 0.08, -D * 0.12 * easeIntro);
       this._setBoneTarget(b, "leftUpperArm", RX * 0.24, F * 0.38, -D * (0.06 * easeIntro));
       this._setBoneTarget(b, "leftLowerArm", RX * 0.18, F * (1.82 * easeIntro), 0);
@@ -2339,10 +3056,15 @@ export class VrmPoseAnimator {
 
     // ------------------------------------------------------------------
     // CAPA DE VIDA (LifeDirector)
-    // Todo es ADITIVO: se suma a la pose del estado sin pisarla, de modo que
-    // el personaje nunca queda congelado en una pose rigida.
+    // Solo suma movimientos orgánicos cuando no está caminando, ni en arrastre Doll/tela ni en reacción explícita,
+    // evitando que dos gestos compitan o se sobrepongan en las mismas extremidades.
     // ------------------------------------------------------------------
-    if (life) {
+    const allowFullLife =
+      !this.isDragging &&
+      !this.isRoamMoving &&
+      !(this.doll && this.doll.hasActivePoses()) &&
+      !(this.zoneReactionTimer > 0);
+    if (life && allowFullLife) {
       // Deriva lenta de la postura (ruido, no seno: no se repite el patron).
       hipsX += life.sway.x;
       hipsZ += life.sway.z;
@@ -2366,10 +3088,10 @@ export class VrmPoseAnimator {
           // Pierna libre: la rodilla flexiona y el tobillo hace rollo.
           const kneeL = Math.max(0, w) * 0.11;
           const kneeR = Math.max(0, -w) * 0.11;
-          this._addBoneTarget(b, "leftLowerLeg", kneeL, 0, 0);
-          this._addBoneTarget(b, "rightLowerLeg", kneeR, 0, 0);
-          this._addBoneTarget(b, "leftFoot", -Math.max(0, w) * 0.07, 0, 0);
-          this._addBoneTarget(b, "rightFoot", -Math.max(0, -w) * 0.07, 0, 0);
+          this._addBoneTarget(b, "leftLowerLeg", KB * kneeL, 0, 0);
+          this._addBoneTarget(b, "rightLowerLeg", KB * kneeR, 0, 0);
+          this._addBoneTarget(b, "leftFoot", FT * Math.max(0, w) * 0.07, 0, 0);
+          this._addBoneTarget(b, "rightFoot", FT * Math.max(0, -w) * 0.07, 0, 0);
           // Hombro opuesto: contrapeso de los brazos.
           this._addBoneTarget(b, "leftShoulder", 0, 0, D * w * 0.025);
           this._addBoneTarget(b, "rightShoulder", 0, 0, -D * w * 0.025);
@@ -2398,6 +3120,34 @@ export class VrmPoseAnimator {
       }
     }
 
+    // --- ANTICIPACIÓN Y COMPENSACIÓN DE PESO EN PIES (3-ACTOS & ANTI-PATINAJE) ---
+    if (!isIdle && !this.isDragging && state !== "caida_equilibrio") {
+      if (anticipationDip > 0.005) {
+        hipsY -= anticipationDip * 0.014 * hipsScale;
+        this._addBoneTarget(b, "leftLowerLeg", KB * anticipationDip * 0.08, 0, 0);
+        this._addBoneTarget(b, "rightLowerLeg", KB * anticipationDip * 0.08, 0, 0);
+      }
+      if (accentPeak > 0.005) {
+        hipsY += accentPeak * 0.012 * hipsScale;
+      }
+    }
+
+    if (this.doll) {
+      const dollGaze = this.doll.applyToBoneTargets(b);
+      if (dollGaze) {
+        if (this.doll.activeDrag?.kind === "leg") {
+          exprTargets.surprised = Math.max(exprTargets.surprised, 0.52);
+          exprTargets.blush = Math.max(exprTargets.blush, 0.72);
+        } else if (this.doll.activeDrag?.zone?.startsWith("hand")) {
+          exprTargets.happy = Math.max(exprTargets.happy, 0.65);
+          exprTargets.blush = Math.max(exprTargets.blush, 0.40);
+        } else {
+          exprTargets.surprised = Math.max(exprTargets.surprised, 0.28);
+          exprTargets.blush = Math.max(exprTargets.blush, 0.28);
+        }
+      }
+    }
+
     return { boneTargets: b, exprTargets, hipsX, hipsY, hipsZ, leftHandPreset, rightHandPreset };
   }
 
@@ -2407,7 +3157,17 @@ export class VrmPoseAnimator {
    * dos lados (y en modelos con distinta convencion de ejes).
    */
   _lifeBoneSigns(boneName) {
-    const { armDownSign: D, armForwardSign: F, armRaiseXSign: RX } = this.signs;
+    const {
+      armDownSign: D,
+      armForwardSign: F,
+      armRaiseXSign: RX,
+      legForwardSign: LF = -1,
+      kneeBendSign: KB = 1,
+      ankleToeUpSign: FT = -1,
+      legOutSign: LO = -1,
+      spineForwardSign: SF = 1,
+      spineRollSign: SR = 1,
+    } = this.signs;
     switch (boneName) {
       case "leftShoulder":
         return [1, F, D];
@@ -2425,12 +3185,22 @@ export class VrmPoseAnimator {
         return [1, F, D];
       case "rightHand":
         return [1, -F, -D];
+      case "leftUpperLeg":
+        return [LF, 1, LO];
+      case "rightUpperLeg":
+        return [LF, 1, -LO];
+      case "leftLowerLeg":
+      case "rightLowerLeg":
+        return [KB, 1, 1];
+      case "leftFoot":
+      case "rightFoot":
+        return [FT, 1, 1];
       case "hips":
       case "spine":
       case "chest":
       case "neck":
       case "head":
-        return [1, 1, 1];
+        return [SF, 1, SR];
       default:
         return null;
     }
@@ -2487,19 +3257,33 @@ export class VrmPoseAnimator {
   }
 
   update(vrm, avatarRoot, state, dt, elapsed, smoothLevel, audioFrame = null) {
+    if (this.doll) this.doll.stepTimers(dt);
+    if (this.fallTimer > 0) {
+      this.fallTimer = Math.max(0, this.fallTimer - dt);
+    } else if (this.doll && this.doll.areBothLegsLifted(0.22)) {
+      this.triggerBothLegsFall();
+    }
     if (audioFrame) this.audioFrame = audioFrame;
     if (this.appearTimer > 0) this.appearTimer = Math.max(0, this.appearTimer - dt);
     if (this.disappearTimer > 0) this.disappearTimer = Math.max(0, this.disappearTimer - dt);
     if (this.tapTimer > 0) this.tapTimer = Math.max(0, this.tapTimer - dt);
     if (this.headpatTimer > 0) this.headpatTimer = Math.max(0, this.headpatTimer - dt);
     if (this.dizzyTimer > 0) this.dizzyTimer = Math.max(0, this.dizzyTimer - dt);
+    if (this.zoneReactionTimer > 0) {
+      this.zoneReactionTimer = Math.max(0, this.zoneReactionTimer - dt);
+      if (this.zoneReactionTimer === 0) this.zoneReaction = null;
+    }
     if (this.specialAnimTimer > 0) this.specialAnimTimer = Math.max(0, this.specialAnimTimer - dt);
 
     let effectiveState = state;
-    if (this.dizzyTimer > 0) {
+    if (this.fallTimer > 0) {
+      effectiveState = "caida_equilibrio";
+    } else if (this.dizzyTimer > 0) {
       effectiveState = "mareado";
     } else if (this.specialAnimTimer > 0 && this.currentSpecialAnim) {
       effectiveState = this.currentSpecialAnim;
+    } else if (this.zoneReactionTimer > 0 && this.zoneReaction && (!state || state === "idle" || state === "reposo" || state === "esperando")) {
+      effectiveState = this.zoneReaction;
     }
 
     const isIdle =
@@ -2522,7 +3306,7 @@ export class VrmPoseAnimator {
       night: this.chronoManager.isNight,
     });
 
-    // 1. Ciclos automÃ¡ticos de postura en reposo (Contrapposto orgÃ¡nico).
+    // 1. Ciclos automáticos de postura en reposo (Contrapposto orgánico).
     //    No se repiten mientras hay un gesto de reposo en curso.
     if (isIdle && !life.gesture) {
       this.idleCycleTimer += dt;
@@ -2536,12 +3320,12 @@ export class VrmPoseAnimator {
       this.idleCycleTimer = 0;
     }
 
-    // 3. CoordinaciÃ³n Ojo-Cabeza Cognitiva (Fijaciones SacÃ¡dicas Anime y Eye-Lead VOR)
+    // 3. Coordinación Ojo-Cabeza Cognitiva (Fijaciones Sacádicas Anime y Eye-Lead VOR)
     this.saccadeTimer += dt;
     this.gazeFixation.timer += dt;
 
     if (this.pointerLook.active) {
-      // Seguimiento atento del cursor con microsacadas biolÃ³gicas
+      // Seguimiento atento del cursor con microsacadas biológicas
       if (this.saccadeTimer >= this.nextSaccadeAt) {
         this.saccadeTimer = 0;
         this.nextSaccadeAt = 0.8 + Math.random() * 1.2;
@@ -2551,13 +3335,13 @@ export class VrmPoseAnimator {
       this.gazeFixation.targetX = this.pointerLook.x * 0.78 + this.saccadeOffset.x;
       this.gazeFixation.targetY = this.pointerLook.y * 0.48 + this.saccadeOffset.y;
     } else {
-      // En reposo: Fijaciones discretas (anime gaze 1.8-3.5s) en vez de barridos sinusoidales mecÃ¡nicos
+      // En reposo: Fijaciones discretas (anime gaze 1.8-3.5s) en vez de barridos sinusoidales mecánicos
       if (this.gazeFixation.timer >= this.gazeFixation.nextFixationAt) {
         this.gazeFixation.timer = 0;
         this.gazeFixation.nextFixationAt = 1.8 + Math.random() * 2.2;
         const roll = Math.random();
         if (roll < 0.60) {
-          // Mirada al usuario / pantalla con sutil variaciÃ³n natural
+          // Mirada al usuario / pantalla con sutil variación natural
           this.gazeFixation.targetX = (Math.random() - 0.5) * 0.08;
           this.gazeFixation.targetY = (Math.random() - 0.5) * 0.06;
         } else if (roll < 0.82) {
@@ -2618,36 +3402,43 @@ export class VrmPoseAnimator {
     const blinkVal = this.face.output.blink;
     this.currentBlinkVal = blinkVal;
 
-    // AmortiguaciÃ³n de impacto de aterrizaje al soltar
+    // Amortiguación de impacto de aterrizaje al soltar
     if (this.landingFlexTimer > 0) {
       this.landingFlexTimer = Math.max(0, this.landingFlexTimer - dt);
       this.landingFlexAmount = Math.max(0, this.landingFlexAmount - dt * 0.12);
     }
 
     // Micro-movilidad autónoma en el espacio (Deambulación y pasos libres en el suelo)
-    if (isIdle && !this.isDragging && !this.isAnimationClipPlaying && !this.pointerLook.active) {
+    const canRoam =
+      isIdle &&
+      this.roamMaxX > 0.01 &&
+      !this.isDragging &&
+      !this.isAnimationClipPlaying &&
+      !this.pointerLook.active &&
+      !(this.doll && this.doll.hasActivePoses()) &&
+      !(this.zoneReactionTimer > 0);
+    if (canRoam) {
       this.roamTimer += dt;
       if (this.roamTimer >= this.nextRoamAt) {
         this.roamTimer = 0;
-        this.nextRoamAt = 4.8 + Math.random() * 5.2; // Intervalos más vivos entre 4.8 y 10s
+        this.nextRoamAt = 6.5 + Math.random() * 6.5;
         this.isRoamMoving = true;
         this.roamProgress = 0;
         this.roamStartX = this.roamCurrentX;
         
-        // Destino físico con desplazamiento claro (mínimo 14 cm de distancia para dar pasos reales)
-        const minMove = 0.14;
-        let targetX = (Math.random() - 0.5) * 0.42;
+        const minMove = Math.min(0.09, this.roamMaxX * 0.8);
+        let targetX = (Math.random() * 2 - 1) * this.roamMaxX;
         if (Math.abs(targetX - this.roamStartX) < minMove) {
-          const dir = targetX >= this.roamStartX ? 1 : -1;
-          targetX = this.roamStartX + dir * (minMove + Math.random() * 0.12);
+          const dir = this.roamStartX >= 0 ? -1 : 1;
+          targetX = this.roamStartX + dir * (minMove + Math.random() * 0.04);
         }
-        this.roamTargetX = THREE.MathUtils.clamp(targetX, -0.22, 0.22);
+        this.roamTargetX = THREE.MathUtils.clamp(targetX, -this.roamMaxX, this.roamMaxX);
         
         const dist = Math.abs(this.roamTargetX - this.roamStartX);
-        const stepDist = 0.085; // longitud de paso
+        const stepDist = 0.075; // longitud de paso
         const steps = Math.max(2, Math.round(dist / stepDist));
         this.roamTotalSteps = steps;
-        const secondsPerStep = 0.44; // cadencia alegre anime
+        const secondsPerStep = 0.48; // cadencia suave anime
         this.roamDuration = steps * secondsPerStep;
       }
 
@@ -2660,20 +3451,24 @@ export class VrmPoseAnimator {
           this.roamFacingAngle = 0;
         } else {
           const t = this.roamProgress;
-          // Curva suave de traslación
-          const s = t * t * (3 - 2 * t);
+          const u = THREE.MathUtils.clamp((t - 0.08) / 0.82, 0, 1);
+          const s = u * u * (3 - 2 * u);
           this.roamCurrentX = this.roamStartX + (this.roamTargetX - this.roamStartX) * s;
-          
-          // Giro tridimensional hacia la dirección de la marcha (perspectiva 3/4 isométrica anime ~55°)
-          // Para avanzar hacia la derecha (+X en world), el avatar debe rotar hacia -Y
+
           const dir = Math.sign(this.roamTargetX - this.roamStartX) || 1;
-          const turnEnvelope = Math.sin(t * Math.PI);
-          this.roamFacingAngle = -dir * 0.96 * turnEnvelope;
+          const turnIn = THREE.MathUtils.clamp(t / 0.22, 0, 1);
+          const turnOut = THREE.MathUtils.clamp((1 - t) / 0.26, 0, 1);
+          const turnEnvelope = Math.sin(Math.min(turnIn, turnOut) * Math.PI * 0.5);
+          this.roamFacingAngle = -dir * 0.72 * turnEnvelope;
         }
       }
-    } else if (this.pointerLook.active || this.isDragging || this.isAnimationClipPlaying) {
+    } else {
+      // Cancelar limpiamente cualquier caminata pendiente si entra otra acción, Doll o estado no-idle
       this.isRoamMoving = false;
       this.roamFacingAngle = 0;
+      if (this.roamMaxX <= 0.01) {
+        this.roamCurrentX = damp(this.roamCurrentX || 0, 0, 6, dt);
+      }
     }
 
     let targetRootY = 0;
@@ -2696,13 +3491,22 @@ export class VrmPoseAnimator {
     const finalRootY = targetRootY - this.landingFlexAmount;
     const finalRootRotY = (this.userRotationY || 0) + this.roamFacingAngle + targetRootRotY;
 
-    avatarRoot.position.x = damp(avatarRoot.position.x || 0, finalRootX, this.isRoamMoving ? 14 : 8, dt);
-    avatarRoot.position.y = damp(avatarRoot.position.y || 0, finalRootY, 14, dt);
-    avatarRoot.rotation.y = damp(avatarRoot.rotation.y || 0, finalRootRotY, 14, dt);
+    avatarRoot.position.x = damp(avatarRoot.position.x || 0, finalRootX, this.isRoamMoving ? 7.8 : 6.5, dt);
+    avatarRoot.position.y = damp(avatarRoot.position.y || 0, finalRootY, 10.5, dt);
+    avatarRoot.rotation.y = damp(avatarRoot.rotation.y || 0, finalRootRotY, this.isRoamMoving ? 6.5 : 8.5, dt);
 
     if (!vrm) return;
 
+    if (this.lastState !== effectiveState) {
+      this.actionTransitionTimer = 0.42;
+      this.stateElapsed = 0;
+    } else {
+      this.stateElapsed = (this.stateElapsed || 0) + dt;
+    }
     this.lastState = effectiveState;
+    if (this.actionTransitionTimer > 0) {
+      this.actionTransitionTimer = Math.max(0, this.actionTransitionTimer - dt);
+    }
 
     // Cabeceo de escucha: cada pico de la voz del usuario empuja el resorte
     // de la cabeza, que se asienta solo (como un asentimiento real).
@@ -2722,7 +3526,7 @@ export class VrmPoseAnimator {
       rightHandPreset,
     } = this._computeTargets(effectiveState, elapsed, smoothLevel, life);
 
-    // NÃºmero de pasos de simulaciÃ³n de este frame (paso fijo de 120 Hz).
+    // Número de pasos de simulación de este frame (paso fijo de 120 Hz).
     const physSteps = this.physAccumulator.steps(dt);
 
     let curHipsX = this.hipsXSpring.val;
@@ -2750,7 +3554,9 @@ export class VrmPoseAnimator {
       dt
     );
 
-    const softnessMult = this.stanceTransitionTimer > 0 ? 0.68 : 1.0;
+    const softnessMult = this.actionTransitionTimer > 0
+      ? 0.78 + 0.22 * (1 - this.actionTransitionTimer / 0.42)
+      : (this.stanceTransitionTimer > 0 ? 0.82 : 1.0);
 
     if (vrm?.lookAt) {
       // El seguimiento ocular se mantiene activo incluso durante bailes y poses
@@ -2759,7 +3565,7 @@ export class VrmPoseAnimator {
     }
 
     if (this.isAnimationClipPlaying) {
-      // Si hay una animaciÃ³n FBX/VRMA activa, preservamos los huesos del clip y realineamos los resortes
+      // Si hay una animación FBX/VRMA activa, preservamos los huesos del clip y realineamos los resortes
       for (const boneName of Object.keys(boneTargets)) {
         const node = vrm.humanoid?.getNormalizedBoneNode(boneName);
         if (node && this.springs[boneName]) {
@@ -2767,9 +3573,9 @@ export class VrmPoseAnimator {
         }
       }
     } else {
-      // CinemÃ¡tica procedural fÃ­sica normal.
+      // Cinemática procedural física normal.
       // Se integra con paso fijo (120 Hz) para que la inercia, el rebote y el
-      // retardo por hueso sean idÃ©nticos a 30, 60 o 144 fps.
+      // retardo por hueso sean idénticos a 30, 60 o 144 fps.
       for (let s = 0; s < physSteps; s++) {
         const simTime = this.physAccumulator.advance();
         for (const [boneName, tgt] of Object.entries(boneTargets)) {
@@ -2789,7 +3595,7 @@ export class VrmPoseAnimator {
         }
       }
 
-      // Si no hubo ningÃºn sub-paso (frame muy rÃ¡pido) se registra igualmente el
+      // Si no hubo ningún sub-paso (frame muy rápido) se registra igualmente el
       // objetivo para que el hueso no se quede congelado.
       if (physSteps === 0) {
         for (const [boneName, tgt] of Object.entries(boneTargets)) {
@@ -2806,12 +3612,12 @@ export class VrmPoseAnimator {
         node.rotation.set(spring.x, spring.y, spring.z);
       }
 
-      // ArticulaciÃ³n completa de los 30 huesos falÃ¡ngicos de las manos acopladas a la respiraciÃ³n y prosodia
+      // Articulación completa de los 30 huesos falángicos de las manos acopladas a la respiración y prosodia
       applyHandPoseSmooth(vrm.humanoid, "left", leftHandPreset, dt, this.fingerState, this.breathWave, 0);
       applyHandPoseSmooth(vrm.humanoid, "right", rightHandPreset, dt, this.fingerState, this.breathWave, smoothLevel);
     }
 
-    // 5. Motor de ExpresiÃ³n Facial Universal Multi-Modelo (4 Canales AnatÃ³micos Ortogonales: Cejas, Ojos, Boca/Colmillo, FX)
+    // 5. Motor de Expresión Facial Universal Multi-Modelo (4 Canales Anatómicos Ortogonales: Cejas, Ojos, Boca/Colmillo, FX)
     // Intenciones de cejas propias del estado: concentracion (ceja baja de
     // concentracion) y confusion (cejas exterioreslevantadas).
     this.face.intent.concentration =
@@ -2839,9 +3645,10 @@ export class VrmPoseAnimator {
     const ou = faceOut.ou;
     const ee = faceOut.ee;
     const speechTotal = faceOut.speechTotal;
-    const exprMouthScale = clamp(1.0 - speechTotal * 1.15, 0, 1);
+    // En lugar de apagar la sonrisa a 0 mientras habla, la atenuamos suavemente para mantener expresividad viva
+    const exprMouthScale = clamp(1.0 - speechTotal * 0.55, 0.28, 1.0);
 
-    // Receta canÃ³nica de las 4 zonas faciales independientes (sin colisiones entre zonas)
+    // Receta canónica de las 4 zonas faciales independientes (sin colisiones entre zonas)
     const zones = {
       brow: { type: "neutral", w: 0 },
       eye: { mode: "open", w: 0 },
@@ -2902,6 +3709,36 @@ export class VrmPoseAnimator {
       zones.eye = { mode: "closed_joy", w: 1.0 };
       zones.mouth = { shape: "cat_omega", w: 0.80, fang: "single", fangW: 0.45 };
       zones.fx.blush = 0.95;
+    } else if (effectiveState === "belly_tickles" || effectiveState === "cosquillas") {
+      zones.brow = { type: "joy", w: 0.95 };
+      zones.eye = { mode: "closed_joy", w: 1.0 };
+      zones.mouth = { shape: "smile_open", w: 0.92, fang: "single", fangW: 0.50 };
+      zones.fx.blush = 0.85;
+    } else if (effectiveState === "belly_defend" || effectiveState === "skirt_rejected_angry") {
+      zones.brow = { type: "angry", w: 0.92 };
+      zones.eye = { mode: "jitome", w: 0.85 };
+      zones.mouth = { shape: "pout", w: 0.90, fang: "none", fangW: 0 };
+      zones.fx.blush = 0.90;
+    } else if (effectiveState === "skirt_shy_allow") {
+      zones.brow = { type: "sorrow", w: 0.78 };
+      zones.eye = { mode: "wink_left_soft", w: 0.65 };
+      zones.mouth = { shape: "pout", w: 0.65, fang: "none", fangW: 0 };
+      zones.fx.blush = 1.0;
+    } else if (effectiveState === "face_caress" || effectiveState === "hair_brush") {
+      zones.brow = { type: "joy", w: 0.75 };
+      zones.eye = { mode: "fun_open", w: 0.85 };
+      zones.mouth = { shape: "smile_closed", w: 0.82, fang: "none", fangW: 0 };
+      zones.fx.blush = 0.88;
+    } else if (effectiveState === "hair_pull" || effectiveState === "cloth_pull" || effectiveState === "skirt_brush" || effectiveState === "cloth_brush") {
+      zones.brow = { type: "surprised", w: 0.72 };
+      zones.eye = { mode: "shock", w: 0.62 };
+      zones.mouth = { shape: "pout", w: 0.62, fang: "none", fangW: 0 };
+      zones.fx.blush = 0.78;
+    } else if (effectiveState === "hand_touch") {
+      zones.brow = { type: "joy", w: 0.80 };
+      zones.eye = { mode: "fun_open", w: 0.82 };
+      zones.mouth = { shape: "smile_open", w: 0.75, fang: "none", fangW: 0 };
+      zones.fx.blush = 0.42;
     } else if (
       effectiveState === "celebrando" ||
       effectiveState === "alegre" ||
@@ -2926,7 +3763,7 @@ export class VrmPoseAnimator {
       zones.eye = { mode: "shock", w: 0.55 };
       zones.mouth = { shape: "pout", w: 0.55, fang: "none", fangW: 0 };
     } else {
-      // Estados estÃ¡ndar / reposo / habla / saludo: mantener ojos abiertos y expresivos sin sobrecierre
+      // Estados estándar / reposo / habla / saludo: mantener ojos abiertos y expresivos sin sobrecierre
       const joyLevel = Math.max(faceOut.happy || 0, faceOut.relaxed || 0);
       const sadLevel = faceOut.sad || 0;
       const angryLevel = faceOut.angry || 0;
@@ -2995,8 +3832,8 @@ export class VrmPoseAnimator {
     const exp = vrm.expressionManager;
 
     if (profile.archetype === "VROID_ATOMIC") {
-      // PERFIL 1: VRoid AtÃ³mico (Hatsune Miku, Alice Chan, 4638934083462534908)
-      // Se anulan al 100% los presets Fcl_ALL_* compuestos para evitar colisiones de pÃ¡rpados y boca
+      // PERFIL 1: VRoid Atómico (Hatsune Miku, Alice Chan, 4638934083462534908)
+      // Se anulan al 100% los presets Fcl_ALL_* compuestos para evitar colisiones de párpados y boca
       if (exp) {
         for (const k of ["happy", "sad", "angry", "relaxed", "surprised", "blink", "blinkLeft", "blinkRight", "aa", "ih", "ou", "ee", "oh"]) {
           this._applyExpression(exp, k, 0, 24, dt);
@@ -3010,7 +3847,7 @@ export class VrmPoseAnimator {
       else if (zones.brow.type === "fun") directTargets.Fcl_BRW_Fun = zones.brow.w;
       else if (zones.brow.type === "surprised") directTargets.Fcl_BRW_Surprised = zones.brow.w;
 
-      // 2. Canal Ojos y PÃ¡rpados (Fcl_EYE_*) con presupuesto estricto <= 1.0 por pÃ¡rpado
+      // 2. Canal Ojos y Párpados (Fcl_EYE_*) con presupuesto estricto <= 1.0 por párpado
       const em = zones.eye.mode;
       const ew = zones.eye.w;
       const openScale = clamp(1.0 - blinkVal, 0, 1);
@@ -3058,12 +3895,13 @@ export class VrmPoseAnimator {
       const ms = zones.mouth.shape;
       const mw = zones.mouth.w * exprMouthScale;
       if (ms === "tehepero") {
-        directTargets.Fcl_MTH_Fun = mw;
+        directTargets.Fcl_MTH_Fun = mw * 0.85;
+        directTargets.Fcl_MTH_Small = mw * 0.25;
       } else if (ms === "smug") {
         directTargets.Fcl_MTH_Fun = mw;
       } else if (ms === "pout") {
-        directTargets.Fcl_MTH_Up = mw * 0.82;
-        directTargets.Fcl_MTH_Angry = mw * 0.18;
+        directTargets.Fcl_MTH_Angry = mw * 0.72;
+        directTargets.Fcl_MTH_Small = mw * 0.35;
       } else if (ms === "cat_omega") {
         directTargets.Fcl_MTH_Up = mw * 0.75;
         directTargets.Fcl_MTH_Fun = mw * 0.25;
@@ -3097,7 +3935,7 @@ export class VrmPoseAnimator {
         directTargets.Fcl_MTH_O = (directTargets.Fcl_MTH_O || 0) + oh;
       }
 
-      // NormalizaciÃ³n estricta del presupuesto de apertura de boca en VRoid (<= 1.0)
+      // Normalización estricta del presupuesto de apertura de boca en VRoid (<= 1.0)
       const vroidMouthKeys = [
         "Fcl_MTH_Up", "Fcl_MTH_Down", "Fcl_MTH_Angry", "Fcl_MTH_Small", "Fcl_MTH_Large",
         "Fcl_MTH_Fun", "Fcl_MTH_Joy", "Fcl_MTH_Sorrow", "Fcl_MTH_Surprised",
@@ -3112,101 +3950,101 @@ export class VrmPoseAnimator {
         }
       }
     } else if (profile.archetype === "MMD_JAPANESE") {
-      // PERFIL 2: MMD / VTuber JaponÃ©s Nativo (ej. rakkun.vrm)
+      // PERFIL 2: MMD / VTuber Japonés Nativo (ej. rakkun.vrm)
       if (exp) {
         for (const k of ["happy", "sad", "angry", "relaxed", "surprised", "blink", "blinkLeft", "blinkRight", "aa", "ih", "ou", "ee", "oh"]) {
           this._applyExpression(exp, k, 0, 24, dt);
         }
       }
 
-      // 1. Cejas (anulando ä¸Š/ä¸‹ que algunos modelos MMD vinculan por error a lookUp/lookDown)
-      directTargets["ä¸Š"] = 0;
-      directTargets["ä¸‹"] = 0;
-      if (zones.brow.type === "angry") directTargets["æ€’ã‚Š"] = zones.brow.w;
-      else if (zones.brow.type === "sorrow" || zones.brow.type === "surprised") directTargets["å›°ã‚‹"] = zones.brow.w * (zones.brow.type === "surprised" ? 0.45 : 1.0);
-      else if (zones.brow.type === "joy" || zones.brow.type === "fun") directTargets["ã«ã“ã‚Š"] = zones.brow.w;
+      // 1. Cejas (anulando 上/下 que algunos modelos MMD vinculan por error a lookUp/lookDown)
+      directTargets["上"] = 0;
+      directTargets["下"] = 0;
+      if (zones.brow.type === "angry") directTargets["怒り"] = zones.brow.w;
+      else if (zones.brow.type === "sorrow" || zones.brow.type === "surprised") directTargets["困る"] = zones.brow.w * (zones.brow.type === "surprised" ? 0.45 : 1.0);
+      else if (zones.brow.type === "joy" || zones.brow.type === "fun") directTargets["にこり"] = zones.brow.w;
 
-      // 2. Ojos (mÃ¡ximo 1 morph de cierre por ojo)
+      // 2. Ojos (máximo 1 morph de cierre por ojo)
       const em = zones.eye.mode;
       const ew = zones.eye.w;
       if (em === "closed_sleep") {
-        directTargets["ã¾ã°ãŸã"] = 1.0;
+        directTargets["まばたき"] = 1.0;
       } else if (em === "closed_joy") {
-        directTargets["ç¬‘ã„"] = 1.0;
+        directTargets["笑い"] = 1.0;
       } else if (em === "wink_right_joy") {
-        directTargets["ã‚¦ã‚£ãƒ³ã‚¯å³"] = 1.0;
+        directTargets["ウィンク右"] = 1.0;
       } else if (em === "wink_left_joy") {
-        directTargets["ã‚¦ã‚£ãƒ³ã‚¯"] = 1.0;
+        directTargets["ウィンク"] = 1.0;
       } else if (em === "wink_left_soft") {
-        directTargets["ã˜ã¨ç›®"] = ew;
+        directTargets["じと目"] = ew;
       } else if (em === "jitome") {
-        directTargets["ã˜ã¨ç›®"] = ew;
+        directTargets["じと目"] = ew;
       } else if (em === "smug") {
-        directTargets["ã˜ã¨ç›®"] = ew * 0.65;
-        directTargets["ï½·ï¾˜ï½¯"] = ew * 0.45;
+        directTargets["じと目"] = ew * 0.65;
+        directTargets["ｷﾘｯ"] = ew * 0.45;
       } else if (em === "heart") {
-        directTargets["ã¯ãã¨"] = 1.0;
-        directTargets["æ˜Ÿç›®"] = 0.70;
-        if (blinkVal > 0.05) directTargets["ç¬‘ã„"] = blinkVal;
+        directTargets["はぁと"] = 1.0;
+        directTargets["星目"] = 0.70;
+        if (blinkVal > 0.05) directTargets["笑い"] = blinkVal;
       } else if (em === "shock") {
-        directTargets["ã³ã£ãã‚Š"] = ew;
+        directTargets["びっくり"] = ew;
         if (ew > 0.75) {
-          directTargets["æã‚ã—ã„å­ï¼"] = ew;
-          directTargets["çž³å°"] = ew * 0.85;
-          directTargets["å…‰ä¸‹"] = ew;
+          directTargets["恐ろしい子！"] = ew;
+          directTargets["瞳小"] = ew * 0.85;
+          directTargets["光下"] = ew;
         }
       } else if (em === "cry") {
-        directTargets["ãªã”ã¿"] = ew * 0.85;
+        directTargets["なごみ"] = ew * 0.85;
       } else if (em === "fun_open") {
-        if (blinkVal > 0.05) directTargets["ç¬‘ã„"] = blinkVal;
+        if (blinkVal > 0.05) directTargets["笑い"] = blinkVal;
       } else {
-        if (blinkVal > 0.01) directTargets["ã¾ã°ãŸã"] = blinkVal;
+        if (blinkVal > 0.01) directTargets["まばたき"] = blinkVal;
       }
 
       // 3. Boca y Colmillos
       const ms = zones.mouth.shape;
       const mw = zones.mouth.w * exprMouthScale;
       if (ms === "tehepero") {
-        directTargets["ã¦ã¸ãºã‚"] = mw;
+        directTargets["てへぺろ"] = mw;
       } else if (ms === "smug") {
-        directTargets["ã«ã‚„ã‚Š"] = mw;
+        directTargets["にやり"] = mw;
       } else if (ms === "pout") {
-        directTargets["â–²"] = mw * 0.80;
-        directTargets["å£è§’ä¸‹ã’"] = mw * 0.35;
+        directTargets["▲"] = mw * 0.80;
+        directTargets["口角下げ"] = mw * 0.35;
       } else if (ms === "cat_omega") {
-        directTargets["Ï‰"] = mw;
+        directTargets["ω"] = mw;
       } else if (ms === "smile_open") {
-        directTargets["ãƒ¯"] = mw;
+        directTargets["ワ"] = mw;
       } else if (ms === "smile_closed") {
-        directTargets["å£è§’ä¸Šã’"] = mw;
+        directTargets["口角上げ"] = mw;
       } else if (ms === "shock") {
-        directTargets["â–²"] = mw * 0.85;
+        directTargets["▲"] = mw * 0.85;
       } else if (ms === "cry") {
-        directTargets["â–¡"] = mw * 0.65;
-        directTargets["å£è§’ä¸‹ã’"] = mw * 0.45;
+        directTargets["□"] = mw * 0.65;
+        directTargets["口角下げ"] = mw * 0.45;
       } else if (ms === "sleep_breath") {
-        directTargets["ã‚ï¼’"] = (0.25 + 0.12 * Math.sin(elapsed * 1.5)) * exprMouthScale;
+        directTargets["あ２"] = (0.25 + 0.12 * Math.sin(elapsed * 1.5)) * exprMouthScale;
       }
 
       if (zones.mouth.fang !== "none") {
-        directTargets["çŠ¬æ­¯"] = zones.mouth.fangW;
+        directTargets["犬歯"] = zones.mouth.fangW;
       }
 
       if (speechTotal > 0.01) {
-        directTargets["ã‚"] = aa;
-        directTargets["ã„"] = ih;
-        directTargets["ã†"] = ou;
-        directTargets["ãˆ"] = ee;
-        directTargets["ãŠ"] = oh;
+        directTargets["あ"] = aa;
+        directTargets["い"] = ih;
+        directTargets["う"] = ou;
+        directTargets["え"] = ee;
+        directTargets["お"] = oh;
       }
 
       // 4. Mejillas y FX nativos
-      directTargets["ç…§ã‚Œ"] = zones.fx.blush;
-      directTargets["æ¶™"] = zones.fx.tears;
-      directTargets["ãŒãƒ¼ã‚“"] = zones.fx.gloom;
+      directTargets["照れ"] = zones.fx.blush;
+      directTargets["涙"] = zones.fx.tears;
+      directTargets["がーん"] = zones.fx.gloom;
     } else if (profile.archetype === "CUSTOM_ROMAJI") {
       // PERFIL 3: Custom Romaji / VRChat Booth (ej. 1387880372248538184.vrm - YoiFace / CMayuD)
-      // Se desactivan los presets VRM base porque en este modelo comparten el Ã­ndice 0 (pÃ¡rpado) entre Blink, Angry y Sorrow
+      // Se desactivan los presets VRM base porque en este modelo comparten el índice 0 (párpado) entre Blink, Angry y Sorrow
       if (exp) {
         for (const k of ["happy", "sad", "angry", "relaxed", "surprised", "blink", "blinkLeft", "blinkRight", "aa", "ih", "ou", "ee", "oh"]) {
           this._applyExpression(exp, k, 0, 24, dt);
@@ -3223,7 +4061,7 @@ export class VrmPoseAnimator {
         directTargets.Up = zones.brow.w;
       }
 
-      // 2. Ojos (YoiFace) con presupuesto estricto <= 1.0 por pÃ¡rpado
+      // 2. Ojos (YoiFace) con presupuesto estricto <= 1.0 por párpado
       const em = zones.eye.mode;
       const ew = zones.eye.w;
       if (em === "closed_sleep") {
@@ -3400,27 +4238,40 @@ export class VrmPoseAnimator {
           safeEmotions.relaxed = 0.85;
           extraOu = (0.12 + 0.08 * Math.sin(elapsed * 1.5)) * exprMouthScale;
         } else {
-          // Modulación normal de parpadeo y miradas
+          // Base expresiva continua del motor facial + modulación viva de ojos y parpadeo biológico
+          safeEmotions.happy = clamp(faceOut.happy || 0, 0, 1);
+          safeEmotions.relaxed = clamp(faceOut.relaxed || 0, 0, 1);
+          safeEmotions.sad = clamp(faceOut.sad || 0, 0, 1);
+          safeEmotions.angry = clamp(faceOut.angry || 0, 0, 1);
+          safeEmotions.surprised = clamp(faceOut.surprised || 0, 0, 1);
+
           if (zones.eye.mode === "closed_sleep") {
             safeBlink = 1.0;
           } else if (zones.eye.mode === "closed_joy") {
-            safeEmotions.happy = 0.85;
-            safeBlink = 0.90;
+            safeEmotions.happy = Math.max(safeEmotions.happy, 0.92);
+            safeBlink = Math.max(0.25, blinkVal);
           } else if (zones.eye.mode === "wink_right_joy") {
             safeBlinkR = 1.0;
-            safeEmotions.happy = 0.65;
+            safeEmotions.happy = Math.max(safeEmotions.happy, 0.72);
           } else if (zones.eye.mode === "wink_left_joy" || zones.eye.mode === "wink_left_soft") {
             safeBlinkL = zones.eye.w;
-            safeEmotions.happy = 0.65;
+            safeEmotions.happy = Math.max(safeEmotions.happy, 0.65);
           } else if (zones.eye.mode === "jitome") {
-            safeEmotions.angry = zones.eye.w * 0.75;
-            safeBlink = 0.22;
-          } else if (zones.eye.mode === "smug" || zones.eye.mode === "fun_open" || zones.eye.mode === "heart") {
-            safeEmotions.relaxed = zones.eye.w * 0.85;
+            safeEmotions.angry = Math.max(safeEmotions.angry, zones.eye.w * 0.78);
+            safeBlink = Math.max(blinkVal, 0.16);
+          } else if (zones.eye.mode === "smug" || zones.eye.mode === "heart") {
+            safeEmotions.relaxed = Math.max(safeEmotions.relaxed, zones.eye.w * 0.85);
+            safeBlink = blinkVal;
+          } else if (zones.eye.mode === "fun_open") {
+            safeEmotions.happy = Math.max(safeEmotions.happy, (faceOut.happy || 0) * 0.95);
+            safeEmotions.relaxed = Math.max(safeEmotions.relaxed, zones.eye.w * 0.55);
+            safeBlink = blinkVal;
           } else if (zones.eye.mode === "shock") {
-            safeEmotions.surprised = zones.eye.w;
+            safeEmotions.surprised = Math.max(safeEmotions.surprised, zones.eye.w);
+            safeBlink = blinkVal * 0.35;
           } else if (zones.eye.mode === "cry") {
-            safeEmotions.sad = zones.eye.w;
+            safeEmotions.sad = Math.max(safeEmotions.sad, zones.eye.w);
+            safeBlink = blinkVal;
           } else {
             safeBlink = blinkVal;
           }
@@ -3455,25 +4306,31 @@ export class VrmPoseAnimator {
     }
 
     if (this.blushMat) {
-      // Si el modelo ya tiene un blendshape nativo de rubor (ej. ç…§ã‚Œ en rakkun), no duplicar con planos 3D
+      // Si el modelo ya tiene un blendshape nativo de rubor (ej. 照れ en rakkun), no duplicar con planos 3D
       const planeOpacity = profile.hasNativeBlushMorph ? 0.0 : clamp(zones.fx.blush * 0.78, 0, 0.85);
       this.blushMat.opacity = damp(this.blushMat.opacity || 0, planeOpacity, 14, dt);
     }
 
-    // FÃ­sica de pelo, ropa y contenido suelto (anim/cloth.js).
-    // AquÃ­ se activan la gravedad y la caÃ­da de rigidez por cadena, y se
-    // generan las rÃ¡fagas: el pelo cuelga, oscila y puede "posarse".
+    // Física de pelo, ropa y contenido suelto (anim/cloth.js).
+    // Aquí se activan la gravedad y la caída de rigidez por cadena, y se
+    // generan las ráfagas: el pelo cuelga, oscila y puede "posarse".
+    let skipJoints = null;
+    if (this.physicsSystem?.activeClothPull?.grabbed?.length) {
+      skipJoints = new Set(this.physicsSystem.activeClothPull.grabbed.map((g) => g.joint));
+    }
+
     this.cloth.apply(vrm, {
       elapsed,
       dt,
       dragging: this.isDragging,
       dragVelocity: this.isDragging ? this.dragVel : null,
+      skipJoints,
     });
 
-    // ActualizaciÃ³n del nÃºcleo VRM (cinemÃ¡tica humanoide, lookAt y expresiones base)
+    // Actualización del núcleo VRM (cinemática humanoide, lookAt y expresiones base)
     vrm.update(dt);
 
-    // AplicaciÃ³n amortiguada de canales atÃ³micos directos post-vrm.update con recorte matemÃ¡tico [0.0, 1.0]
+    // Aplicación amortiguada de canales atómicos directos post-vrm.update con recorte matemático [0.0, 1.0]
     if (this.faceMorphMeshes && this.faceMorphMeshes.length > 0) {
       if (!this.directMorphState) this.directMorphState = {};
 
@@ -3499,7 +4356,7 @@ export class VrmPoseAnimator {
         }
       }
 
-      // GarantÃ­a universal: ningÃºn morphTargetInfluence en ninguna malla puede exceder [0.0, 1.0]
+      // Garantía universal: ningún morphTargetInfluence en ninguna malla puede exceder [0.0, 1.0]
       for (const mesh of (this.faceMorphMeshes || [])) {
         const inf = mesh.morphTargetInfluences;
         if (!inf) continue;

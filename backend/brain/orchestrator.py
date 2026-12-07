@@ -143,14 +143,16 @@ class CognitiveOrchestrator:
 
         # 2. Nivel 1: Charla rápida o herramientas simples (streaming directo)
         if decision.ruta_seleccionada == "NIVEL_1_RAPIDO":
+            router_wants_tools = any(t and t != "none" for t in decision.requiere_herramientas)
+            use_tools_n1 = router_wants_tools and self.fast_brain.needs_tools(user_text)
             streamed = False
-            if speak_stream is not None and not self.fast_brain.needs_tools(user_text):
+            if speak_stream is not None and not use_tools_n1:
                 # La conversación simple puede empezar a hablar mientras Ollama genera.
                 raw_reply = await speak_stream()
                 streamed = bool(raw_reply.strip())
                 if not raw_reply.strip():
                     raw_reply = await self.fast_brain.chat(user_text, tool_domains=decision.requiere_herramientas)
-            elif self.fast_brain.needs_tools(user_text):
+            elif use_tools_n1:
                 raw_reply = await self.fast_brain.chat(user_text, tool_domains=decision.requiere_herramientas)
                 low_res = raw_reply.lower()
                 if "traceback" in low_res or "código de salida: 1" in low_res or "error al ejecutar " in low_res:
@@ -164,6 +166,12 @@ class CognitiveOrchestrator:
             await publish_state(visual_state, clean_reply)
             if not streamed:
                 await speak_text(clean_reply)
+            logger.info(
+                "[PERF] Turno NIVEL_1_RAPIDO total=%.0fms (router=%.0fms, streamed=%s)",
+                (time.perf_counter() - t0) * 1000.0,
+                router_ms,
+                streamed,
+            )
             return clean_reply
 
         # 3. Nivel 2 (Operativo) o Nivel 3 (Arquitecto): disparar filler instantáneo

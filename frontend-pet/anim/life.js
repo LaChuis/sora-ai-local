@@ -40,8 +40,8 @@ function delta(x = 0, y = 0, z = 0) {
 
 function addDelta(target, key, d) {
   if (!d) return;
+  if (!target[key]) target[key] = { x: 0, y: 0, z: 0 };
   const t = target[key];
-  if (!t) return;
   t.x += d.x;
   t.y += d.y;
   t.z += d.z;
@@ -72,99 +72,103 @@ const GESTURES = {
     apply: (d, p, variant) => {
       const dir = variant === 1 ? -1 : 1;
       const scan = Math.sin(p * Math.PI * 1.4 - Math.PI * 0.2) * dir;
-      addDelta(d, "spine", delta(scan * 0.10, scan * 0.14, 0));
-      addDelta(d, "chest", delta(0, scan * 0.07, 0));
-      addDelta(d, "neck", delta(0, scan * 0.10, 0));
-      // La mano derecha se apoya en la cadera al buscar (postura de apoyo).
-      addDelta(d, "rightUpperArm", delta(0, -0.10, 0.16));
-      addDelta(d, "rightLowerArm", delta(0, -0.22, 0));
+      addDelta(d, "spine", delta(scan * 0.08, scan * 0.14, 0));
+      addDelta(d, "chest", delta(0, scan * 0.08, 0));
+      addDelta(d, "neck", delta(0, scan * 0.12, 0));
+      // La mano derecha se lleva ligeramente a la cintura al observar
+      addDelta(d, "rightUpperArm", delta(0.08, 0.14, -0.22));
+      addDelta(d, "rightLowerArm", delta(0.08, 0.72, 0));
     },
   },
 
-  /** Estirarse: brazos arriba y atras, torso extendido. */
+  /** Estirarse: brazos arriba con suavidad, torso extendido. */
   estirarse: {
     duration: [2.4, 3.4],
     weight: 1.0,
     apply: (d, p) => {
-      addDelta(d, "spine", delta(-0.10, 0, 0));
-      addDelta(d, "chest", delta(-0.11, 0, 0));
-      addDelta(d, "neck", delta(-0.10, 0, 0));
-      addDelta(d, "head", delta(-0.09, 0, 0));
-      addDelta(d, "leftShoulder", delta(0, 0, -0.13));
-      addDelta(d, "rightShoulder", delta(0, 0, 0.13));
-      addDelta(d, "leftUpperArm", delta(-0.16, 0.08, -0.86));
-      addDelta(d, "rightUpperArm", delta(-0.16, -0.08, 0.86));
-      addDelta(d, "leftLowerArm", delta(0, 0, -0.22));
-      addDelta(d, "rightLowerArm", delta(0, 0, 0.22));
+      addDelta(d, "spine", delta(-0.12, 0, 0));
+      addDelta(d, "chest", delta(-0.12, 0, 0));
+      addDelta(d, "neck", delta(-0.08, 0, 0));
+      addDelta(d, "head", delta(-0.08, 0, 0));
+      addDelta(d, "leftShoulder", delta(0, 0, -0.18));
+      addDelta(d, "rightShoulder", delta(0, 0, -0.18));
+      addDelta(d, "leftUpperArm", delta(0.32, 0.10, -1.26));
+      addDelta(d, "rightUpperArm", delta(0.32, 0.10, -1.26));
+      addDelta(d, "leftLowerArm", delta(0.08, 0.26, 0));
+      addDelta(d, "rightLowerArm", delta(0.08, 0.26, 0));
     },
   },
 
-  /** Bostezo: mano a la boca, cabeza atras. */
+  /** Bostezo: mano frente a la boca, cabeza ligeramente atras. */
   bostezar: {
     duration: [2.4, 3.0],
     weight: 0.9,
     apply: (d, p) => {
-      addDelta(d, "head", delta(-0.16, 0, 0.03));
-      addDelta(d, "neck", delta(-0.09, 0, 0));
-      addDelta(d, "spine", delta(-0.05, 0, 0));
-      addDelta(d, "rightUpperArm", delta(-0.22, -0.16, -0.62));
-      addDelta(d, "rightLowerArm", delta(0, -0.95, 0));
-      addDelta(d, "rightHand", delta(0.1, -0.18, 0));
+      addDelta(d, "head", delta(-0.14, 0, 0.04));
+      addDelta(d, "neck", delta(-0.08, 0, 0));
+      addDelta(d, "spine", delta(-0.04, 0, 0));
+      addDelta(d, "rightShoulder", delta(0, 0.05, -0.08));
+      addDelta(d, "rightUpperArm", delta(0.26, 0.24, -0.58));
+      addDelta(d, "rightLowerArm", delta(0.14, 1.32, 0));
+      addDelta(d, "rightHand", delta(0.10, 0.16, 0));
     },
   },
 
-  /** Rascar el hombro con la mano contraria. */
+  /** Rascar el hombro suavemente. */
   rascar_hombro: {
     duration: [2.2, 3.0],
     weight: 0.85,
     apply: (d, p) => {
       addDelta(d, "head", delta(0.05, -0.06, 0.07));
-      addDelta(d, "neck", delta(0, -0.05, 0.05));
-      addDelta(d, "leftUpperArm", delta(-0.10, 0.34, -0.52));
-      addDelta(d, "leftLowerArm", delta(0, 1.15, 0));
-      addDelta(d, "leftHand", delta(0.08, 0.22, 0));
-      addDelta(d, "rightShoulder", delta(0, 0, 0.05));
+      addDelta(d, "neck", delta(0.03, -0.05, 0.05));
+      addDelta(d, "leftUpperArm", delta(0.20, 0.28, -0.52));
+      addDelta(d, "leftLowerArm", delta(0.14, 1.12, 0));
+      addDelta(d, "leftHand", delta(0.08, 0.20, 0));
+      addDelta(d, "rightShoulder", delta(0, 0, -0.04));
     },
   },
 
-  /** Acomodarse el pelo: mano a la sien, cabeza hacia la mano. */
+  /** Acomodarse el pelo: mano a la sien alternando lado. */
   acomodar_pelo: {
     duration: [2.4, 3.2],
     weight: 0.9,
     apply: (d, p, variant) => {
-      const dir = variant === 1 ? -1 : 1;
-      addDelta(d, "head", delta(0.03, dir * 0.10, -dir * 0.12));
-      addDelta(d, "neck", delta(0, dir * 0.06, -dir * 0.07));
-      addDelta(d, "rightUpperArm", delta(-0.14, -0.26 * dir, -0.72 * dir));
-      addDelta(d, "rightLowerArm", delta(0, -1.25 * dir, 0));
-      addDelta(d, "rightHand", delta(0.12, -0.26 * dir, 0));
+      const side = variant === 1 ? "left" : "right";
+      const dir = side === "left" ? -1 : 1;
+      addDelta(d, "head", delta(0.04, dir * 0.10, -dir * 0.12));
+      addDelta(d, "neck", delta(0.02, dir * 0.06, -dir * 0.07));
+      addDelta(d, `${side}Shoulder`, delta(0, 0.04, -0.08));
+      addDelta(d, `${side}UpperArm`, delta(0.22, 0.26, -0.68));
+      addDelta(d, `${side}LowerArm`, delta(0.14, 1.24, 0));
+      addDelta(d, `${side}Hand`, delta(0.10, 0.22, 0));
     },
   },
 
-  /** Tocar el borde de la falda: la tela reacciona por fisica. */
+  /** Tocar el borde de la falda: la tela reacciona con suavidad. */
   tocar_falda: {
     duration: [2.0, 2.8],
     weight: 0.7,
     apply: (d, p, variant) => {
-      const dir = variant === 1 ? -1 : 1;
+      const side = variant === 1 ? "left" : "right";
+      const dir = side === "left" ? -1 : 1;
       addDelta(d, "spine", delta(0.05, dir * 0.04, 0));
-      addDelta(d, "rightUpperArm", delta(0.04, -0.10 * dir, 0.30 * dir));
-      addDelta(d, "rightLowerArm", delta(0, -0.62, 0));
-      addDelta(d, "rightHand", delta(0.10, -0.14 * dir, 0));
+      addDelta(d, `${side}UpperArm`, delta(0.08, 0.12, -0.18));
+      addDelta(d, `${side}LowerArm`, delta(0.08, 0.56, 0));
+      addDelta(d, `${side}Hand`, delta(0.08, 0.12, 0));
       addDelta(d, "head", delta(0.07, dir * 0.05, 0));
     },
   },
 
-  /** Rodar los hombros: circulate lento con inercia. */
+  /** Rodar los hombros: circular lento con inercia. */
   rodar_hombros: {
     duration: [2.0, 2.8],
     weight: 0.8,
     apply: (d, p) => {
       const c = Math.sin(p * Math.PI * 2) * 0.09;
-      addDelta(d, "leftShoulder", delta(c * 0.6, 0, 0));
-      addDelta(d, "rightShoulder", delta(-c * 0.6, 0, 0));
-      addDelta(d, "leftUpperArm", delta(c, 0, 0.06));
-      addDelta(d, "rightUpperArm", delta(-c, 0, -0.06));
+      addDelta(d, "leftShoulder", delta(c * 0.5, 0, -Math.max(0, c) * 0.4));
+      addDelta(d, "rightShoulder", delta(-c * 0.5, 0, -Math.max(0, -c) * 0.4));
+      addDelta(d, "leftUpperArm", delta(Math.max(-0.04, c), 0, -0.06));
+      addDelta(d, "rightUpperArm", delta(Math.max(-0.04, -c), 0, -0.06));
       addDelta(d, "spine", delta(c * 0.25, 0, 0));
     },
   },
@@ -174,37 +178,38 @@ const GESTURES = {
     duration: [2.4, 3.2],
     weight: 0.75,
     apply: (d, p) => {
-      addDelta(d, "head", delta(0.06, -0.06, 0));
-      addDelta(d, "neck", delta(0.02, -0.04, 0));
-      addDelta(d, "rightUpperArm", delta(-0.10, -0.22, -0.48));
-      addDelta(d, "rightLowerArm", delta(0, -1.05, 0));
-      addDelta(d, "rightHand", delta(0.08, -0.20, 0));
+      addDelta(d, "head", delta(0.06, -0.06, 0.06));
+      addDelta(d, "neck", delta(0.03, -0.04, 0.03));
+      addDelta(d, "rightShoulder", delta(0, 0.04, -0.06));
+      addDelta(d, "rightUpperArm", delta(0.24, 0.24, -0.46));
+      addDelta(d, "rightLowerArm", delta(0.14, 1.28, 0));
+      addDelta(d, "rightHand", delta(0.08, 0.18, 0));
     },
   },
 
-  /** Mirar el reloj. */
+  /** Mirar la muñeca. */
   mirar_reloj: {
     duration: [2.2, 2.9],
     weight: 0.7,
     apply: (d, p) => {
-      addDelta(d, "head", delta(0.18, 0.05, -0.06));
-      addDelta(d, "neck", delta(0.10, 0.03, -0.04));
-      addDelta(d, "leftUpperArm", delta(0.02, 0.22, -0.62));
-      addDelta(d, "leftLowerArm", delta(0, 0.85, 0));
+      addDelta(d, "head", delta(0.16, 0.08, -0.06));
+      addDelta(d, "neck", delta(0.09, 0.04, -0.04));
+      addDelta(d, "leftUpperArm", delta(0.18, 0.24, -0.52));
+      addDelta(d, "leftLowerArm", delta(0.12, 1.05, 0));
       addDelta(d, "leftHand", delta(0.10, 0.18, 0));
-      addDelta(d, "rightUpperArm", delta(-0.06, -0.16, -0.18));
-      addDelta(d, "rightLowerArm", delta(0, -0.72, 0));
+      addDelta(d, "rightUpperArm", delta(0.06, 0.10, -0.10));
+      addDelta(d, "rightLowerArm", delta(0.04, 0.35, 0));
     },
   },
 
-  /** Golpear el pie con el talon. */
+  /** Golpear el pie suavemente con el talon. */
   golpear_pie: {
     duration: [1.8, 2.6],
     weight: 0.6,
     apply: (d, p) => {
       const tap = Math.max(0, Math.sin(p * Math.PI * 4));
-      addDelta(d, "rightLowerLeg", delta(-0.34 * tap, 0, 0));
-      addDelta(d, "rightFoot", delta(0.26 * tap, 0, 0));
+      addDelta(d, "rightLowerLeg", delta(0.24 * tap, 0, 0));
+      addDelta(d, "rightFoot", delta(0.22 * tap, 0, 0));
       addDelta(d, "hips", delta(0, 0, 0.012 * tap));
     },
   },
@@ -214,13 +219,14 @@ const GESTURES = {
     duration: [2.6, 3.6],
     weight: 0.8,
     apply: (d, p) => {
-      addDelta(d, "head", delta(0.16, 0.10, 0.07));
-      addDelta(d, "neck", delta(0.08, 0.05, 0.04));
-      addDelta(d, "rightUpperArm", delta(-0.14, -0.30, -0.46));
-      addDelta(d, "rightLowerArm", delta(0, -1.35, 0));
-      addDelta(d, "rightHand", delta(0.14, -0.22, 0));
-      addDelta(d, "leftUpperArm", delta(-0.04, 0.08, 0.12));
-      addDelta(d, "leftLowerArm", delta(0, -0.28, 0));
+      addDelta(d, "head", delta(0.14, 0.10, 0.07));
+      addDelta(d, "neck", delta(0.07, 0.05, 0.04));
+      addDelta(d, "rightShoulder", delta(0, 0.04, -0.06));
+      addDelta(d, "rightUpperArm", delta(0.24, 0.26, -0.50));
+      addDelta(d, "rightLowerArm", delta(0.14, 1.28, 0));
+      addDelta(d, "rightHand", delta(0.12, 0.18, 0));
+      addDelta(d, "leftUpperArm", delta(0.06, 0.08, -0.08));
+      addDelta(d, "leftLowerArm", delta(0.04, 0.24, 0));
     },
   },
 };
@@ -456,20 +462,28 @@ export class LifeDirector {
       const g = this.gesture;
       const p = clamp(g.t / g.duration, 0, 1);
       const env = gestureEnvelope(p);
+      // Las articulaciones bisagra (codos/rodillas) y extremidades no deben hiperextenderse
+      // hacia atrás durante la fase negativa de anticipación.
+      const limbEnv = Math.max(0, env);
 
       const bones = {};
       GESTURES[g.name].apply(bones, p, g.variant);
-      // Se escala el delta por la envoltura (anticipacion + curva).
       for (const key of Object.keys(bones)) {
         const b = bones[key];
-        bones[key] = delta(b.x * env, b.y * env, b.z * env);
+        const isLimb =
+          key.includes("Arm") ||
+          key.includes("Hand") ||
+          key.includes("Leg") ||
+          key.includes("Foot");
+        const kEnv = isLimb ? limbEnv : env;
+        bones[key] = delta(b.x * kEnv, b.y * kEnv, b.z * kEnv);
       }
       out.bones = bones;
       out.gesture = { type: g.name, progress: p, variant: g.variant, envelope: env };
 
-      if (g.gaze && GESTURES[g.name].gaze) {
+      if (GESTURES[g.name].gaze) {
         const gaze = GESTURES[g.name].gaze(p, g.variant);
-        out.gaze = { x: gaze.x * env, y: gaze.y * env };
+        out.gaze = { x: gaze.x * limbEnv, y: gaze.y * limbEnv };
       }
 
       if (p >= 1) {

@@ -14,10 +14,12 @@ from pathlib import Path
 
 import numpy as np
 import pyaudio
-from piper.config import SynthesisConfig
-from piper.voice import PiperVoice
 
-from config import PIPER_MODELS_DIR, TTSConfig
+from audio.tts_drivers.base import TTSDriver
+from audio.tts_drivers.edge_driver import EdgeTTSDriver
+from audio.tts_drivers.kokoro_driver import KokoroDriver
+from audio.tts_drivers.piper_driver import PiperDriver
+from config import MODELS_DIR, PIPER_MODELS_DIR, TTSConfig
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +38,13 @@ class PiperTTSEngine:
         self.cfg = cfg
         self._loop = loop
         self._on_audio_level = on_audio_level
-        self._voice: PiperVoice | None = None
+        self._piper = PiperDriver(
+            model_path=cfg.model_path,
+            config_path=cfg.config_path,
+            speaker_id=cfg.speaker_id,
+            pitch_semitones=cfg.pitch_semitones,
+        )
+        self._driver: TTSDriver = self._piper
         self._interrupted: bool = False
         self._is_speaking: bool = False
 
@@ -69,18 +77,36 @@ class PiperTTSEngine:
         await asyncio.to_thread(self.play_wav_file_sync, wav_path)
 
     def load(self) -> None:
-        if not self.cfg.model_path.exists():
-            raise FileNotFoundError(
-                f"No se encontró el modelo de Piper en: {self.cfg.model_path}\n"
-                "Descarga el par .onnx y .onnx.json en backend/models/piper/."
-            )
-        config_arg = str(self.cfg.config_path) if self.cfg.config_path.exists() else None
-        logger.info(
-            "Cargando voz Piper desde %s (pitch=%+.1f st)...",
-            self.cfg.model_path.name,
-            self.cfg.pitch_semitones,
-        )
-        self._voice = PiperVoice.load(str(self.cfg.model_path), config_path=config_arg)
+        # Piper siempre se carga como respaldo offline garantizado
+        self._piper.load()
+        self._driver = self._select_driver(getattr(self.cfg, "engine", "piper"))
+
+    def _select_driver(self, engine_name: str) -> TTSDriver:
+        eng = (engine_name or "piper").strip().lower()
+        if eng == "edge":
+            try:
+                drv = EdgeTTSDriver(voice=getattr(self.cfg, "edge_voice", "es-MX-DaliaNeural"))
+                drv.load()
+                return drv
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Edge-TTS no disponible (%s); usando respaldo Piper.", exc)
+        elif eng == "kokoro":
+            try:
+                drv = KokoroDriver(
+                    models_dir=MODELS_DIR / "kokoro",
+                    voice=getattr(self.cfg, "kokoro_voice", "ef_dora"),
+                )
+                drv.load()
+                return drv
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Kokoro-82M no disponible (%s); usando respaldo Piper.", exc)
+        return self._piper
+
+    def set_engine(self, engine_name: str) -> str:
+        """Cambia el motor TTS en caliente con fallback automático a Piper."""
+        self.cfg = replace(self.cfg, engine=engine_name)
+        self._driver = self._select_driver(engine_name)
+        return self._driver.name
 
     def reload_voice(self, voice_spec: str) -> str:
         """Recarga otra voz entrenada de Piper (formato 'voice_id|pitch_semitones') en caliente."""
@@ -89,18 +115,23 @@ class PiperTTSEngine:
         pitch = float(parts[1]) if len(parts) > 1 else 0.0
         new_model = PIPER_MODELS_DIR / f"{voice_name}.onnx"
         new_cfg_path = PIPER_MODELS_DIR / f"{voice_name}.onnx.json"
-        if not new_model.exists():
-            raise FileNotFoundError(f"No existe el modelo de voz: {new_model}")
-        cfg_arg = str(new_cfg_path) if new_cfg_path.exists() else None
-        new_voice = PiperVoice.load(str(new_model), config_path=cfg_arg)
+        new_piper = PiperDriver(
+            model_path=new_model,
+            config_path=new_cfg_path,
+            speaker_id=self.cfg.speaker_id,
+            pitch_semitones=pitch,
+        )
+        new_piper.load()
         self.cfg = replace(
             self.cfg,
             model_path=new_model,
             config_path=new_cfg_path,
             pitch_semitones=pitch,
         )
-        self._voice = new_voice
-        logger.info("Voz cambiada en vivo a %s (pitch=%+.1f st).", voice_name, pitch)
+        self._piper = new_piper
+        if self._driver.name == "piper":
+            self._driver = self._piper
+        logger.info("Voz Piper cambiada en vivo a %s (pitch=%+.1f st).", voice_name, pitch)
         return voice_name
 
     def _emit_level(self, level: float, onset: bool = False) -> None:
@@ -112,45 +143,14 @@ class PiperTTSEngine:
                 coro = self._on_audio_level(level)
             asyncio.run_coroutine_threadsafe(coro, self._loop)
 
-    def _apply_pitch_shift(self, pcm_bytes: bytes, semitones: float) -> bytes:
-        if abs(semitones) < 0.1:
-            return pcm_bytes
-
-        samples = np.frombuffer(pcm_bytes, dtype=np.int16).astype(np.float32)
-        if len(samples) == 0:
-            return pcm_bytes
-
-        ratio = 2.0 ** (semitones / 12.0)
-        new_len = max(1, int(len(samples) / ratio))
-        old_idx = np.linspace(0, len(samples) - 1, new_len)
-        shifted = np.interp(old_idx, np.arange(len(samples)), samples)
-        return np.clip(shifted, -32768, 32767).astype(np.int16).tobytes()
-
     def _synthesize_pcm_sync(self, text: str) -> tuple[bytes, int, int, int]:
-        if self._voice is None:
-            raise RuntimeError("PiperTTSEngine no está cargado. Llama a load() primero.")
-
-        ratio = 2.0 ** (self.cfg.pitch_semitones / 12.0) if abs(self.cfg.pitch_semitones) >= 0.1 else 1.0
-        syn_config = SynthesisConfig(
-            speaker_id=self.cfg.speaker_id,
-            length_scale=ratio if ratio != 1.0 else None,
-        )
-
-        wav_buffer = io.BytesIO()
-        with wave.open(wav_buffer, "wb") as wav_file:
-            self._voice.synthesize_wav(text, wav_file, syn_config=syn_config)
-
-        wav_buffer.seek(0)
-        with wave.open(wav_buffer, "rb") as wav_read:
-            raw_pcm = wav_read.readframes(wav_read.getnframes())
-            if abs(self.cfg.pitch_semitones) >= 0.1:
-                raw_pcm = self._apply_pitch_shift(raw_pcm, self.cfg.pitch_semitones)
-            return (
-                raw_pcm,
-                wav_read.getsampwidth(),
-                wav_read.getnchannels(),
-                wav_read.getframerate(),
-            )
+        try:
+            return self._driver.synthesize_pcm_sync(text)
+        except Exception as exc:  # noqa: BLE001
+            if self._driver is not self._piper:
+                logger.warning("Fallo en driver %s (%s); usando respaldo Piper.", self._driver.name, exc)
+                return self._piper.synthesize_pcm_sync(text)
+            raise
 
     def _play_pcm_sync(self, pcm: bytes, sampwidth: int, channels: int, rate: int) -> None:
         pa = pyaudio.PyAudio()
@@ -261,6 +261,7 @@ class PiperTTSEngine:
                 await audio_queue.put(None)
 
         async def consumer() -> None:
+            first_audio_logged = False
             try:
                 while True:
                     if self._interrupted:
@@ -269,11 +270,16 @@ class PiperTTSEngine:
                     if item is None:
                         break
                     pcm, sw, ch, rate = item
+                    if not first_audio_logged:
+                        first_audio_logged = True
+                        logger.info("[PERF] TTS TTFA (stream): %.0fms", (time.perf_counter() - t_stream_start) * 1000.0)
                     if not self._interrupted:
                         await asyncio.to_thread(self._play_pcm_sync, pcm, sw, ch, rate)
             finally:
                 self._is_speaking = False
                 self._emit_level(0.0)
+
+        t_stream_start = time.perf_counter()
 
         try:
             await asyncio.gather(producer(), consumer())

@@ -13,6 +13,9 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
+from audio.chime import ensure_wake_chime_wav
+from audio.tts import PiperTTSEngine
+from config import TTSConfig
 from core.environment import detect_hardware_profile
 from core.settings import load_or_create_settings
 from memory.memory_store import MemoryStore
@@ -108,6 +111,18 @@ class TestSettingsAndDomainFiltering(unittest.TestCase):
 
             blocked = tools.execute("ejecutar_comando", {"comando": "echo ok"})
             self.assertIn("desactivada", blocked.lower())
+
+    def test_wake_chime_and_tts_fallback(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            chime_path = Path(tmp) / "wake_chime.wav"
+            out = ensure_wake_chime_wav(chime_path)
+            self.assertTrue(out.exists())
+            self.assertGreater(out.stat().st_size, 1000)
+
+            engine = PiperTTSEngine(TTSConfig(engine="kokoro"))
+            # Sin pesos de Kokoro presentes debe caer de forma segura al respaldo Piper
+            selected = engine._select_driver("kokoro")
+            self.assertEqual(selected.name, "piper")
 
 
 class TestReminderManagerAndFastRouter(unittest.TestCase):

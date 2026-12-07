@@ -38,26 +38,28 @@ export function dampingFor(stiffness, zeta) {
  *   overshoot : tope maximo de rebote respecto al objetivo (rad)
  */
 export const BONE_SPRING_PROFILES = {
-  hips: { stiffness: 92, zeta: 0.95, delay: 0.0, overshoot: 0.1 },
-  spine: { stiffness: 118, zeta: 0.92, delay: 0.045, overshoot: 0.1 },
-  chest: { stiffness: 132, zeta: 0.9, delay: 0.025, overshoot: 0.1 },
-  neck: { stiffness: 155, zeta: 0.85, delay: 0.055, overshoot: 0.12 },
-  head: { stiffness: 172, zeta: 0.82, delay: 0.065, overshoot: 0.14 },
-  leftShoulder: { stiffness: 130, zeta: 0.88, delay: 0.05, overshoot: 0.06 },
-  rightShoulder: { stiffness: 130, zeta: 0.88, delay: 0.05, overshoot: 0.06 },
-  leftUpperArm: { stiffness: 140, zeta: 0.92, delay: 0.06, overshoot: 0.04 },
-  rightUpperArm: { stiffness: 140, zeta: 0.92, delay: 0.06, overshoot: 0.04 },
-  leftLowerArm: { stiffness: 145, zeta: 0.94, delay: 0.07, overshoot: 0.03 },
-  rightLowerArm: { stiffness: 145, zeta: 0.94, delay: 0.07, overshoot: 0.03 },
-  leftHand: { stiffness: 150, zeta: 0.96, delay: 0.08, overshoot: 0.02 },
-  rightHand: { stiffness: 150, zeta: 0.96, delay: 0.08, overshoot: 0.02 },
-  leftUpperLeg: { stiffness: 110, zeta: 0.85, delay: 0.0, overshoot: 0.09 },
-  rightUpperLeg: { stiffness: 110, zeta: 0.85, delay: 0.0, overshoot: 0.09 },
-  leftLowerLeg: { stiffness: 125, zeta: 0.82, delay: 0.04, overshoot: 0.1 },
-  rightLowerLeg: { stiffness: 125, zeta: 0.82, delay: 0.04, overshoot: 0.1 },
+  hips: { stiffness: 112, zeta: 0.78, delay: 0.0, overshoot: 0.14 },
+  spine: { stiffness: 135, zeta: 0.76, delay: 0.025, overshoot: 0.14 },
+  chest: { stiffness: 148, zeta: 0.75, delay: 0.045, overshoot: 0.15 },
+  neck: { stiffness: 158, zeta: 0.72, delay: 0.068, overshoot: 0.16 },
+  head: { stiffness: 172, zeta: 0.68, delay: 0.088, overshoot: 0.18 },
+  leftShoulder: { stiffness: 138, zeta: 0.75, delay: 0.042, overshoot: 0.08 },
+  rightShoulder: { stiffness: 138, zeta: 0.75, delay: 0.042, overshoot: 0.08 },
+  leftUpperArm: { stiffness: 146, zeta: 0.74, delay: 0.068, overshoot: 0.10 },
+  rightUpperArm: { stiffness: 146, zeta: 0.74, delay: 0.068, overshoot: 0.10 },
+  leftLowerArm: { stiffness: 156, zeta: 0.72, delay: 0.10, overshoot: 0.12 },
+  rightLowerArm: { stiffness: 156, zeta: 0.72, delay: 0.10, overshoot: 0.12 },
+  leftHand: { stiffness: 168, zeta: 0.70, delay: 0.135, overshoot: 0.14 },
+  rightHand: { stiffness: 168, zeta: 0.70, delay: 0.135, overshoot: 0.14 },
+  leftUpperLeg: { stiffness: 124, zeta: 0.78, delay: 0.0, overshoot: 0.12 },
+  rightUpperLeg: { stiffness: 124, zeta: 0.78, delay: 0.0, overshoot: 0.12 },
+  leftLowerLeg: { stiffness: 138, zeta: 0.76, delay: 0.032, overshoot: 0.12 },
+  rightLowerLeg: { stiffness: 138, zeta: 0.76, delay: 0.032, overshoot: 0.12 },
+  leftFoot: { stiffness: 148, zeta: 0.74, delay: 0.055, overshoot: 0.10 },
+  rightFoot: { stiffness: 148, zeta: 0.74, delay: 0.055, overshoot: 0.10 },
 };
 
-export const DEFAULT_BONE_PROFILE = { stiffness: 165, zeta: 0.75, delay: 0.03, overshoot: 0.13 };
+export const DEFAULT_BONE_PROFILE = { stiffness: 165, zeta: 0.72, delay: 0.035, overshoot: 0.14 };
 
 /**
  * Resorte de rotacion Euler en 3 ejes con retardo de objetivo.
