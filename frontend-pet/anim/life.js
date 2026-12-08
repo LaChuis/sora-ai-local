@@ -27,8 +27,9 @@ import { valueNoise1D } from "./rng.js";
  */
 export function gestureEnvelope(p) {
   const x = clamp(p, 0, 1);
-  const anticipation = x < 0.18 ? -Math.sin((x / 0.18) * Math.PI) * 0.32 : 0;
-  const main = Math.sin(Math.pow(x, 0.85) * Math.PI);
+  // Anticipacion corta y contenida: prepara el gesto sin tirar del rig hacia atras.
+  const anticipation = x < 0.16 ? -Math.sin((x / 0.16) * Math.PI) * 0.18 : 0;
+  const main = Math.sin(Math.pow(x, 0.96) * Math.PI);
   return main + anticipation;
 }
 
@@ -146,16 +147,35 @@ const GESTURES = {
 
   /** Tocar el borde de la falda: la tela reacciona con suavidad. */
   tocar_falda: {
-    duration: [2.0, 2.8],
-    weight: 0.7,
+    duration: [2.2, 3.0],
+    weight: 0.75,
     apply: (d, p, variant) => {
       const side = variant === 1 ? "left" : "right";
       const dir = side === "left" ? -1 : 1;
       addDelta(d, "spine", delta(0.05, dir * 0.04, 0));
-      addDelta(d, `${side}UpperArm`, delta(0.08, 0.12, -0.18));
-      addDelta(d, `${side}LowerArm`, delta(0.08, 0.56, 0));
-      addDelta(d, `${side}Hand`, delta(0.08, 0.12, 0));
+      addDelta(d, `${side}UpperArm`, delta(0.10, 0.14, -0.14));
+      addDelta(d, `${side}LowerArm`, delta(0.08, 0.58, 0));
+      addDelta(d, `${side}Hand`, delta(0.10, 0.14, 0));
       addDelta(d, "head", delta(0.07, dir * 0.05, 0));
+    },
+  },
+
+  /** Sujetarse suavemente el borde de la ropa/falda con timidez. */
+  agarrar_ropa: {
+    duration: [2.6, 3.5],
+    weight: 0.85,
+    apply: (d, p) => {
+      const tug = Math.sin(p * Math.PI * 2.0) * 0.04;
+      addDelta(d, "spine", delta(0.07, 0, 0.03));
+      addDelta(d, "head", delta(0.09, -0.08, -0.06));
+      addDelta(d, "leftShoulder", delta(0, 0.04, -0.05));
+      addDelta(d, "rightShoulder", delta(0, 0.04, -0.05));
+      addDelta(d, "leftUpperArm", delta(0.16, 0.22, -0.10));
+      addDelta(d, "leftLowerArm", delta(0.10, 0.68 + tug, 0));
+      addDelta(d, "leftHand", delta(0.14, 0.16, 0));
+      addDelta(d, "rightUpperArm", delta(0.16, 0.22, -0.10));
+      addDelta(d, "rightLowerArm", delta(0.10, 0.68 - tug, 0));
+      addDelta(d, "rightHand", delta(0.14, 0.16, 0));
     },
   },
 
@@ -464,7 +484,9 @@ export class LifeDirector {
       const env = gestureEnvelope(p);
       // Las articulaciones bisagra (codos/rodillas) y extremidades no deben hiperextenderse
       // hacia atrás durante la fase negativa de anticipación.
-      const limbEnv = Math.max(0, env);
+      // Las extremidades conservan una fraccion de la anticipacion. Cortarla
+      // por completo dejaba un inicio seco cuando el torso ya empezaba a moverse.
+      const limbEnv = env < 0 ? env * 0.32 : env;
 
       const bones = {};
       GESTURES[g.name].apply(bones, p, g.variant);

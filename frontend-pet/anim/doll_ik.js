@@ -98,7 +98,7 @@ export class DollLimbController {
     return true;
   }
 
-  updateDrag(ndcX, ndcY, camera, vrm, signs) {
+  updateDrag(ndcX, ndcY, camera, vrm, signs, scaleInfo = null) {
     if (!this.activeDrag || !camera || !vrm?.humanoid) return;
 
     _ndc.set(ndcX, ndcY);
@@ -164,8 +164,9 @@ export class DollLimbController {
       const upperX = RX * clamp(forward * 1.15 + Math.max(0, up) * 0.35, -0.55, 1.35);
       const upperY = sideSign * F * clamp(forward * 0.45 - outward * 0.25, -0.45, 0.75);
 
-      // Flexión natural del codo: se dobla más cuando acercas la mano al cuerpo (< 0.48 m) o hacia la cara
-      const stretchRatio = clamp((dist - 0.14) / 0.38, 0, 1);
+      const maxArmDist = Math.max(0.24, scaleInfo?.armLenWorld || 0.43);
+      const minArmDist = maxArmDist * 0.30;
+      const stretchRatio = clamp((dist - minArmDist) / Math.max(0.12, maxArmDist - minArmDist), 0, 1);
       const elbowBend = clamp((1.0 - stretchRatio) * 1.85 + Math.max(0, forward) * 0.45, 0.12, 2.15);
 
       this.overrides.set(key, {
@@ -186,9 +187,11 @@ export class DollLimbController {
       const thighRaise = clamp(forward * 0.85 + Math.max(0, liftY) * 0.60, -0.45, 1.25);
       // Nunca cruzar la pierna hacia el lado opuesto (mínimo -0.06 rad hacia adentro, hasta 0.75 rad afuera)
       const thighOut = clamp(outward * 0.72, -0.06, 0.75);
-      const stretchRatio = clamp((dist - 0.22) / 0.55, 0, 1);
+      const maxLegDist = Math.max(0.32, scaleInfo?.legLenWorld || 0.86);
+      const minLegDist = maxLegDist * 0.28;
+      const stretchRatio = clamp((dist - minLegDist) / Math.max(0.18, maxLegDist - minLegDist), 0, 1);
       const kneeFlex = clamp((1.0 - stretchRatio) * 1.45 + Math.max(0, thighRaise) * 0.32, 0.06, 1.65);
-      const liftHeight = Math.max(0, currentPoint.y - this.activeDrag.startPoint.y);
+      const liftHeight = Math.max(0, (currentPoint.y - this.activeDrag.startPoint.y) / Math.max(0.35, maxLegDist / 0.86));
 
       this.overrides.set(key, {
         kind: "leg",

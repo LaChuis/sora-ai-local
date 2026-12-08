@@ -121,11 +121,13 @@ export class ClothTuner {
   analyze(vrm, capabilities = null) {
     this.reset();
     const manager = vrm?.springBoneManager;
-    if (!manager || !manager.joints || manager.joints.length === 0) return;
+    const joints = manager?.joints;
+    const jointCount = Array.isArray(joints) ? joints.length : joints?.size || 0;
+    if (!manager || !joints || jointCount === 0) return;
 
     // Mapa hueso -> articulacion para poder recorrer la cadena hacia arriba.
     const byBone = new Map();
-    for (const joint of manager.joints) {
+    for (const joint of joints) {
       if (joint.bone) byBone.set(joint.bone, joint);
     }
 
@@ -147,7 +149,7 @@ export class ClothTuner {
       preassign(capabilities.skirtJoints, "skirt");
     }
 
-    for (const joint of manager.joints) {
+    for (const joint of joints) {
       if (preassigned.has(joint)) continue;
       const group = this._classify(joint.bone?.name);
       if (!group) continue;

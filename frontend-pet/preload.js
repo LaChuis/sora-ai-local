@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld("petAPI", {
   notifyWsEvent: (data) => ipcRenderer.send("ws-event", data),
   onStyleUpdate: (cb) => ipcRenderer.on("pet-style-updated", (_e, style) => cb(style)),
   onWsCommand: (cb) => ipcRenderer.on("ws-send", (_e, payload) => cb(payload)),
+  onCursorScreenPos: (cb) => ipcRenderer.on("cursor-screen-pos", (_e, data) => cb(data)),
 });
 
 contextBridge.exposeInMainWorld("controlAPI", {

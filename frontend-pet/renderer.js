@@ -623,12 +623,15 @@ function retargetMixamoClip(fbxAsset, vrm) {
     }
     if (!boneNode) continue;
 
+    const isAdapter = Boolean(vrm.isUniversalAdapter);
+    const targetNode = isAdapter ? boneNode.realBone : boneNode;
     const prop = track.name.split(".").pop();
     if (prop === "quaternion") {
       const restInv = restQuatInverses.get(rawBone);
       const pWorld = parentWorldRests.get(rawBone);
       if (pWorld) pWorldInv.copy(pWorld).invert();
       const values = new Float32Array(track.values.length);
+      const tmpConj = new THREE.Quaternion();
 
       for (let i = 0; i < track.values.length; i += 4) {
         q.set(track.values[i], track.values[i + 1], track.values[i + 2], track.values[i + 3]);
@@ -642,6 +645,10 @@ function retargetMixamoClip(fbxAsset, vrm) {
           q.x = -q.x;
           q.z = -q.z;
         }
+        if (isAdapter && boneNode.restWorldQuatInv && boneNode.restWorldQuat && boneNode.restQuat) {
+          tmpConj.copy(boneNode.restWorldQuatInv).multiply(q).multiply(boneNode.restWorldQuat);
+          q.copy(boneNode.restQuat).multiply(tmpConj);
+        }
         values[i] = q.x;
         values[i + 1] = q.y;
         values[i + 2] = q.z;
@@ -650,7 +657,7 @@ function retargetMixamoClip(fbxAsset, vrm) {
 
       retargetedTracks.push(
         new THREE.QuaternionKeyframeTrack(
-          `${boneNode.name}.quaternion`,
+          `${targetNode.name}.quaternion`,
           track.times,
           values
         )
@@ -855,7 +862,7 @@ function isLive2dModelPath(filePath) {
 function isGeneric3dModelPath(filePath) {
   if (!filePath) return false;
   const lower = filePath.toLowerCase();
-  return lower.endsWith(".fbx") || lower.endsWith(".glb");
+  return lower.endsWith(".fbx") || lower.endsWith(".glb") || lower.endsWith(".blend");
 }
 
 function is2dAvatarPath(filePath) {
@@ -937,7 +944,7 @@ async function loadVrmFromPath(filePath) {
   if (isGeneric3dModelPath(filePath)) {
     try {
       const info = await window.petAPI?.load3dAssetInfo?.(filePath);
-      if (!info?.url) throw new Error("No se pudo resolver el archivo 3D.");
+      if (!info?.url) throw new Error(info?.error || "No se pudo resolver el archivo 3D.");
 
       const manager = new THREE.LoadingManager();
       const texMap = info.textureMap || {};
@@ -1067,6 +1074,7 @@ async function loadVrmFromPath(filePath) {
         }
         vrmAnimator.attachVrm(adapter, scene, camera, typeof style.scale === "number" ? style.scale : 1.0);
         vrmAnimator.triggerAppear();
+        reloadAnimationsForModel(adapter);
         console.log(`[PET] Modelo ${info.ext.toUpperCase()} conectado al animador humanoide universal (${boundCount} blendshapes).`);
       } else {
         console.log(`[PET] Modelo ${info.ext.toUpperCase()} cargado en modo básico (${boundCount} blendshapes faciales).`);
@@ -1387,14 +1395,24 @@ function applyTestAnimation(animName) {
 
   const matchedClipKey = findClipKey(animName);
   if (matchedClipKey) {
-    const isPose = matchedClipKey.includes("pose");
-    playVrmaAnimation(matchedClipKey, !isPose, 0.35);
     const niceNames = {
       "breakdance uprock var 2": "Breakdance 🕺",
       "female dynamic pose": "Pose Dinámica 💃",
       "female laying pose": "Pose Acostada 🛌",
       loser: "Baile Loser 😜",
     };
+    const isPose = matchedClipKey.includes("pose");
+    if (live2d.active || avatar2d.active) {
+      const vtuberClipStateMap = {
+        "breakdance uprock var 2": "dance_breakdance",
+        "female dynamic pose": "pose_dinamica",
+        "female laying pose": "pose_acostada",
+        loser: "baile_loser",
+      };
+      backendState = vtuberClipStateMap[matchedClipKey] || "celebrando";
+    } else {
+      playVrmaAnimation(matchedClipKey, !isPose, 0.35);
+    }
     customBadgeText = niceNames[matchedClipKey] || `Animación: ${matchedClipKey}`;
     updateStateUI();
     resetAfter(isPose ? 5000 : 7500);
@@ -1402,8 +1420,9 @@ function applyTestAnimation(animName) {
   }
 
   if (animName === "saludo") {
-    vrmAnimator.triggerAppear();
-    backendState = "idle";
+    if (live2d.active) live2d.triggerAppear();
+    else vrmAnimator.triggerAppear();
+    backendState = "saludo";
     customBadgeText = "¡Hola!";
     updateStateUI();
     resetAfter(2600);
@@ -1475,6 +1494,7 @@ function applyTestAnimation(animName) {
     updateStateUI();
     resetAfter(3800);
   } else if (animName === "mareado") {
+    if (live2d.active) live2d.triggerDizzy(4.0);
     if (vrmAnimator?.triggerDizzy) vrmAnimator.triggerDizzy(4.0);
     backendState = "mareado";
     customBadgeText = "¡Mareada! @~@";
@@ -1486,7 +1506,7 @@ function applyTestAnimation(animName) {
     updateStateUI();
     resetAfter(4500);
   } else if (animName === "festejo_paz") {
-    backendState = "celebrando";
+    backendState = live2d.active || avatar2d.active ? "festejo_paz" : "celebrando";
     if (vrmAnimator) {
       vrmAnimator.leftHandPose = "peace";
       vrmAnimator.rightHandPose = "peace";
@@ -1494,7 +1514,12 @@ function applyTestAnimation(animName) {
     customBadgeText = "¡Paz y Victoria! ✌️";
     updateStateUI();
     resetAfter(4000);
-  } else if (animName === "tsundere" || animName === "puchero") {
+  } else if (animName === "puchero") {
+    backendState = "puchero";
+    customBadgeText = "¡Puchero! ( >ε<)";
+    updateStateUI();
+    resetAfter(4500);
+  } else if (animName === "tsundere") {
     backendState = "tsundere";
     customBadgeText = "¡Hmph! ¡Baka! 😤";
     updateStateUI();
@@ -1608,12 +1633,12 @@ function getInteractiveHitboxes() {
 function checkAvatarIntersections(clientX, clientY) {
   if (avatar2d.active) {
     return avatar2d.hitTest(clientX, clientY)
-      ? [{ object: { userData: { type: "body" } }, point: null }]
+      ? [{ object: { userData: { type: avatar2d.getZoneAt?.(clientX, clientY) || "body" } }, point: null }]
       : [];
   }
   if (live2d.active) {
     return live2d.hitTest(clientX, clientY)
-      ? [{ object: { userData: { type: "body" } }, point: null }]
+      ? [{ object: { userData: { type: live2d.getZoneAt?.(clientX, clientY) || "body" } }, point: null }]
       : [];
   }
   const rect = canvas.getBoundingClientRect();
@@ -1753,7 +1778,16 @@ canvas.addEventListener("pointerdown", (e) => {
       return;
     } else if (z2d === "belly") {
       const trustLevel = parseInt(localStorage.getItem("sora_trust_level") || "50", 10);
-      active2D.triggerZoneReaction?.(trustLevel < 30 ? "belly_defend" : "belly_tickles", 1.5);
+      const reac = trustLevel < 30 ? "belly_defend" : "belly_tickles";
+      active2D.triggerZoneReaction?.(reac, 1.5);
+      const now = performance.now();
+      if (now - lastZoneDialogAt > 2500) {
+        lastZoneDialogAt = now;
+        showDialog(
+          reac === "belly_defend" ? "¡Oye! ¡No me toques la pancita! ( >д<)" : "¡Kyahaha! ¡Cosquillas no! (*≧▽≦)",
+          2400
+        );
+      }
     } else if (z2d === "head") {
       active2D.triggerTapReaction?.();
     }
@@ -1925,7 +1959,13 @@ canvas.addEventListener("pointermove", (e) => {
 
   // Detección de Caricias (Headpats) sobre la cabeza sin hacer clic
   if (checkHeadpatGesture(e.screenX, hits)) {
-    vrmAnimator.triggerHeadpat();
+    if (live2d.active) {
+      live2d.triggerHeadpat?.();
+    } else if (avatar2d.active) {
+      avatar2d.triggerZoneReaction?.("deredere", 1.8);
+    } else {
+      vrmAnimator.triggerHeadpat();
+    }
     if (activeWs && activeWs.readyState === WebSocket.OPEN) {
       activeWs.send(JSON.stringify({ accion: "afecto_evento", tipo: "headpat", puntos: 2 }));
     }
@@ -1982,7 +2022,7 @@ canvas.addEventListener("pointermove", (e) => {
   if (avatar2d.active) {
     avatar2d.setPointerLook(lookX, lookY, hit);
   } else if (live2d.active) {
-    live2d.setPointerLook(lookX, lookY, hit);
+    live2d.setPointerClient(e.clientX, e.clientY, true, true);
   } else {
     vrmAnimator.setPointerLook(lookX, lookY, hit);
   }
@@ -2085,9 +2125,30 @@ canvas.addEventListener("pointercancel", endPointerInteraction);
 
 canvas.addEventListener("pointerleave", () => {
   if (isPointerDown || isChatBarActive) return;
-  vrmAnimator.setPointerLook(0, 0, false);
+  if (!live2d.active) {
+    vrmAnimator.setPointerLook(0, 0, false);
+  }
   canvas.classList.remove("hover-avatar");
   window.petAPI.setIgnoreMouse(true);
+});
+
+// Seguimiento continuo del cursor en toda la pantalla (incluso sobre fondo transparente)
+window.petAPI?.onCursorScreenPos?.((data) => {
+  if (!data || isDraggingAvatar || isDraggingLimb) return;
+  const clientX = data.cursorX - data.winX;
+  const clientY = data.cursorY - data.winY;
+  const rect = canvas.getBoundingClientRect();
+  const rw = rect.width > 0 ? rect.width : (data.winW || 800);
+  const rh = rect.height > 0 ? rect.height : (data.winH || 760);
+  const lookX = THREE.MathUtils.clamp(((clientX / rw) - 0.5) * 2, -1.35, 1.35);
+  const lookY = THREE.MathUtils.clamp(((clientY / rh) - 0.5) * 2, -1.35, 1.35);
+  if (live2d.active) {
+    live2d.setPointerClient(clientX, clientY, true, true);
+  } else if (avatar2d.active) {
+    avatar2d.setPointerLook(lookX, lookY, true);
+  } else if (vrmAnimator && !isRotatingAvatar) {
+    vrmAnimator.setPointerLook(lookX, lookY, true);
+  }
 });
 
 function expandChatBar(expand = true) {
@@ -2190,7 +2251,8 @@ function animate(currentTime = 0) {
     EXPRESSIVE_EMOTION_STATES.has(backendState) ||
     vrmAnimator?.appearTimer > 0 ||
     vrmAnimator?.tapTimer > 0 ||
-    vrmAnimator?.isDizzy;
+    vrmAnimator?.isDizzy ||
+    (live2d.active && (live2d.appearTimer > 0 || live2d.headpatTimer > 0 || live2d.dizzyTimer > 0 || live2d.zoneReactionTimer > 0 || live2d.pointerIdleTimer < 0.8));
 
   const targetFps = isHighActivity ? 60 : 30;
   const frameIntervalMs = 1000 / targetFps;
@@ -2433,7 +2495,7 @@ function animate(currentTime = 0) {
       : (vrmAnimator?.zoneReactionTimer > 0 && vrmAnimator?.zoneReaction)
       ? vrmAnimator.zoneReaction
       : backendState;
-  morphController.update(dt, morphState, smoothLevel, audioFrame, isBlink);
+  morphController.update(dt, morphState, smoothLevel, audioFrame, isBlink, vrmAnimator?.face?.output || null);
   renderer.render(scene, camera);
 }
 

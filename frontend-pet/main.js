@@ -9,8 +9,9 @@ const { app, BrowserWindow, dialog, globalShortcut, ipcMain, screen } = require(
 app.commandLine.appendSwitch("disable-gpu-shader-disk-cache");
 app.commandLine.appendSwitch("no-sandbox");
 
-const PET_WIDTH = 800;
-const PET_HEIGHT = 760;
+const PET_WIDTH = 460;
+const PET_HEIGHT = 540;
+const TASKBAR_MARGIN = 6;
 const PROJECT_ROOT = path.resolve(__dirname, "..");
 const SETTINGS_PATH = path.join(PROJECT_ROOT, "sora_settings.json");
 
@@ -64,7 +65,7 @@ const PACK_STATE_NAMES = [
 function formatAvatarLabel(filename) {
   return filename
     .replace(/\.model3\.json$/i, "")
-    .replace(/\.(vrm|glb|fbx|png|webp|gif|jpg|jpeg|json)$/i, "")
+    .replace(/\.(vrm|glb|fbx|blend|png|webp|gif|jpg|jpeg|json)$/i, "")
     .replace(/[_-]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -84,6 +85,75 @@ function findFilesByExt(dir, exts, maxDepth = 4, depth = 0) {
     }
   } catch {}
   return out;
+}
+
+function findBlenderExecutable() {
+  const candidates = ["blender"];
+  if (process.platform === "win32") {
+    const baseDirs = ["C:\\Program Files\\Blender Foundation", "C:\\Program Files (x86)\\Blender Foundation"];
+    for (const bd of baseDirs) {
+      try {
+        if (!fs.existsSync(bd)) continue;
+        const dirs = fs.readdirSync(bd, { withFileTypes: true }).filter((d) => d.isDirectory()).sort((a, b) => b.name.localeCompare(a.name));
+        for (const d of dirs) {
+          const exe = path.join(bd, d.name, "blender.exe");
+          if (fs.existsSync(exe)) candidates.unshift(exe);
+        }
+      } catch {}
+    }
+  }
+  return candidates;
+}
+
+function convertBlendToGlb(blendPath) {
+  return new Promise((resolve) => {
+    try {
+      const stat = fs.statSync(blendPath);
+      const cacheDir = path.resolve(PROJECT_ROOT, "avatars", "_blend_cache");
+      fs.mkdirSync(cacheDir, { recursive: true });
+      const base = path.basename(blendPath, ".blend").replace(/[^\w.-]+/g, "_");
+      const outGlb = path.join(cacheDir, `${base}_${Math.floor(stat.mtimeMs)}.glb`);
+      if (fs.existsSync(outGlb) && fs.statSync(outGlb).size > 256) {
+        resolve({ ok: true, glbPath: outGlb, cached: true });
+        return;
+      }
+
+      const pyScript = [
+        "import bpy, sys",
+        "bpy.ops.wm.read_factory_settings(use_empty=True)",
+        "bpy.ops.wm.open_mainfile(filepath=sys.argv[-2])",
+        "bpy.ops.export_scene.gltf(filepath=sys.argv[-1], export_format='GLB', export_morph=True, export_skins=True, export_apply=True)",
+      ].join("; ");
+
+      const candidates = findBlenderExecutable();
+      const tryNext = (idx) => {
+        if (idx >= candidates.length) {
+          resolve({
+            ok: false,
+            error: "No se encontró Blender CLI para convertir .blend automáticamente. Exporta a .glb/.fbx o instala Blender.",
+          });
+          return;
+        }
+        execFile(
+          candidates[idx],
+          ["--background", "--python-expr", pyScript, "--", blendPath, outGlb],
+          { cwd: PROJECT_ROOT, windowsHide: true, timeout: 120000 },
+          (err, _stdout, stderr) => {
+            if (!err && fs.existsSync(outGlb) && fs.statSync(outGlb).size > 256) {
+              resolve({ ok: true, glbPath: outGlb, cached: false });
+            } else if (err && err.code === "ENOENT") {
+              tryNext(idx + 1);
+            } else {
+              resolve({ ok: false, error: stderr || err?.message || "Fallo al exportar .blend a .glb" });
+            }
+          }
+        );
+      };
+      tryNext(0);
+    } catch (err) {
+      resolve({ ok: false, error: err.message });
+    }
+  });
 }
 
 function runUnityPackageExtractor(pkgPath, destDir) {
@@ -154,6 +224,7 @@ function scanVrmFiles(dir) {
     for (const entry of entries) {
       const fullPath = path.join(dir, entry.name);
       if (entry.isDirectory()) {
+        if (entry.name === "_blend_cache" || entry.name === "node_modules" || entry.name === ".git") continue;
         results = results.concat(scanVrmFiles(fullPath));
       } else {
         const ext = path.extname(entry.name).toLowerCase();
@@ -177,6 +248,13 @@ function scanVrmFiles(dir) {
             filename: entry.name,
             path: fullPath,
             kind: "fbx",
+          });
+        } else if (ext === ".blend") {
+          results.push({
+            name: `${formatAvatarLabel(entry.name)} (Blender .blend)`,
+            filename: entry.name,
+            path: fullPath,
+            kind: "blend",
           });
         } else if (IMAGE_2D_EXTS.has(ext) && !isUnityAssetsTree) {
           results.push({
@@ -383,7 +461,7 @@ function createControlWindow() {
 function createPetWindow() {
   const { workArea } = screen.getPrimaryDisplay();
   const posX = Math.round(workArea.x + workArea.width - PET_WIDTH - 16);
-  const posY = Math.round(workArea.y + workArea.height - PET_HEIGHT);
+  const posY = Math.round(workArea.y + workArea.height - PET_HEIGHT - TASKBAR_MARGIN);
 
   petWindow = new BrowserWindow({
     width: PET_WIDTH,
@@ -404,7 +482,7 @@ function createPetWindow() {
     },
   });
 
-  petWindow.setAlwaysOnTop(true, "screen-saver");
+  petWindow.setAlwaysOnTop(true, "floating");
   petWindow.setIgnoreMouseEvents(true, { forward: true });
   petWindow.loadFile(path.join(__dirname, "index.html"));
 
@@ -481,6 +559,39 @@ app.whenReady().then(() => {
     }
   });
 
+  // Rastreo suave del cursor en toda la pantalla para que la mirada VTuber/3D siga el puntero con precisión
+  let lastTrackedCursorX = -99999;
+  let lastTrackedCursorY = -99999;
+  let lastTrackedWinX = -99999;
+  let lastTrackedWinY = -99999;
+  const cursorTrackInterval = setInterval(() => {
+    if (!petWindow || petWindow.isDestroyed() || !petWindow.isVisible()) return;
+    try {
+      const pt = screen.getCursorScreenPoint();
+      const b = petWindow.getBounds();
+      if (
+        Math.abs(pt.x - lastTrackedCursorX) >= 2 ||
+        Math.abs(pt.y - lastTrackedCursorY) >= 2 ||
+        Math.abs(b.x - lastTrackedWinX) >= 2 ||
+        Math.abs(b.y - lastTrackedWinY) >= 2
+      ) {
+        lastTrackedCursorX = pt.x;
+        lastTrackedCursorY = pt.y;
+        lastTrackedWinX = b.x;
+        lastTrackedWinY = b.y;
+        petWindow.webContents.send("cursor-screen-pos", {
+          cursorX: pt.x,
+          cursorY: pt.y,
+          winX: b.x,
+          winY: b.y,
+          winW: b.width,
+          winH: b.height,
+        });
+      }
+    } catch {}
+  }, 33);
+  app.on("before-quit", () => clearInterval(cursorTrackInterval));
+
   ipcMain.on("move-pet-window", (_e, { dx, dy }) => {
     if (petWindow && !petWindow.isDestroyed()) {
       if (dropAnimInterval) {
@@ -491,8 +602,8 @@ app.whenReady().then(() => {
       const display = screen.getDisplayNearestPoint({ x: curX, y: curY });
       const workArea = display.workArea;
 
-      // El suelo físico es exactamente la barra de tareas de Windows (borde inferior de workArea)
-      const floorY = Math.round(workArea.y + workArea.height - PET_HEIGHT);
+      // El suelo físico es exactamente la barra de tareas de Windows (con margen de seguridad DPI)
+      const floorY = Math.round(workArea.y + workArea.height - PET_HEIGHT - TASKBAR_MARGIN);
       const minY = Math.round(workArea.y);
 
       // Limitar X dentro de la pantalla permitiendo un margen cómodo a los lados
@@ -517,7 +628,7 @@ app.whenReady().then(() => {
     const [curX, curY] = petWindow.getPosition();
     const display = screen.getDisplayNearestPoint({ x: curX, y: curY });
     const workArea = display.workArea;
-    const floorY = Math.round(workArea.y + workArea.height - PET_HEIGHT);
+    const floorY = Math.round(workArea.y + workArea.height - PET_HEIGHT - TASKBAR_MARGIN);
 
     // Si ya está apoyada en la barra de tareas, asegurar posición exacta y salir
     if (curY >= floorY) {
@@ -610,10 +721,10 @@ app.whenReady().then(() => {
 
   ipcMain.handle("pick-vrm-model", async () => {
     const res = await dialog.showOpenDialog(controlWindow, {
-      title: "Selecciona un modelo 3D (.vrm/.glb/.fbx), Live2D (.model3.json) o 2D (.png/.webp/.gif)",
+      title: "Selecciona un modelo 3D (.vrm/.glb/.fbx/.blend), Live2D (.model3.json) o 2D (.png/.webp/.gif)",
       filters: [
-        { name: "Todos los Avatares", extensions: ["vrm", "glb", "fbx", "png", "webp", "gif", "jpg", "json"] },
-        { name: "Modelos 3D (VRM / GLB / FBX)", extensions: ["vrm", "glb", "fbx"] },
+        { name: "Todos los Avatares", extensions: ["vrm", "glb", "fbx", "blend", "png", "webp", "gif", "jpg", "json"] },
+        { name: "Modelos 3D (VRM / GLB / FBX / Blender)", extensions: ["vrm", "glb", "fbx", "blend"] },
         { name: "Modelo Live2D (.model3.json)", extensions: ["json"] },
         { name: "Avatar 2D / PNGTuber", extensions: ["png", "webp", "gif", "jpg", "json"] },
       ],
@@ -720,6 +831,14 @@ app.whenReady().then(() => {
 
   ipcMain.handle("load-3d-asset-info", async (_e, filePath) => {
     if (!filePath || !fs.existsSync(filePath)) return null;
+    let resolvedFilePath = filePath;
+    if (path.extname(filePath).toLowerCase() === ".blend") {
+      const conv = await convertBlendToGlb(filePath);
+      if (!conv.ok) {
+        return { url: null, ext: ".blend", error: conv.error, textureMap: {}, materialMap: {} };
+      }
+      resolvedFilePath = conv.glbPath;
+    }
     const modelDir = path.dirname(filePath);
     // Buscar raíz de paquete (subir hasta 4 niveles sin salir de avatars/) para indexar texturas y materiales
     let searchRoot = modelDir;
@@ -784,8 +903,8 @@ app.whenReady().then(() => {
     }
 
     return {
-      url: pathToFileURL(filePath).href,
-      ext: path.extname(filePath).toLowerCase(),
+      url: pathToFileURL(resolvedFilePath).href,
+      ext: path.extname(resolvedFilePath).toLowerCase(),
       textureMap,
       materialMap,
     };
@@ -818,12 +937,80 @@ app.whenReady().then(() => {
   ipcMain.handle("load-live2d-model", (_e, filePath) => {
     if (!filePath || !fs.existsSync(filePath)) return { ok: false, error: "Archivo .model3.json no encontrado." };
     const corePath = path.join(__dirname, "vendor", "live2dcubismcore.min.js");
+    const modelDir = path.dirname(filePath);
+    const catalog = {
+      paramLabels: {},
+      vtubeMappings: [],
+      extraExpressions: [],
+      extraMotions: [],
+      idleMotionFile: "",
+    };
+
+    try {
+      const siblingFiles = fs.readdirSync(modelDir, { withFileTypes: true }).filter((e) => e.isFile());
+      for (const entry of siblingFiles) {
+        const lower = entry.name.toLowerCase();
+        const full = path.join(modelDir, entry.name);
+        if (lower.endsWith(".cdi3.json")) {
+          try {
+            const cdi = JSON.parse(fs.readFileSync(full, "utf8"));
+            for (const p of cdi?.Parameters || []) {
+              if (p?.Id && p?.Name) catalog.paramLabels[p.Id] = String(p.Name).trim();
+            }
+          } catch {}
+        } else if (lower.endsWith(".vtube.json")) {
+          try {
+            const vts = JSON.parse(fs.readFileSync(full, "utf8"));
+            if (vts?.FileReferences?.IdleAnimation) {
+              catalog.idleMotionFile = String(vts.FileReferences.IdleAnimation);
+            }
+            for (const ps of vts?.ParameterSettings || []) {
+              if (ps?.OutputLive2D) {
+                catalog.vtubeMappings.push({
+                  name: ps.Name || "",
+                  input: ps.Input || "",
+                  output: ps.OutputLive2D,
+                  inMin: Number(ps.InputRangeLower ?? -1),
+                  inMax: Number(ps.InputRangeUpper ?? 1),
+                  outMin: Number(ps.OutputRangeLower ?? -1),
+                  outMax: Number(ps.OutputRangeUpper ?? 1),
+                });
+              }
+            }
+          } catch {}
+        } else if (lower.endsWith(".exp3.json")) {
+          try {
+            const expJson = JSON.parse(fs.readFileSync(full, "utf8"));
+            const expName = entry.name.replace(/\.exp3\.json$/i, "").trim();
+            if (Array.isArray(expJson?.Parameters) && expJson.Parameters.length > 0) {
+              catalog.extraExpressions.push({
+                name: expName,
+                file: entry.name,
+                parameters: expJson.Parameters.map((p) => ({
+                  id: p.Id,
+                  value: Number(p.Value) || 0,
+                  blend: p.Blend || "Add",
+                })),
+              });
+            }
+          } catch {}
+        } else if (lower.endsWith(".motion3.json")) {
+          catalog.extraMotions.push({
+            name: entry.name.replace(/\.motion3\.json$/i, "").trim(),
+            file: entry.name,
+            url: pathToFileURL(full).href,
+          });
+        }
+      }
+    } catch {}
+
     return {
       ok: true,
       path: filePath,
       url: pathToFileURL(filePath).href,
       coreInstalled: fs.existsSync(corePath),
       coreUrl: pathToFileURL(corePath).href,
+      catalog,
     };
   });
 
