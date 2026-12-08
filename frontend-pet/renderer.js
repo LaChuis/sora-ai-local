@@ -54,6 +54,7 @@ let wsConnected = false;
 let activeWs = null;
 let audioLevel = 0;
 let smoothLevel = 0;
+let ttsActive = false;
 const audioEnvelope = new AudioEnvelope();
 const userEnvelope = new AudioEnvelope({
   attack: 0.03,
@@ -1301,6 +1302,13 @@ function connectWebSocket() {
       window.petAPI?.notifyWsEvent?.(data);
 
       const hasAudioLevel = typeof data.nivel === "number";
+      if (typeof data.tts_active === "boolean") {
+        ttsActive = data.tts_active;
+        if (!ttsActive) audioLevel = 0;
+      } else if (hasAudioLevel) {
+        // Compatibilidad con paquetes de audio de versiones anteriores del backend.
+        ttsActive = data.nivel > 0.01;
+      }
       if (hasAudioLevel) {
         audioLevel = data.nivel;
         lastAudioPacketAt = performance.now();
@@ -1312,6 +1320,11 @@ function connectWebSocket() {
       if (typeof data.nivel_usuario === "number") {
         userLevel = data.nivel_usuario;
         lastUserAudioPacketAt = performance.now();
+      }
+
+      if (data.estado === "idle" || data.estado === "escuchando") {
+        audioLevel = 0;
+        ttsActive = false;
       }
 
       if (data.estado === "companion_state" && typeof data.afecto === "number") {
@@ -1366,6 +1379,7 @@ function connectWebSocket() {
     wsConnected = false;
     backendState = "idle";
     audioLevel = 0;
+    ttsActive = false;
     if (activeWs === ws) activeWs = null;
     updateStateUI();
     setTimeout(connectWebSocket, 2000);
@@ -2247,6 +2261,7 @@ function animate(currentTime = 0) {
     isPointerDown ||
     isDraggingAvatar ||
     audioLevel > 0.01 ||
+    ttsActive ||
     backendState === "hablando" ||
     EXPRESSIVE_EMOTION_STATES.has(backendState) ||
     vrmAnimator?.appearTimer > 0 ||
@@ -2297,12 +2312,16 @@ function animate(currentTime = 0) {
   if (!isTestVoiceActive && audioLevel > 0 && performance.now() - lastAudioPacketAt > 240) {
     audioLevel = Math.max(0, audioLevel - dt * 4.5);
   }
+  if (ttsActive && performance.now() - lastAudioPacketAt > 500) {
+    ttsActive = false;
+    audioLevel = 0;
+  }
 
   // Suavizado de nivel de voz permitiendo que Capa 3 (voz + lip-sync) funcione sobre cualquier emoción activa
   const targetLevel =
     audioLevel > 0.01
       ? audioLevel
-      : backendState === "hablando"
+      : ttsActive
       ? 0.18 + Math.abs(Math.sin(elapsed * 11.5)) * 0.34
       : 0;
 

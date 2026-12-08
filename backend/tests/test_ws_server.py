@@ -49,10 +49,12 @@ class TestPetWebSocketServer(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(msg["nivel"], 0.5)
 
                 # 3. broadcast_extra mantiene estado=None sin pisar _current_state
-                await srv.broadcast_extra(nivel_usuario=0.33)
+                await srv.broadcast_extra(nivel_usuario=0.33, nivel=0.0, tts_active=False)
                 extra = json.loads(await asyncio.wait_for(ws.recv(), timeout=2.0))
                 self.assertIsNone(extra["estado"])
                 self.assertEqual(extra["nivel_usuario"], 0.33)
+                self.assertEqual(extra["nivel"], 0.0)
+                self.assertFalse(extra["tts_active"])
                 self.assertEqual(srv._current_state, "hablando")
 
                 # 4. Mensaje no-JSON no tumba el servidor; luego comando JSON válido sí llega

@@ -227,7 +227,7 @@ async def run_assistant() -> None:
         elif action == "probar_voz":
             sample = str(data.get("texto", "Hola, así suena mi voz actual. ¿Qué te parece?")).strip()
             if sample:
-                asyncio.create_task(tts.speak(sample))
+                asyncio.create_task(play_voice_preview(sample))
         elif action == "gaming":
             gaming_mode = bool(data.get("activo", False))
             if gaming_mode:
@@ -280,10 +280,10 @@ async def run_assistant() -> None:
     ws_server = PetWebSocketServer(config.ws, on_client_command=on_client_command)
 
     async def on_audio_level(level: float, onset: bool = False) -> None:
-        await ws_server.broadcast_state(
-            "hablando",
+        await ws_server.broadcast_extra(
             nivel=round(level, 3),
             onset=bool(onset),
+            tts_active=level > 0.01,
         )
 
     tts = PiperTTSEngine(config.tts, loop=loop, on_audio_level=on_audio_level)
@@ -297,6 +297,14 @@ async def run_assistant() -> None:
     tools.publish_state = publish_state
 
     turn_lock = asyncio.Lock()
+
+    async def play_voice_preview(sample: str) -> None:
+        async with turn_lock:
+            await ws_server.broadcast_state("hablando")
+            try:
+                await tts.speak(sample)
+            finally:
+                await ws_server.broadcast_state("idle")
 
     async def process_user_turn(user_text: str, source: str = "voz") -> str:
         nonlocal awaiting_command, speech_started_in_window, mic_muted, restore_mute_after_turn, coworker_continuous_mic
@@ -467,6 +475,7 @@ async def run_assistant() -> None:
             finally:
                 if stt is not None and not mic_muted and not gaming_mode:
                     stt.set_microphone(True)
+                await ws_server.broadcast_state("idle")
 
     confirmations.on_prompt = on_confirmation_prompt
 
