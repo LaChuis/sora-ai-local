@@ -92,3 +92,6 @@ Para verificar memoria, recordatorios, atajos rápidos, confirmaciones y WebSock
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s backend\tests -v
 ```
+Para descargar los modelos 3D y 2D optimizados solcitar acceso al drive
+
+https://drive.google.com/drive/folders/1CNwgHVj53orBIW22ZWH3DBU1nIH8DXxy?usp=sharing
