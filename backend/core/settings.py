@@ -12,6 +12,51 @@ from core.environment import detect_hardware_profile, find_first_installed_piper
 
 logger = logging.getLogger(__name__)
 
+# Modelos retirados por licencia no comercial o por nombre de tag incorrecto.
+_LEGACY_TEXT_MODELS = {
+    "qwen2.5:0.5b",
+    "qwen2.5:1.5b",
+    "qwen2.5:3b",
+    "qwen2.5:7b",
+    "qwen2.5:14b",
+}
+_LEGACY_VISION_MODELS = {
+    "qwen2.5-vl:3b",
+    "qwen2.5-vl:7b",
+    "qwen2.5vl:3b",
+}
+
+
+def _migrate_legacy_settings(settings: dict[str, Any], defaults: dict[str, Any]) -> bool:
+    """Sustituye modelos retirados y contextos insuficientes por los valores actuales.
+
+    Devuelve True si se modificó algún valor.
+    """
+    changed = False
+    ollama = settings.get("ollama")
+    if isinstance(ollama, dict):
+        for key in ("router_model", "model", "heavy_model"):
+            if str(ollama.get(key, "")) in _LEGACY_TEXT_MODELS:
+                ollama[key] = defaults["ollama"][key]
+                changed = True
+        if str(ollama.get("vision_model", "")) in _LEGACY_VISION_MODELS:
+            ollama["vision_model"] = defaults["ollama"]["vision_model"]
+            changed = True
+        # P0-4 de la auditoría: tools + system superan 4.096 tokens de contexto.
+        if int(ollama.get("num_ctx", 0) or 0) < 6144:
+            ollama["num_ctx"] = defaults["ollama"]["num_ctx"]
+            changed = True
+
+    architect = settings.get("architect")
+    if isinstance(architect, dict):
+        if str(architect.get("local_model", "")) in _LEGACY_TEXT_MODELS:
+            architect["local_model"] = defaults["architect"]["local_model"]
+            changed = True
+
+    if changed:
+        settings["schema_version"] = 3
+    return changed
+
 
 def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     merged = copy.deepcopy(base)
@@ -29,7 +74,7 @@ def build_default_settings(base_dir: Path) -> dict[str, Any]:
     default_voice = find_first_installed_piper_voice(piper_dir)
 
     return {
-        "schema_version": 1,
+        "schema_version": 3,
         "hardware": {
             "tier": hw.tier,
             "gpu_name": hw.gpu_name,
@@ -46,6 +91,7 @@ def build_default_settings(base_dir: Path) -> dict[str, Any]:
             "keep_alive": "5m",
             "timeout_seconds": 180.0,
             "max_history_messages": 6,
+            "think": False,
         },
         "architect": {
             "mode": "local_ollama",
@@ -54,6 +100,7 @@ def build_default_settings(base_dir: Path) -> dict[str, Any]:
             "api_base_url": "https://api.deepseek.com/v1",
             "api_model": "deepseek-reasoner",
             "api_key_env": "DEEPSEEK_API_KEY",
+            "think": False,
         },
         "stt": {
             "model": hw.recommended_stt_model,
@@ -127,7 +174,19 @@ def load_or_create_settings(project_root: Path, base_dir: Path) -> dict[str, Any
     try:
         raw = json.loads(settings_path.read_text(encoding="utf-8"))
         if isinstance(raw, dict):
-            return _deep_merge(defaults, raw)
+            merged = _deep_merge(defaults, raw)
+            if _migrate_legacy_settings(merged, defaults):
+                logger.info(
+                    "Configuración migrada a modelos/contexto actuales (%s / %s, num_ctx=%s).",
+                    merged["ollama"]["model"],
+                    merged["ollama"]["vision_model"],
+                    merged["ollama"]["num_ctx"],
+                )
+                try:
+                    save_settings(project_root, merged)
+                except OSError as exc:
+                    logger.warning("No se pudo guardar la migración de %s: %s", settings_path.name, exc)
+            return merged
     except (OSError, json.JSONDecodeError) as exc:
         logger.warning("Error leyendo %s (%s); usando valores autodetectados.", settings_path, exc)
     return defaults

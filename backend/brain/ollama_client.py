@@ -78,7 +78,13 @@ class OllamaClient:
 
         data: dict[str, Any] = resp.json()
         installed = {m.get("name", "") for m in data.get("models", [])}
-        for model_name in (self.cfg.model, self.cfg.heavy_model):
+        required_models = (
+            self.cfg.router_model,
+            self.cfg.model,
+            self.cfg.heavy_model,
+            self.cfg.vision_model,
+        )
+        for model_name in dict.fromkeys(required_models):
             if model_name not in installed and f"{model_name}:latest" not in installed:
                 logger.warning(
                     "Modelo '%s' no encontrado en Ollama (%s). Ejecuta: ollama pull %s",
@@ -94,6 +100,7 @@ class OllamaClient:
                 json={
                     "model": self.cfg.model,
                     "keep_alive": self.cfg.keep_alive,
+                    "think": self.cfg.think,
                     "options": {"num_ctx": self.cfg.num_ctx},
                     "messages": [],
                 },
@@ -126,6 +133,7 @@ class OllamaClient:
             "model": model,
             "stream": False,
             "keep_alive": self.cfg.keep_alive,
+            "think": self.cfg.think,
             "options": {"num_ctx": self.cfg.num_ctx},
             "messages": messages,
         }
@@ -155,6 +163,7 @@ class OllamaClient:
             "model": self.cfg.model,
             "stream": True,
             "keep_alive": self.cfg.keep_alive,
+            "think": self.cfg.think,
             "options": {"num_ctx": self.cfg.num_ctx},
             "messages": [system_msg, *self._history],
         }

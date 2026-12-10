@@ -1,7 +1,7 @@
 {
   "name": "asistente-frontend-pet",
   "version": "1.0.0",
-  "description": "Mascota 2D transparente de escritorio en Electron para el asistente local",
+  "description": "Avatar 3D/2D de escritorio en Electron para el asistente local Sora",
   "main": "main.js",
   "scripts": {
     "start": "electron ."

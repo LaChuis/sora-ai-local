@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 import tempfile
 import unittest
@@ -111,6 +112,52 @@ class TestSettingsAndDomainFiltering(unittest.TestCase):
 
             blocked = tools.execute("ejecutar_comando", {"comando": "echo ok"})
             self.assertIn("desactivada", blocked.lower())
+
+    def test_phase0_model_and_thinking_defaults(self) -> None:
+        hw = detect_hardware_profile()
+        self.assertTrue(hw.recommended_ollama_model.startswith("qwen3:"))
+        self.assertTrue(hw.recommended_vision_model.startswith("qwen2.5vl:"))
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            base = Path(tmp)
+            cfg = load_or_create_settings(base, base)
+            ollama = cfg["ollama"]
+            architect = cfg["architect"]
+            self.assertTrue(str(ollama["model"]).startswith("qwen3:"))
+            self.assertTrue(str(ollama["router_model"]).startswith("qwen3:"))
+            self.assertTrue(str(architect["local_model"]).startswith("qwen3:"))
+            self.assertFalse(bool(ollama["think"]))
+            self.assertFalse(bool(architect["think"]))
+            self.assertGreaterEqual(int(ollama["num_ctx"]), 6144)
+
+    def test_legacy_models_are_migrated(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            base = Path(tmp)
+            legacy = {
+                "schema_version": 1,
+                "ollama": {
+                    "router_model": "qwen2.5:3b",
+                    "model": "qwen2.5:3b",
+                    "heavy_model": "qwen2.5:7b",
+                    "vision_model": "qwen2.5-vl:7b",
+                    "num_ctx": 4096,
+                },
+                "architect": {"local_model": "qwen2.5:3b"},
+            }
+            (base / "sora_settings.json").write_text(
+                json.dumps(legacy), encoding="utf-8"
+            )
+            cfg = load_or_create_settings(base, base)
+            self.assertEqual(cfg["schema_version"], 3)
+            for key in ("router_model", "model", "heavy_model"):
+                self.assertTrue(str(cfg["ollama"][key]).startswith("qwen3:"))
+            self.assertTrue(str(cfg["ollama"]["vision_model"]).startswith("qwen2.5vl:"))
+            self.assertTrue(str(cfg["architect"]["local_model"]).startswith("qwen3:"))
+            self.assertGreaterEqual(int(cfg["ollama"]["num_ctx"]), 6144)
+
+            saved = json.loads((base / "sora_settings.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved["ollama"]["model"], cfg["ollama"]["model"])
+            self.assertEqual(saved["schema_version"], 3)
 
     def test_wake_chime_and_tts_fallback(self) -> None:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:

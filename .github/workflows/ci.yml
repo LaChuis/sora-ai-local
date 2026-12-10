@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  static:
+    name: Sintaxis y estructura
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compilar backend
+        run: python -m compileall -q backend scripts
+
+      - name: Configurar Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Revisar sintaxis JavaScript
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem frontend-pet -Recurse -Filter *.js -File |
+            Where-Object { $_.FullName -notmatch 'node_modules|vendor' }
+          $failed = 0
+          foreach ($file in $files) {
+            node --check $file.FullName
+            if ($LASTEXITCODE -ne 0) {
+              Write-Error "Fallo de sintaxis: $($file.FullName)"
+              $failed++
+            }
+          }
+          Write-Host "Archivos JS revisados: $($files.Count), fallos: $failed"
+          if ($failed -gt 0) { exit 1 }
+
+      - name: Verificar modelos retirados
+        shell: pwsh
+        run: |
+          $hits = Select-String -Path README.md, ARQUITECTURA.md, frontend-pet/control.js, frontend-pet/control.html -Pattern 'qwen2\.5:'
+          if ($hits) {
+            $hits | ForEach-Object { Write-Host "$($_.Path):$($_.LineNumber): $($_.Line)" }
+            Write-Error "Se encontraron referencias a modelos retirados (qwen2.5)"
+            exit 1
+          }
+          Write-Host "Sin referencias a modelos retirados en documentación y panel."
+
+  tests:
+    name: Tests del backend
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r backend/requirements.txt
+
+      - name: Ejecutar tests
+        run: python -m unittest discover -s backend/tests -v

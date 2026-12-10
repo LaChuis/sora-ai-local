@@ -67,6 +67,7 @@ class ArchitectBrain:
             "model": self.cfg.local_model,
             "stream": False,
             "keep_alive": self.cfg.keep_alive,
+            "think": self.cfg.think,
             "options": {"num_ctx": 4096},
             "messages": [
                 {"role": "system", "content": _ARCHITECT_SYSTEM},

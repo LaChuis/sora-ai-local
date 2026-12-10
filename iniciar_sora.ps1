@@ -1,6 +1,6 @@
 # =====================================================================
 #  Sora AI Local - Lanzador Unificado (PowerShell)
-#  Inicia Ollama + Mascota 3D VRM (Electron) + Backend Python (Voz y STT)
+#  Inicia Ollama + Avatar 3D/2D (Electron) + Backend Python (Voz y STT)
 # =====================================================================
 
 $ErrorActionPreference = "Stop"
@@ -44,24 +44,28 @@ if (-not $ollamaUp) {
 }
 Write-Host "[OK] Ollama activo y listo." -ForegroundColor Green
 
-# 2. Iniciar Mascota 3D VRM en Electron
-Get-Process -Name electron -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+# 2. Validar frontend y backend antes de lanzar nada
 $electronExe = Join-Path $ProjectRoot "frontend-pet\node_modules\electron\dist\electron.exe"
 if (-not (Test-Path $electronExe)) {
     Write-Error "No se encontró Electron en frontend-pet\node_modules. Ejecuta 'npm install' en frontend-pet."
     exit 1
 }
 
-Write-Host "[2/3] Iniciando avatar 3D y Panel de Control..." -ForegroundColor Yellow
-$petProc = Start-Process -FilePath $electronExe -ArgumentList "." -WorkingDirectory "$ProjectRoot\frontend-pet" -PassThru
-
-# 3. Iniciar Backend Python (WebSocket + Piper TTS + Whisper STT + Agente)
 $pythonExe = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
 if (-not (Test-Path $pythonExe)) {
-    Write-Error "No se encontró el entorno virtual en .venv\Scripts\python.exe."
+    Write-Error "No se encontró el entorno virtual en .venv\Scripts\python.exe. Ejecuta 'py -3.12 -m venv .venv' e instala backend\requirements.txt."
     exit 1
 }
 
+# 3. Iniciar avatar y Panel de Control
+Get-Process -Name electron -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and $_.Path.StartsWith($ProjectRoot, [System.StringComparison]::OrdinalIgnoreCase) } |
+    Stop-Process -Force -ErrorAction SilentlyContinue
+
+Write-Host "[2/3] Iniciando avatar y Panel de Control..." -ForegroundColor Yellow
+$petProc = Start-Process -FilePath $electronExe -ArgumentList "." -WorkingDirectory "$ProjectRoot\frontend-pet" -PassThru
+
+# 4. Iniciar Backend Python (WebSocket + Piper TTS + Whisper STT + Agente)
 Write-Host "[3/3] Iniciando Cerebro y Voz de Sora..." -ForegroundColor Green
 Write-Host "----------------------------------------------------------" -ForegroundColor DarkGray
 Write-Host "  * Habla diciendo: 'Hey Sora' o 'Sora'" -ForegroundColor White

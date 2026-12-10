@@ -52,9 +52,10 @@ class RoutingDecision:
 class SemanticRouter:
     """Clasifica la petición en Nivel 0 (<200ms) y genera filler de transición."""
 
-    def __init__(self, base_url: str, model: str, keep_alive: str = "15m") -> None:
+    def __init__(self, base_url: str, model: str, keep_alive: str = "15m", think: bool = False) -> None:
         self.model = model
         self.keep_alive = keep_alive
+        self.think = think
         self._client = httpx.AsyncClient(base_url=base_url, timeout=httpx.Timeout(12.0))
 
     async def close(self) -> None:
@@ -115,6 +116,7 @@ class SemanticRouter:
             "stream": False,
             "format": "json",
             "keep_alive": self.keep_alive,
+            "think": self.think,
             "options": {"num_ctx": 1024, "temperature": 0.1},
             "messages": [
                 {"role": "system", "content": _ROUTER_SYSTEM_PROMPT},

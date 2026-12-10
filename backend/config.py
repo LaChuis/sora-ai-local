@@ -14,6 +14,14 @@ PROJECT_ROOT = BASE_DIR.parent
 MODELS_DIR = BASE_DIR / "models"
 PIPER_MODELS_DIR = MODELS_DIR / "piper"
 
+try:
+    from dotenv import load_dotenv
+except ImportError:  # python-dotenv es opcional en tiempo de ejecución
+    load_dotenv = None  # type: ignore[assignment]
+
+if load_dotenv is not None:
+    load_dotenv(PROJECT_ROOT / ".env", override=False)
+
 
 def _load_settings() -> dict[str, Any]:
     return load_or_create_settings(PROJECT_ROOT, BASE_DIR)
@@ -43,14 +51,19 @@ class HardwareSummaryConfig:
 @dataclass(frozen=True)
 class OllamaConfig:
     base_url: str = os.environ.get("OLLAMA_BASE_URL", str(_OL.get("base_url", "http://127.0.0.1:11434")))
-    router_model: str = os.environ.get("SORA_ROUTER_MODEL", str(_OL.get("router_model", "qwen2.5:3b")))
-    model: str = os.environ.get("SORA_FAST_MODEL", str(_OL.get("model", "qwen2.5:3b")))
-    heavy_model: str = os.environ.get("SORA_HEAVY_MODEL", str(_OL.get("heavy_model", "qwen2.5:3b")))
-    vision_model: str = os.environ.get("SORA_VISION_MODEL", str(_OL.get("vision_model", "qwen2.5-vl:7b")))
+    router_model: str = os.environ.get("SORA_ROUTER_MODEL", str(_OL.get("router_model", "qwen3:4b")))
+    model: str = os.environ.get("SORA_FAST_MODEL", str(_OL.get("model", "qwen3:4b")))
+    heavy_model: str = os.environ.get("SORA_HEAVY_MODEL", str(_OL.get("heavy_model", "qwen3:4b")))
+    vision_model: str = os.environ.get("SORA_VISION_MODEL", str(_OL.get("vision_model", "qwen2.5vl:7b")))
     timeout_seconds: float = float(_OL.get("timeout_seconds", 180.0))
     keep_alive: str = os.environ.get("OLLAMA_KEEP_ALIVE", str(_OL.get("keep_alive", "5m")))
     num_ctx: int = int(os.environ.get("SORA_NUM_CTX", str(_OL.get("num_ctx", 4096))))
     max_history_messages: int = int(_OL.get("max_history_messages", 6))
+    think: bool = (
+        os.environ["OLLAMA_THINK"] == "1"
+        if "OLLAMA_THINK" in os.environ
+        else bool(_OL.get("think", False))
+    )
     system_prompt: str = (
         "Eres Sora, una asistente virtual personal 100% local que vive en el escritorio del usuario. "
         "Responde siempre en español natural, directo y breve (máximo 2 o 3 frases cortas cuando converses), "
@@ -61,11 +74,16 @@ class OllamaConfig:
 @dataclass(frozen=True)
 class ArchitectConfig:
     mode: str = os.environ.get("ARCHITECT_MODE", str(_AR.get("mode", "local_ollama")))
-    local_model: str = os.environ.get("ARCHITECT_LOCAL_MODEL", str(_AR.get("local_model", "qwen2.5:3b")))
+    local_model: str = os.environ.get("ARCHITECT_LOCAL_MODEL", str(_AR.get("local_model", "qwen3:4b")))
     keep_alive: str = str(_AR.get("keep_alive", "5m"))
     api_base_url: str = os.environ.get("ARCHITECT_API_URL", str(_AR.get("api_base_url", "https://api.deepseek.com/v1")))
     api_model: str = os.environ.get("ARCHITECT_API_MODEL", str(_AR.get("api_model", "deepseek-reasoner")))
     api_key_env: str = str(_AR.get("api_key_env", "DEEPSEEK_API_KEY"))
+    think: bool = (
+        os.environ["ARCHITECT_THINK"] == "1"
+        if "ARCHITECT_THINK" in os.environ
+        else bool(_AR.get("think", False))
+    )
 
 
 @dataclass(frozen=True)

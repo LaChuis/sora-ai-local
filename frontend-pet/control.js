@@ -853,7 +853,7 @@ document.getElementById("headphonesCheck")?.addEventListener("change", async (e)
 });
 
 document.getElementById("btnSaveSettings")?.addEventListener("click", async () => {
-  const modelName = (document.getElementById("cfgOllamaModel")?.value || "qwen2.5:3b").trim();
+  const modelName = (document.getElementById("cfgOllamaModel")?.value || "qwen3:4b").trim();
   const numCtx = parseInt(document.getElementById("cfgNumCtx")?.value || "4096", 10);
   const browserPref = document.getElementById("cfgBrowser")?.value || "auto";
   const partial = {

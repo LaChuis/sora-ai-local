@@ -100,6 +100,7 @@ async def run_assistant() -> None:
         base_url=config.ollama.base_url,
         model=config.ollama.router_model,
         keep_alive=config.ollama.keep_alive,
+        think=config.ollama.think,
     )
     orchestrator = CognitiveOrchestrator(
         router=router,

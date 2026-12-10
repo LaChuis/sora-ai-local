@@ -1,0 +1,7 @@
+# Dependencias opcionales de voz.
+# El motor por defecto es Piper y no requiere estos paquetes.
+# Instalación: .\.venv\Scripts\python.exe -m pip install -r backend\requirements-optional.txt
+
+edge-tts
+kokoro-onnx
+onnxruntime

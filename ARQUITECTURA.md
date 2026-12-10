@@ -108,6 +108,8 @@ Es el punto de composición del sistema. Crea y conecta:
 - `SpeechToTextListener`.
 - `SystemGuardian`.
 
+Modelos por defecto: `qwen3:4b` para router, conversación y arquitecto local; `qwen3:8b` en equipos con 8 GB o más de VRAM; `qwen2.5vl:7b` para visión. El razonamiento interno de Qwen3 se desactiva por defecto (`think=False`) para priorizar latencia de voz. El contexto se fija en 8192 tokens en equipos altos y 6144 en medios/eco para evitar el desbordamiento de tools + system prompt detectado en la auditoría (P0-4).
+
 También mantiene el estado de sesión:
 
 - `wake_word_enabled`.
@@ -244,7 +246,7 @@ Las herramientas pueden abrir programas, enviar teclas, escribir archivos y ejec
 - Las claves y contraseñas nunca deben entrar en el prompt o en la memoria persistente.
 - Las ejecuciones deben registrar herramienta, argumentos, duración y resultado.
 
-La confirmación interactiva todavía es una mejora pendiente.
+La confirmación interactiva ya está implementada para comandos peligrosos y acciones web sensibles. Sigue pendiente ampliarla a escritura de archivos, control fino de teclado/ratón y auditoría estructurada.
 
 ## 7. Audio
 
@@ -302,7 +304,7 @@ backend/memory/
 - Reglas para seleccionar herramientas.
 - Formato de respuesta con etiqueta emocional.
 
-Además de los recientes, busca por palabras clave los recuerdos relacionados con la petición actual. Las herramientas `buscar_recuerdos` y `olvidar_recuerdo` permiten consultar resultados con ID y eliminar un recuerdo concreto. Para bases grandes se recomienda evolucionar esta búsqueda a FTS5 o embeddings locales.
+Además de los recientes, busca por palabras clave los recuerdos relacionados con la petición actual. La búsqueda usa el índice FTS5 de SQLite (BM25) con fallback por coincidencia de palabras. Las herramientas `buscar_recuerdos` y `olvidar_recuerdo` permiten consultar resultados con ID y eliminar un recuerdo concreto.
 
 ### ReminderManager
 
@@ -582,9 +584,11 @@ Actualmente la validación debe complementarse con pruebas automatizadas. La sui
 
 ## 16. Riesgos conocidos
 
+- El WebSocket local no tiene autenticación ni validación de origen todavía (Fase 1).
 - El control de teclado y ratón depende del foco real de Windows.
 - La navegación autónoma puede encontrar interfaces cambiantes.
 - Los modelos pequeños pueden generar tool calls imperfectas.
+- Ollama puede ignorar `think=false` en `qwen3:4b` (su plantilla añade `<think>` siempre). En equipos medios se recomienda `qwen3:8b` o `qwen3:4b-instruct-2507`.
 - El análisis de pantalla puede consumir VRAM y memoria.
 - El RVC es experimental y actualmente no realiza una conversión real.
 - La lista de dependencias debe mantenerse alineada con los imports opcionales.
