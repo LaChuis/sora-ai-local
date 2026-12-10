@@ -1,0 +1,126 @@
+{
+  "generated_at": "2026-12-10T04:10:54.378709+00:00",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+  "results": [
+    {
+      "label": "ruff_json",
+      "command": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.audit-venv\\Scripts\\ruff.exe check backend --output-format json",
+      "returncode": 1,
+      "stdout_chars": 79965,
+      "stderr_chars": 0,
+      "out_file": "ruff.json",
+      "valid_json": true,
+      "error": null,
+      "started_at": "2026-12-10T04:05:52.970439+00:00",
+      "duration_s": 0.1
+    },
+    {
+      "label": "ruff_stats",
+      "command": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.audit-venv\\Scripts\\ruff.exe check backend --statistics",
+      "returncode": 1,
+      "stdout_chars": 645,
+      "stderr_chars": 0,
+      "out_file": "ruff_statistics.txt",
+      "valid_json": null,
+      "error": null,
+      "started_at": "2026-12-10T04:05:53.072436+00:00",
+      "duration_s": 0.1
+    },
+    {
+      "label": "bandit",
+      "command": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.audit-venv\\Scripts\\bandit.exe -r backend -f json -q",
+      "returncode": 1,
+      "stdout_chars": 52787,
+      "stderr_chars": 0,
+      "out_file": "bandit.json",
+      "valid_json": true,
+      "error": null,
+      "started_at": "2026-12-10T04:05:53.153820+00:00",
+      "duration_s": 1.7
+    },
+    {
+      "label": "pip_audit",
+      "command": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.audit-venv\\Scripts\\pip-audit.exe -r backend/requirements.txt -f json",
+      "returncode": 0,
+      "stdout_chars": 6886,
+      "stderr_chars": 31,
+      "out_file": "pip_audit.json",
+      "valid_json": true,
+      "error": null,
+      "started_at": "2026-12-10T04:05:54.844990+00:00",
+      "duration_s": 147.0
+    },
+    {
+      "label": "radon_cc",
+      "command": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.audit-venv\\Scripts\\radon.exe cc backend -s -a -j",
+      "returncode": 0,
+      "stdout_chars": 76934,
+      "stderr_chars": 0,
+      "out_file": "radon_cc.json",
+      "valid_json": true,
+      "error": null,
+      "started_at": "2026-12-10T04:08:21.889816+00:00",
+      "duration_s": 0.8
+    },
+    {
+      "label": "radon_mi",
+      "command": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.audit-venv\\Scripts\\radon.exe mi backend -s -j",
+      "returncode": 0,
+      "stdout_chars": 3525,
+      "stderr_chars": 0,
+      "out_file": "radon_mi.json",
+      "valid_json": true,
+      "error": null,
+      "started_at": "2026-12-10T04:08:22.650551+00:00",
+      "duration_s": 2.2
+    },
+    {
+      "label": "vulture",
+      "command": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.audit-venv\\Scripts\\vulture.exe backend --min-confidence 80",
+      "returncode": 3,
+      "stdout_chars": 391,
+      "stderr_chars": 0,
+      "out_file": "vulture.txt",
+      "valid_json": null,
+      "error": null,
+      "started_at": "2026-12-10T04:08:24.839530+00:00",
+      "duration_s": 0.6
+    },
+    {
+      "label": "semgrep",
+      "command": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.audit-venv\\Scripts\\semgrep.exe --config p/python --config p/security-audit --json --quiet --metrics off --exclude backend/tests --exclude audit backend",
+      "returncode": 0,
+      "stdout_chars": 6499,
+      "stderr_chars": 0,
+      "out_file": "semgrep.json",
+      "valid_json": true,
+      "error": null,
+      "started_at": "2026-12-10T04:08:25.493283+00:00",
+      "duration_s": 45.1
+    },
+    {
+      "label": "detect_secrets",
+      "command": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.audit-venv\\Scripts\\detect-secrets.exe scan --exclude-files package-lock\\.json",
+      "returncode": 0,
+      "stdout_chars": 3110,
+      "stderr_chars": 0,
+      "out_file": "detect_secrets.json",
+      "valid_json": true,
+      "error": null,
+      "started_at": "2026-12-10T04:09:10.632021+00:00",
+      "duration_s": 97.2
+    },
+    {
+      "label": "trufflehog",
+      "command": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.audit-venv\\Scripts\\trufflehog.exe --json --regex --entropy True --repo_path . file://.",
+      "returncode": 1,
+      "stdout_chars": 858343,
+      "stderr_chars": 0,
+      "out_file": "trufflehog.jsonl",
+      "valid_json": null,
+      "error": null,
+      "started_at": "2026-12-10T04:10:47.855232+00:00",
+      "duration_s": 6.5
+    }
+  ]
+}

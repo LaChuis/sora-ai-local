@@ -1,6 +1,7 @@
 # Entornos virtuales y Python
 .venv/
 venv/
+.audit-venv/
 __pycache__/
 *.pyc
 *.pyo
@@ -30,3 +31,7 @@ backend/memory/backup_*.json
 scratch/
 workspace/
 workspace_proyectos/
+
+# Métricas de ejecución de la auditoría (se generan en cada sesión)
+audit/metrics/turns.jsonl
+audit/metrics/turns_summary.json

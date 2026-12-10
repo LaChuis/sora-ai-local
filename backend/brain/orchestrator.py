@@ -13,6 +13,7 @@ from audio.filler_manager import FillerManager
 from brain.architect_client import ArchitectBrain
 from brain.ollama_client import OllamaClient, OllamaError
 from brain.semantic_router import RoutingDecision, SemanticRouter
+from core.telemetry import current as current_turn
 from memory.companion_store import CompanionStore
 from tools.fast_router import try_fast_intent
 from tools.local_tools import LocalTools
@@ -118,12 +119,18 @@ class CognitiveOrchestrator:
     ) -> str:
         """Procesa un turno completo minimizando silencios > 1s."""
         t0 = time.perf_counter()
+        metrics = current_turn()
 
         # 0. Atajo determinista (<5 ms)
         fast_reply = try_fast_intent(user_text, self.tools)
         if fast_reply is not None:
             logger.info("FastRouter (%.2fs): %s", time.perf_counter() - t0, fast_reply)
             visual_state, clean_fast = self._parse_emotion(fast_reply)
+            if metrics is not None:
+                metrics.route = "FAST"
+                metrics.router_source = "fast_intent"
+                metrics.router_ms = (time.perf_counter() - t0) * 1000.0
+                metrics.emotion = visual_state
             self._update_companion_affection(user_text, clean_fast)
             await publish_state(visual_state, clean_fast)
             await speak_text(clean_fast)
@@ -133,6 +140,11 @@ class CognitiveOrchestrator:
         t_router = time.perf_counter()
         decision: RoutingDecision = await self.router.classify(user_text)
         router_ms = (time.perf_counter() - t_router) * 1000.0
+        if metrics is not None:
+            metrics.route = decision.ruta_seleccionada
+            metrics.router_source = decision.origen
+            metrics.router_ms = router_ms
+            metrics.extra["tool_domains"] = decision.requiere_herramientas
         logger.info(
             "[PERF] Router Nivel 0 (%.0fms) -> %s (complejidad=%d, tools=%s)",
             router_ms,
@@ -161,6 +173,8 @@ class CognitiveOrchestrator:
                 raw_reply = await self.fast_brain.chat(user_text, tool_domains=decision.requiere_herramientas)
 
             visual_state, clean_reply = self._parse_emotion(raw_reply)
+            if metrics is not None:
+                metrics.emotion = visual_state
             self._update_companion_affection(user_text, clean_reply)
             # Publicar estado visual inmediato (< 50ms)
             await publish_state(visual_state, clean_reply)
@@ -259,6 +273,8 @@ class CognitiveOrchestrator:
             await asyncio.gather(filler_task, return_exceptions=True)
 
         visual_state, clean_final = self._parse_emotion(raw_final_reply)
+        if metrics is not None:
+            metrics.emotion = visual_state
         self._update_companion_affection(user_text, clean_final)
         logger.info(
             "Respuesta %s (%.2fs) [Emoción: %s]: %s",

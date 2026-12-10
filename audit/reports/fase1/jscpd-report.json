@@ -1,0 +1,713 @@
+{
+  "duplicates": [
+    {
+      "firstFile": {
+        "end": 154,
+        "endLoc": {
+          "column": 15,
+          "line": 154,
+          "position": 6379
+        },
+        "name": "brain\\ollama_client.py",
+        "start": 149,
+        "startLoc": {
+          "column": 8,
+          "line": 149,
+          "position": 6071
+        }
+      },
+      "format": "python",
+      "fragment": "        self._history.append({\"role\": \"user\", \"content\": user_text})\n        if len(self._history) > self.cfg.max_history_messages:\n            self._history = self._history[-self.cfg.max_history_messages :]\n\n        system_msg = {\"role\": \"system\", \"content\": self._get_system_prompt(user_text)}\n        payload = {",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 301,
+        "endLoc": {
+          "column": 17,
+          "line": 301,
+          "position": 13133
+        },
+        "name": "brain\\ollama_client.py",
+        "start": 296,
+        "startLoc": {
+          "column": 8,
+          "line": 296,
+          "position": 12823
+        }
+      },
+      "tokens": 62
+    },
+    {
+      "firstFile": {
+        "end": 72,
+        "endLoc": {
+          "column": 13,
+          "line": 72,
+          "position": 2674
+        },
+        "name": "server\\ws_server.py",
+        "start": 62,
+        "startLoc": {
+          "column": 46,
+          "line": 62,
+          "position": 2316
+        }
+      },
+      "format": "python",
+      "fragment": "        payload = json.dumps({\"estado\": estado, **extra}, ensure_ascii=False)\n        stale: list[ServerConnection] = []\n        for client in list(self._clients):\n            try:\n                await client.send(payload)\n            except websockets.ConnectionClosed:\n                stale.append(client)\n        for client in stale:\n            self._clients.discard(client)\n\n    async def broadcast_extra(self, **extra: Any) -> None:",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 11,
+      "secondFile": {
+        "end": 92,
+        "endLoc": {
+          "column": 13,
+          "line": 92,
+          "position": 3480
+        },
+        "name": "server\\ws_server.py",
+        "start": 82,
+        "startLoc": {
+          "column": 44,
+          "line": 82,
+          "position": 3122
+        }
+      },
+      "tokens": 64
+    },
+    {
+      "firstFile": {
+        "end": 1164,
+        "endLoc": {
+          "column": 96,
+          "line": 1164,
+          "position": 55408
+        },
+        "name": "tools\\local_tools.py",
+        "start": 1157,
+        "startLoc": {
+          "column": 53,
+          "line": 1157,
+          "position": 55052
+        }
+      },
+      "format": "python",
+      "fragment": "    def _write_file(self, relative_path: str, content: str) -> str:\n        rel = relative_path.strip().lstrip(\"/\\\\\")\n        if not rel:\n            return \"Ruta de archivo vacía.\"\n\n        target = (self.workspace_dir / rel).resolve()\n        if not target.is_relative_to(self.workspace_dir.resolve()):\n            return \"Acceso denegado: la ruta debe permanecer dentro del workspace de proyectos.\"",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 8,
+      "secondFile": {
+        "end": 1176,
+        "endLoc": {
+          "column": 96,
+          "line": 1176,
+          "position": 55967
+        },
+        "name": "tools\\local_tools.py",
+        "start": 1170,
+        "startLoc": {
+          "column": 38,
+          "line": 1170,
+          "position": 55613
+        }
+      },
+      "tokens": 55
+    },
+    {
+      "firstFile": {
+        "end": 186,
+        "endLoc": {
+          "column": 7,
+          "line": 186,
+          "position": 6421
+        },
+        "name": "anim\\avatar2d.js",
+        "start": 180,
+        "startLoc": {
+          "column": 8,
+          "line": 180,
+          "position": 6089
+        }
+      },
+      "format": "javascript",
+      "fragment": "    if (rect.width <= 0 || rect.height <= 0) return false;\n\n    const px = Math.floor(((clientX - rect.left) / rect.width) * this.canvas.width);\n    const py = Math.floor(((clientY - rect.top) / rect.height) * this.canvas.height);\n    if (px < 0 || py < 0 || px >= this.canvas.width || py >= this.canvas.height) return false;\n\n    try {",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 771,
+        "endLoc": {
+          "column": 9,
+          "line": 771,
+          "position": 28058
+        },
+        "name": "anim\\live2d.js",
+        "start": 765,
+        "startLoc": {
+          "column": 17,
+          "line": 765,
+          "position": 27724
+        }
+      },
+      "tokens": 100
+    },
+    {
+      "firstFile": {
+        "end": 114,
+        "endLoc": {
+          "column": 9,
+          "line": 114,
+          "position": 3803
+        },
+        "name": "anim\\face.js",
+        "start": 102,
+        "startLoc": {
+          "column": 26,
+          "line": 102,
+          "position": 3524
+        }
+      },
+      "format": "javascript",
+      "fragment": "    this.blinkPhase = null;\n    this.pendingBlink = -1;\n    this.eyeLidLeft = 0;\n    this.eyeLidRight = 0;\n\n    // --- Guino ---\n    this.wink = { side: null, timer: 0, duration: 0 };\n\n    // --- Mirada ---\n    this.gazeOffsetX = 0;\n    this.gazeOffsetY = 0;\n    this.saccade = null;\n    this.fixationTimer = this.rng.range(0.3, 1.2);",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 13,
+      "secondFile": {
+        "end": 182,
+        "endLoc": {
+          "column": 9,
+          "line": 182,
+          "position": 5441
+        },
+        "name": "anim\\face.js",
+        "start": 174,
+        "startLoc": {
+          "column": 48,
+          "line": 174,
+          "position": 5211
+        }
+      },
+      "tokens": 58
+    },
+    {
+      "firstFile": {
+        "end": 123,
+        "endLoc": {
+          "column": 19,
+          "line": 123,
+          "position": 4457
+        },
+        "name": "anim\\live2d.js",
+        "start": 104,
+        "startLoc": {
+          "column": 22,
+          "line": 104,
+          "position": 4090
+        }
+      },
+      "format": "javascript",
+      "fragment": "    this.paramsSmooth = {\n      angleX: 0,\n      angleY: 0,\n      angleZ: 0,\n      bodyX: 0,\n      bodyY: 0,\n      bodyZ: 0,\n      eyeBallX: 0,\n      eyeBallY: 0,\n      eyeLOpen: 1,\n      eyeROpen: 1,\n      eyeLSmile: 0,\n      eyeRSmile: 0,\n      browLY: 0,\n      browRY: 0,\n      browLForm: 0,\n      browRForm: 0,\n      cheek: 0,\n      mouthOpen: 0,\n      mouthForm: 0,",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 20,
+      "secondFile": {
+        "end": 151,
+        "endLoc": {
+          "column": 19,
+          "line": 151,
+          "position": 4973
+        },
+        "name": "anim\\live2d.js",
+        "start": 132,
+        "startLoc": {
+          "column": 23,
+          "line": 132,
+          "position": 4606
+        }
+      },
+      "tokens": 78
+    },
+    {
+      "firstFile": {
+        "end": 817,
+        "endLoc": {
+          "column": 47,
+          "line": 817,
+          "position": 29558
+        },
+        "name": "anim\\live2d.js",
+        "start": 810,
+        "startLoc": {
+          "column": 32,
+          "line": 810,
+          "position": 29222
+        }
+      },
+      "format": "javascript",
+      "fragment": "    const ps = this.paramsSmooth;\n\n    this._safeSet(\"ParamAngleX\", ps.angleX * cal.headXSign);\n    this._safeSet(\"ParamAngleY\", ps.angleY * cal.headYSign);\n    this._safeSet(\"ParamAngleZ\", ps.angleZ);\n    this._safeSet(\"ParamBodyAngleX\", ps.bodyX * cal.bodyXSign);\n    this._safeSet(\"ParamBodyAngleY\", ps.bodyY);\n    this._safeSet(\"ParamBodyAngleZ\", ps.bodyZ);",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 8,
+      "secondFile": {
+        "end": 857,
+        "endLoc": {
+          "column": 47,
+          "line": 857,
+          "position": 31463
+        },
+        "name": "anim\\live2d.js",
+        "start": 849,
+        "startLoc": {
+          "column": 32,
+          "line": 849,
+          "position": 31017
+        }
+      },
+      "tokens": 79
+    },
+    {
+      "firstFile": {
+        "end": 835,
+        "endLoc": {
+          "column": 12,
+          "line": 835,
+          "position": 30548
+        },
+        "name": "anim\\live2d.js",
+        "start": 830,
+        "startLoc": {
+          "column": 49,
+          "line": 830,
+          "position": 30333
+        }
+      },
+      "format": "javascript",
+      "fragment": "      if (!exp || !POSE_EXP_NAME_RX.test(expName)) continue;\n      for (const p of exp.parameters) {\n        if (OUTFIT_PROP_PARAM_RX.test(p.id)) continue;\n        const meta = this.paramMeta.get(p.id);\n        const defVal = meta ? meta.def : 0;\n        if (/armshidden|^pose/i.test(p.id)) {",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 887,
+        "endLoc": {
+          "column": 12,
+          "line": 887,
+          "position": 32865
+        },
+        "name": "anim\\live2d.js",
+        "start": 882,
+        "startLoc": {
+          "column": 14,
+          "line": 882,
+          "position": 32650
+        }
+      },
+      "tokens": 53
+    },
+    {
+      "firstFile": {
+        "end": 606,
+        "endLoc": {
+          "column": 92,
+          "line": 606,
+          "position": 19498
+        },
+        "name": "main.js",
+        "start": 597,
+        "startLoc": {
+          "column": 6,
+          "line": 597,
+          "position": 19021
+        }
+      },
+      "format": "javascript",
+      "fragment": "      if (dropAnimInterval) {\n        clearInterval(dropAnimInterval);\n        dropAnimInterval = null;\n      }\n      const [curX, curY] = petWindow.getPosition();\n      const display = screen.getDisplayNearestPoint({ x: curX, y: curY });\n      const workArea = display.workArea;\n\n      // El suelo físico es exactamente la barra de tareas de Windows (con margen de seguridad DPI)\n      const floorY = Math.round(workArea.y + workArea.height - PET_HEIGHT - TASKBAR_MARGIN);",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 10,
+      "secondFile": {
+        "end": 631,
+        "endLoc": {
+          "column": 90,
+          "line": 631,
+          "position": 20541
+        },
+        "name": "main.js",
+        "start": 623,
+        "startLoc": {
+          "column": 4,
+          "line": 623,
+          "position": 20180
+        }
+      },
+      "tokens": 73
+    },
+    {
+      "firstFile": {
+        "end": 435,
+        "endLoc": {
+          "column": 10,
+          "line": 435,
+          "position": 15556
+        },
+        "name": "renderer.js",
+        "start": 426,
+        "startLoc": {
+          "column": 68,
+          "line": 426,
+          "position": 15125
+        }
+      },
+      "format": "javascript",
+      "fragment": "      const neededWidth = Math.max(0.78 * scale, neededHeight * 0.95);\n      const distH = (neededHeight / 2) / Math.tan(vFovRad / 2);\n      const distW = (neededWidth / 2) / (Math.tan(vFovRad / 2) * aspect);\n      baseDist = Math.max(distH, distW);\n      const finalDist = baseDist / zoom;\n      const halfH = finalDist * Math.tan(vFovRad / 2);\n      centerY = targetBottom + halfH + offsetY;\n      camera.position.set(0, centerY, finalDist);\n      camera.lookAt(0, centerY, 0);\n    } else if (cameraMode === \"medium\") {",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 10,
+      "secondFile": {
+        "end": 449,
+        "endLoc": {
+          "column": 10,
+          "line": 449,
+          "position": 16353
+        },
+        "name": "renderer.js",
+        "start": 440,
+        "startLoc": {
+          "column": 98,
+          "line": 440,
+          "position": 15922
+        }
+      },
+      "tokens": 108
+    },
+    {
+      "firstFile": {
+        "end": 462,
+        "endLoc": {
+          "column": 6,
+          "line": 462,
+          "position": 16855
+        },
+        "name": "vrm_animator.js",
+        "start": 451,
+        "startLoc": {
+          "column": 4,
+          "line": 451,
+          "position": 16558
+        }
+      },
+      "format": "javascript",
+      "fragment": "    this.capabilities = {\n      hasSkirt: false,\n      hasLongHair: false,\n      hasAnimalEars: false,\n      hasTail: false,\n      hasCloth: false,\n      skirtJoints: [],\n      hairJoints: [],\n      clothJoints: [],\n      availableExpressions: new Set(),\n      customBlushName: null,\n    };",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 12,
+      "secondFile": {
+        "end": 531,
+        "endLoc": {
+          "column": 6,
+          "line": 531,
+          "position": 19021
+        },
+        "name": "vrm_animator.js",
+        "start": 520,
+        "startLoc": {
+          "column": 4,
+          "line": 520,
+          "position": 18724
+        }
+      },
+      "tokens": 53
+    },
+    {
+      "firstFile": {
+        "end": 1313,
+        "endLoc": {
+          "column": 32,
+          "line": 1313,
+          "position": 48277
+        },
+        "name": "vrm_animator.js",
+        "start": 1307,
+        "startLoc": {
+          "column": 71,
+          "line": 1307,
+          "position": 47993
+        }
+      },
+      "format": "javascript",
+      "fragment": "      targetX = this.roamStartX + dir * (minMove + Math.random() * 0.05);\n    }\n    this.roamTargetX = THREE.MathUtils.clamp(targetX, -this.roamMaxX, this.roamMaxX);\n    const dist = Math.abs(this.roamTargetX - this.roamStartX);\n    const stepDist = 0.075;\n    const steps = Math.max(2, Math.round(dist / stepDist));\n    this.roamTotalSteps = steps;",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 4100,
+        "endLoc": {
+          "column": 36,
+          "line": 4100,
+          "position": 180513
+        },
+        "name": "vrm_animator.js",
+        "start": 4093,
+        "startLoc": {
+          "column": 75,
+          "line": 4093,
+          "position": 180175
+        }
+      },
+      "tokens": 71
+    },
+    {
+      "firstFile": {
+        "end": 1948,
+        "endLoc": {
+          "column": 19,
+          "line": 1948,
+          "position": 70062
+        },
+        "name": "vrm_animator.js",
+        "start": 1938,
+        "startLoc": {
+          "column": 4,
+          "line": 1938,
+          "position": 69775
+        }
+      },
+      "format": "javascript",
+      "fragment": "    const {\n      armDownSign: D,\n      armForwardSign: F,\n      armRaiseXSign: RX,\n      legForwardSign: LF = -1,\n      kneeBendSign: KB = 1,\n      ankleToeUpSign: FT = -1,\n      legOutSign: LO = -1,\n      spineForwardSign: SF = 1,\n      spineRollSign: SR = 1,\n    } = this.signs;",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 11,
+      "secondFile": {
+        "end": 3537,
+        "endLoc": {
+          "column": 19,
+          "line": 3537,
+          "position": 156580
+        },
+        "name": "vrm_animator.js",
+        "start": 3527,
+        "startLoc": {
+          "column": 4,
+          "line": 3527,
+          "position": 156293
+        }
+      },
+      "tokens": 59
+    },
+    {
+      "firstFile": {
+        "end": 4515,
+        "endLoc": {
+          "column": 7,
+          "line": 4515,
+          "position": 200359
+        },
+        "name": "vrm_animator.js",
+        "start": 4508,
+        "startLoc": {
+          "column": 44,
+          "line": 4508,
+          "position": 199934
+        }
+      },
+      "format": "javascript",
+      "fragment": "    if (profile.archetype === \"VROID_ATOMIC\") {\n      // PERFIL 1: VRoid Atómico (Hatsune Miku, Alice Chan, 4638934083462534908)\n      // Se anulan al 100% los presets Fcl_ALL_* compuestos para evitar colisiones de párpados y boca\n      if (exp) {\n        for (const k of [\"happy\", \"sad\", \"angry\", \"relaxed\", \"surprised\", \"blink\", \"blinkLeft\", \"blinkRight\", \"aa\", \"ih\", \"ou\", \"ee\", \"oh\"]) {\n          this._applyExpression(exp, k, 0, 24, dt);\n        }\n      }",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 8,
+      "secondFile": {
+        "end": 4634,
+        "endLoc": {
+          "column": 7,
+          "line": 4634,
+          "position": 206143
+        },
+        "name": "vrm_animator.js",
+        "start": 4628,
+        "startLoc": {
+          "column": 51,
+          "line": 4628,
+          "position": 205839
+        }
+      },
+      "tokens": 58
+    },
+    {
+      "firstFile": {
+        "end": 4518,
+        "endLoc": {
+          "column": 53,
+          "line": 4518,
+          "position": 200453
+        },
+        "name": "vrm_animator.js",
+        "start": 4508,
+        "startLoc": {
+          "column": 44,
+          "line": 4508,
+          "position": 199934
+        }
+      },
+      "format": "javascript",
+      "fragment": "    if (profile.archetype === \"VROID_ATOMIC\") {\n      // PERFIL 1: VRoid Atómico (Hatsune Miku, Alice Chan, 4638934083462534908)\n      // Se anulan al 100% los presets Fcl_ALL_* compuestos para evitar colisiones de párpados y boca\n      if (exp) {\n        for (const k of [\"happy\", \"sad\", \"angry\", \"relaxed\", \"surprised\", \"blink\", \"blinkLeft\", \"blinkRight\", \"aa\", \"ih\", \"ou\", \"ee\", \"oh\"]) {\n          this._applyExpression(exp, k, 0, 24, dt);\n        }\n      }\n\n      // 1. Canal Cejas (Fcl_BRW_*)\n      if (zones.brow.type === \"angry\") directTargets.Fcl_BRW_Angry = zones.brow.w;",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 11,
+      "secondFile": {
+        "end": 4736,
+        "endLoc": {
+          "column": 53,
+          "line": 4736,
+          "position": 210537
+        },
+        "name": "vrm_animator.js",
+        "start": 4726,
+        "startLoc": {
+          "column": 52,
+          "line": 4726,
+          "position": 209987
+        }
+      },
+      "tokens": 70
+    },
+    {
+      "firstFile": {
+        "end": 4515,
+        "endLoc": {
+          "column": 7,
+          "line": 4515,
+          "position": 200359
+        },
+        "name": "vrm_animator.js",
+        "start": 4508,
+        "startLoc": {
+          "column": 44,
+          "line": 4508,
+          "position": 199934
+        }
+      },
+      "format": "javascript",
+      "fragment": "    if (profile.archetype === \"VROID_ATOMIC\") {\n      // PERFIL 1: VRoid Atómico (Hatsune Miku, Alice Chan, 4638934083462534908)\n      // Se anulan al 100% los presets Fcl_ALL_* compuestos para evitar colisiones de párpados y boca\n      if (exp) {\n        for (const k of [\"happy\", \"sad\", \"angry\", \"relaxed\", \"surprised\", \"blink\", \"blinkLeft\", \"blinkRight\", \"aa\", \"ih\", \"ou\", \"ee\", \"oh\"]) {\n          this._applyExpression(exp, k, 0, 24, dt);\n        }\n      }",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 8,
+      "secondFile": {
+        "end": 4831,
+        "endLoc": {
+          "column": 7,
+          "line": 4831,
+          "position": 214509
+        },
+        "name": "vrm_animator.js",
+        "start": 4825,
+        "startLoc": {
+          "column": 51,
+          "line": 4825,
+          "position": 214210
+        }
+      },
+      "tokens": 58
+    }
+  ],
+  "statistics": {
+    "detectionDate": "2026-12-10T04:00:54.543Z",
+    "formats": {
+      "css": {
+        "clones": 0,
+        "duplicatedLines": 0,
+        "duplicatedTokens": 0,
+        "lines": 295,
+        "newClones": 0,
+        "newDuplicatedLines": 0,
+        "percentage": 0.0,
+        "percentageTokens": 0.0,
+        "sources": 1,
+        "tokens": 1826
+      },
+      "javascript": {
+        "clones": 13,
+        "duplicatedLines": 131,
+        "duplicatedTokens": 918,
+        "lines": 15205,
+        "newClones": 0,
+        "newDuplicatedLines": 0,
+        "percentage": 0.8615586977967774,
+        "percentageTokens": 0.3671295111338623,
+        "sources": 20,
+        "tokens": 250048
+      },
+      "json": {
+        "clones": 0,
+        "duplicatedLines": 0,
+        "duplicatedTokens": 0,
+        "lines": 19,
+        "newClones": 0,
+        "newDuplicatedLines": 0,
+        "percentage": 0.0,
+        "percentageTokens": 0.0,
+        "sources": 1,
+        "tokens": 57
+      },
+      "markdown": {
+        "clones": 0,
+        "duplicatedLines": 0,
+        "duplicatedTokens": 0,
+        "lines": 23,
+        "newClones": 0,
+        "newDuplicatedLines": 0,
+        "percentage": 0.0,
+        "percentageTokens": 0.0,
+        "sources": 1,
+        "tokens": 328
+      },
+      "markup": {
+        "clones": 0,
+        "duplicatedLines": 0,
+        "duplicatedTokens": 0,
+        "lines": 1444,
+        "newClones": 0,
+        "newDuplicatedLines": 0,
+        "percentage": 0.0,
+        "percentageTokens": 0.0,
+        "sources": 2,
+        "tokens": 11032
+      },
+      "python": {
+        "clones": 3,
+        "duplicatedLines": 25,
+        "duplicatedTokens": 181,
+        "lines": 6759,
+        "newClones": 0,
+        "newDuplicatedLines": 0,
+        "percentage": 0.36987720076934455,
+        "percentageTokens": 0.47321498601270623,
+        "sources": 37,
+        "tokens": 38249
+      },
+      "txt": {
+        "clones": 0,
+        "duplicatedLines": 0,
+        "duplicatedTokens": 0,
+        "lines": 20,
+        "newClones": 0,
+        "newDuplicatedLines": 0,
+        "percentage": 0.0,
+        "percentageTokens": 0.0,
+        "sources": 1,
+        "tokens": 105
+      }
+    },
+    "total": {
+      "clones": 16,
+      "duplicatedLines": 156,
+      "duplicatedTokens": 1099,
+      "lines": 23765,
+      "newClones": 0,
+      "newDuplicatedLines": 0,
+      "percentage": 0.6564275194613928,
+      "percentageTokens": 0.3643355600125976,
+      "sources": 63,
+      "tokens": 301645
+    }
+  }
+}

@@ -46,6 +46,7 @@ class RoutingDecision:
     requiere_herramientas: list[str] = field(default_factory=list)
     ruta_seleccionada: RouteName = "NIVEL_1_RAPIDO"
     respuesta_filler: str = ""
+    origen: str = "llm"
 
 
 class SemanticRouter:
@@ -66,6 +67,7 @@ class SemanticRouter:
                 requiere_herramientas=["filesystem_code", "terminal_runner"],
                 ruta_seleccionada="NIVEL_3_ARQUITECTO",
                 respuesta_filler="¡Claro! Déjame analizar la arquitectura un segundo...",
+                origen="heuristica",
             )
         if _OPERATIVE_HINT.search(user_text):
             return RoutingDecision(
@@ -73,12 +75,14 @@ class SemanticRouter:
                 requiere_herramientas=["browser_use"],
                 ruta_seleccionada="NIVEL_2_OPERATIVO",
                 respuesta_filler="Enseguida lo reviso en pantalla, dame un momento.",
+                origen="heuristica",
             )
         return RoutingDecision(
             complejidad_logica=2,
             requiere_herramientas=["none"],
             ruta_seleccionada="NIVEL_1_RAPIDO",
             respuesta_filler="",
+            origen="heuristica",
         )
 
     async def classify(self, user_text: str) -> RoutingDecision:
@@ -92,6 +96,7 @@ class SemanticRouter:
                 requiere_herramientas=["app_control"],
                 ruta_seleccionada="NIVEL_1_RAPIDO",
                 respuesta_filler="",
+                origen="heuristica",
             )
 
         # Peticiones muy cortas (<= 4 palabras sin verbos de código/web) van directo a Nivel 1
@@ -102,6 +107,7 @@ class SemanticRouter:
                 requiere_herramientas=["none"],
                 ruta_seleccionada="NIVEL_1_RAPIDO",
                 respuesta_filler="",
+                origen="heuristica",
             )
 
         payload = {

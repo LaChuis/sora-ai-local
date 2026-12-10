@@ -1,0 +1,475 @@
+﻿ 17           0 RESUME                   0
+
+ 19           2 LOAD_FAST                0 (titulo_o_app)
+              4 LOAD_ATTR                1 (NULL|self + strip)
+             24 CALL                     0
+             32 LOAD_ATTR                3 (NULL|self + lower)
+             52 CALL                     0
+             60 STORE_FAST               1 (limpio)
+
+ 20          62 LOAD_FAST                1 (limpio)
+             64 POP_JUMP_IF_TRUE         1 (to 68)
+
+ 21          66 RETURN_CONST             1 ('Error: No se especific├│ el t├¡tulo de la ventana a enfocar.')
+
+ 23     >>   68 NOP
+
+ 24          70 LOAD_CONST               2 (0)
+             72 LOAD_CONST               3 (None)
+             74 IMPORT_NAME              2 (pygetwindow)
+             76 STORE_FAST               2 (gw)
+
+ 26          78 LOAD_FAST                2 (gw)
+             80 LOAD_ATTR                7 (NULL|self + getAllWindows)
+            100 CALL                     0
+            108 STORE_FAST               3 (all_windows)
+
+ 27         110 LOAD_FAST                3 (all_windows)
+            112 GET_ITER
+            114 LOAD_FAST_AND_CLEAR      4 (w)
+            116 SWAP                     2
+            118 BUILD_LIST               0
+            120 SWAP                     2
+        >>  122 FOR_ITER                64 (to 254)
+            126 STORE_FAST               4 (w)
+            128 LOAD_FAST                1 (limpio)
+            130 LOAD_FAST                4 (w)
+            132 LOAD_ATTR                8 (title)
+            152 COPY                     1
+            154 POP_JUMP_IF_TRUE         2 (to 160)
+            156 POP_TOP
+            158 LOAD_CONST               4 ('')
+        >>  160 LOAD_ATTR                3 (NULL|self + lower)
+            180 CALL                     0
+            188 CONTAINS_OP              0
+            190 POP_JUMP_IF_TRUE         1 (to 194)
+            192 JUMP_BACKWARD           36 (to 122)
+        >>  194 LOAD_FAST                4 (w)
+            196 LOAD_ATTR                8 (title)
+            216 LOAD_ATTR                1 (NULL|self + strip)
+            236 CALL                     0
+            244 POP_JUMP_IF_TRUE         1 (to 248)
+            246 JUMP_BACKWARD           63 (to 122)
+        >>  248 LOAD_FAST                4 (w)
+            250 LIST_APPEND              2
+            252 JUMP_BACKWARD           66 (to 122)
+        >>  254 END_FOR
+            256 STORE_FAST               5 (matches)
+            258 STORE_FAST               4 (w)
+
+ 29         260 LOAD_FAST                5 (matches)
+            262 EXTENDED_ARG             1
+            264 POP_JUMP_IF_TRUE       293 (to 852)
+
+ 31         266 NOP
+
+ 32         268 LOAD_CONST               2 (0)
+            270 LOAD_CONST               5 (('APP_ALIASES',))
+            272 IMPORT_NAME              5 (tools.local_tools)
+            274 IMPORT_FROM              6 (APP_ALIASES)
+            276 STORE_FAST               6 (APP_ALIASES)
+            278 POP_TOP
+
+ 33         280 LOAD_FAST                6 (APP_ALIASES)
+            282 LOAD_ATTR               15 (NULL|self + items)
+            302 CALL                     0
+            310 GET_ITER
+        >>  312 FOR_ITER               142 (to 600)
+            316 UNPACK_SEQUENCE          2
+            320 STORE_FAST               7 (alias_k)
+            322 STORE_FAST               8 (paths)
+
+ 34         324 LOAD_FAST                7 (alias_k)
+            326 LOAD_FAST                1 (limpio)
+            328 COMPARE_OP              40 (==)
+            332 POP_JUMP_IF_TRUE         9 (to 352)
+            334 LOAD_FAST                7 (alias_k)
+            336 LOAD_FAST                1 (limpio)
+            338 CONTAINS_OP              0
+            340 POP_JUMP_IF_TRUE         5 (to 352)
+            342 LOAD_FAST                1 (limpio)
+            344 LOAD_FAST                7 (alias_k)
+            346 CONTAINS_OP              0
+            348 POP_JUMP_IF_TRUE         1 (to 352)
+            350 JUMP_BACKWARD           20 (to 312)
+
+ 35     >>  352 LOAD_FAST                8 (paths)
+            354 GET_ITER
+        >>  356 FOR_ITER               118 (to 596)
+            360 STORE_FAST               9 (p)
+
+ 36         362 LOAD_GLOBAL             16 (os)
+            372 LOAD_ATTR               18 (path)
+            392 LOAD_ATTR               21 (NULL|self + exists)
+            412 LOAD_FAST                9 (p)
+            414 CALL                     1
+            422 POP_JUMP_IF_FALSE       31 (to 486)
+
+ 37         424 PUSH_NULL
+            426 LOAD_FAST_CHECK         10 (subprocess)
+            428 LOAD_ATTR               22 (Popen)
+            448 LOAD_FAST                9 (p)
+            450 BUILD_LIST               1
+            452 LOAD_CONST               6 (False)
+            454 KW_NAMES                 7 (('shell',))
+            456 CALL                     2
+            464 POP_TOP
+
+ 38         466 LOAD_CONST               8 ('La aplicaci├│n ')
+            468 LOAD_FAST                7 (alias_k)
+            470 FORMAT_VALUE             0
+            472 LOAD_CONST               9 (' no estaba abierta, as├¡ que la acabo de iniciar.')
+            474 BUILD_STRING             3
+            476 SWAP                     2
+            478 POP_TOP
+            480 SWAP                     2
+            482 POP_TOP
+            484 RETURN_VALUE
+
+ 39     >>  486 LOAD_GLOBAL             25 (NULL + shutil)
+            496 LOAD_ATTR               26 (which)
+            516 LOAD_FAST                9 (p)
+            518 CALL                     1
+            526 STORE_FAST              11 (resolved)
+
+ 40         528 LOAD_FAST               11 (resolved)
+            530 POP_JUMP_IF_TRUE         1 (to 534)
+            532 JUMP_BACKWARD           89 (to 356)
+
+ 41     >>  534 PUSH_NULL
+            536 LOAD_FAST_CHECK         10 (subprocess)
+            538 LOAD_ATTR               22 (Popen)
+            558 LOAD_FAST               11 (resolved)
+            560 BUILD_LIST               1
+            562 LOAD_CONST               6 (False)
+            564 KW_NAMES                 7 (('shell',))
+            566 CALL                     2
+            574 POP_TOP
+
+ 42         576 LOAD_CONST               8 ('La aplicaci├│n ')
+            578 LOAD_FAST                7 (alias_k)
+            580 FORMAT_VALUE             0
+            582 LOAD_CONST               9 (' no estaba abierta, as├¡ que la acabo de iniciar.')
+            584 BUILD_STRING             3
+            586 SWAP                     2
+            588 POP_TOP
+            590 SWAP                     2
+            592 POP_TOP
+            594 RETURN_VALUE
+
+ 35     >>  596 END_FOR
+            598 JUMP_BACKWARD          144 (to 312)
+
+ 33     >>  600 END_FOR
+            602 NOP
+
+ 47     >>  604 LOAD_FAST                3 (all_windows)
+            606 GET_ITER
+            608 LOAD_FAST_AND_CLEAR      4 (w)
+            610 SWAP                     2
+            612 BUILD_LIST               0
+            614 SWAP                     2
+        >>  616 FOR_ITER                79 (to 778)
+            620 STORE_FAST               4 (w)
+            622 LOAD_FAST                4 (w)
+            624 LOAD_ATTR                8 (title)
+            644 POP_JUMP_IF_TRUE         1 (to 648)
+            646 JUMP_BACKWARD           16 (to 616)
+        >>  648 LOAD_FAST                4 (w)
+            650 LOAD_ATTR               30 (visible)
+            670 POP_JUMP_IF_TRUE         1 (to 674)
+            672 JUMP_BACKWARD           29 (to 616)
+        >>  674 LOAD_GLOBAL             33 (NULL + len)
+            684 LOAD_FAST                4 (w)
+            686 LOAD_ATTR                8 (title)
+            706 LOAD_ATTR                1 (NULL|self + strip)
+            726 CALL                     0
+            734 CALL                     1
+            742 LOAD_CONST              10 (1)
+            744 COMPARE_OP              68 (>)
+            748 POP_JUMP_IF_TRUE         1 (to 752)
+            750 JUMP_BACKWARD           68 (to 616)
+        >>  752 LOAD_FAST                4 (w)
+            754 LOAD_ATTR                8 (title)
+            774 LIST_APPEND              2
+            776 JUMP_BACKWARD           81 (to 616)
+        >>  778 END_FOR
+            780 SWAP                     2
+            782 STORE_FAST               4 (w)
+            784 LOAD_CONST               3 (None)
+            786 LOAD_CONST              11 (8)
+            788 BINARY_SLICE
+            790 STORE_FAST              12 (visibles)
+
+ 49         792 LOAD_CONST              12 ("No se encontr├│ ninguna ventana con '")
+            794 LOAD_FAST                0 (titulo_o_app)
+            796 FORMAT_VALUE             0
+            798 LOAD_CONST              13 ("'. Ventanas abiertas disponibles: ")
+
+ 50         800 LOAD_CONST              14 (', ')
+            802 LOAD_ATTR               35 (NULL|self + join)
+            822 LOAD_CONST              15 (<code object <genexpr> at 0x000001A191C02630, file "C:\Users\madox\Documents\Mis proyectos\Personales\IA-local\backend\tools\app_interaction_tools.py", line 50>)
+            824 MAKE_FUNCTION            0
+            826 LOAD_FAST               12 (visibles)
+            828 GET_ITER
+            830 CALL                     0
+            838 CALL                     1
+            846 FORMAT_VALUE             0
+
+ 49         848 BUILD_STRING             4
+
+ 48         850 RETURN_VALUE
+
+ 53     >>  852 LOAD_FAST                5 (matches)
+            854 LOAD_CONST               2 (0)
+            856 BINARY_SUBSCR
+            860 STORE_FAST              13 (target_win)
+
+ 54         862 LOAD_FAST               13 (target_win)
+            864 LOAD_ATTR               36 (isMinimized)
+            884 POP_JUMP_IF_FALSE       16 (to 918)
+
+ 55         886 LOAD_FAST               13 (target_win)
+            888 LOAD_ATTR               39 (NULL|self + restore)
+            908 CALL                     0
+            916 POP_TOP
+
+ 56     >>  918 LOAD_FAST               13 (target_win)
+            920 LOAD_ATTR               41 (NULL|self + activate)
+            940 CALL                     0
+            948 POP_TOP
+
+ 57         950 LOAD_GLOBAL             43 (NULL + time)
+            960 LOAD_ATTR               44 (sleep)
+            980 LOAD_CONST              16 (0.3)
+            982 CALL                     1
+            990 POP_TOP
+
+ 58         992 LOAD_CONST              17 ("Ventana enfocada exitosamente: '")
+            994 LOAD_FAST               13 (target_win)
+            996 LOAD_ATTR                8 (title)
+           1016 FORMAT_VALUE             0
+           1018 LOAD_CONST              18 ("'")
+           1020 BUILD_STRING             3
+           1022 RETURN_VALUE
+        >> 1024 SWAP                     2
+           1026 POP_TOP
+
+ 27        1028 SWAP                     2
+           1030 STORE_FAST               4 (w)
+           1032 RERAISE                  0
+        >> 1034 PUSH_EXC_INFO
+
+ 43        1036 LOAD_GLOBAL             28 (Exception)
+           1046 CHECK_EXC_MATCH
+           1048 POP_JUMP_IF_FALSE        3 (to 1056)
+           1050 POP_TOP
+
+ 44        1052 POP_EXCEPT
+           1054 JUMP_BACKWARD          226 (to 604)
+
+ 43     >> 1056 RERAISE                  0
+        >> 1058 COPY                     3
+           1060 POP_EXCEPT
+           1062 RERAISE                  1
+        >> 1064 SWAP                     2
+           1066 POP_TOP
+
+ 47        1068 SWAP                     2
+           1070 STORE_FAST               4 (w)
+           1072 RERAISE                  0
+        >> 1074 PUSH_EXC_INFO
+
+ 59        1076 LOAD_GLOBAL             28 (Exception)
+           1086 CHECK_EXC_MATCH
+           1088 POP_JUMP_IF_FALSE      183 (to 1456)
+           1090 STORE_FAST              14 (exc)
+
+ 60        1092 LOAD_GLOBAL             46 (logger)
+           1102 LOAD_ATTR               49 (NULL|self + warning)
+           1122 LOAD_CONST              19 ('Fallo pygetwindow en enfocar_ventana: %s. Intentando via PowerShell...')
+           1124 LOAD_FAST               14 (exc)
+           1126 CALL                     2
+           1134 POP_TOP
+
+ 61        1136 NOP
+
+ 62        1138 LOAD_CONST               2 (0)
+           1140 LOAD_CONST               3 (None)
+           1142 IMPORT_NAME             25 (subprocess)
+           1144 STORE_FAST              10 (subprocess)
+
+ 64        1146 LOAD_CONST              20 ("\n            $proc = Get-Process | Where-Object { $_.MainWindowTitle -like '*")
+
+ 65        1148 LOAD_FAST                1 (limpio)
+           1150 FORMAT_VALUE             0
+           1152 LOAD_CONST              21 ('*\' } | Select-Object -First 1\n            if ($proc) {\n                $sig = \'[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);\'\n                Add-Type -MemberDefinition $sig -Name NativeMethods -Namespace Win32\n                [Win32.NativeMethods]::SetForegroundWindow($proc.MainWindowHandle)\n                "Enfocada: $($proc.MainWindowTitle)"\n            } else {\n                "No encontrada"\n            }\n            ')
+
+ 64        1154 BUILD_STRING             3
+           1156 STORE_FAST              15 (ps_cmd)
+
+ 75        1158 PUSH_NULL
+           1160 LOAD_FAST               10 (subprocess)
+           1162 LOAD_ATTR               52 (run)
+
+ 76        1182 LOAD_CONST              22 ('powershell')
+           1184 LOAD_CONST              23 ('-NoProfile')
+           1186 LOAD_CONST              24 ('-NonInteractive')
+           1188 LOAD_CONST              25 ('-Command')
+           1190 LOAD_FAST               15 (ps_cmd)
+           1192 BUILD_LIST               5
+
+ 77        1194 LOAD_CONST              26 (True)
+
+ 78        1196 LOAD_CONST              26 (True)
+
+ 79        1198 LOAD_CONST              27 (5)
+
+ 80        1200 LOAD_GLOBAL             16 (os)
+           1210 LOAD_ATTR               54 (name)
+           1230 LOAD_CONST              28 ('nt')
+           1232 COMPARE_OP              40 (==)
+           1236 POP_JUMP_IF_FALSE       12 (to 1262)
+           1238 LOAD_FAST               10 (subprocess)
+           1240 LOAD_ATTR               56 (CREATE_NO_WINDOW)
+           1260 JUMP_FORWARD             1 (to 1264)
+        >> 1262 LOAD_CONST               2 (0)
+
+ 75     >> 1264 KW_NAMES                29 (('capture_output', 'text', 'timeout', 'creationflags'))
+           1266 CALL                     5
+           1274 STORE_FAST              16 (res)
+
+ 82        1276 LOAD_FAST               16 (res)
+           1278 LOAD_ATTR               58 (stdout)
+           1298 LOAD_ATTR                1 (NULL|self + strip)
+           1318 CALL                     0
+           1326 STORE_FAST              17 (out)
+
+ 83        1328 LOAD_CONST              30 ('Enfocada:')
+           1330 LOAD_FAST               17 (out)
+           1332 CONTAINS_OP              0
+           1334 POP_JUMP_IF_FALSE       10 (to 1356)
+
+ 84        1336 LOAD_CONST              31 ('Ventana enfocada exitosamente: ')
+           1338 LOAD_FAST               17 (out)
+           1340 FORMAT_VALUE             0
+           1342 BUILD_STRING             2
+           1344 SWAP                     2
+           1346 POP_EXCEPT
+           1348 LOAD_CONST               3 (None)
+           1350 STORE_FAST              14 (exc)
+           1352 DELETE_FAST             14 (exc)
+           1354 RETURN_VALUE
+
+ 85     >> 1356 LOAD_CONST              32 ("No se encontr├│ ventana activa para '")
+           1358 LOAD_FAST                0 (titulo_o_app)
+           1360 FORMAT_VALUE             0
+           1362 LOAD_CONST              33 ("'.")
+           1364 BUILD_STRING             3
+           1366 SWAP                     2
+           1368 POP_EXCEPT
+           1370 LOAD_CONST               3 (None)
+           1372 STORE_FAST              14 (exc)
+           1374 DELETE_FAST             14 (exc)
+           1376 RETURN_VALUE
+        >> 1378 PUSH_EXC_INFO
+
+ 86        1380 LOAD_GLOBAL             28 (Exception)
+           1390 CHECK_EXC_MATCH
+           1392 POP_JUMP_IF_FALSE       23 (to 1440)
+           1394 STORE_FAST              18 (ps_exc)
+
+ 87        1396 LOAD_CONST              34 ("Error al enfocar ventana '")
+           1398 LOAD_FAST                0 (titulo_o_app)
+           1400 FORMAT_VALUE             0
+           1402 LOAD_CONST              35 ("': ")
+           1404 LOAD_FAST               18 (ps_exc)
+           1406 FORMAT_VALUE             0
+           1408 BUILD_STRING             4
+           1410 SWAP                     2
+           1412 POP_EXCEPT
+           1414 LOAD_CONST               3 (None)
+           1416 STORE_FAST              18 (ps_exc)
+           1418 DELETE_FAST             18 (ps_exc)
+           1420 SWAP                     2
+           1422 POP_EXCEPT
+           1424 LOAD_CONST               3 (None)
+           1426 STORE_FAST              14 (exc)
+           1428 DELETE_FAST             14 (exc)
+           1430 RETURN_VALUE
+        >> 1432 LOAD_CONST               3 (None)
+           1434 STORE_FAST              18 (ps_exc)
+           1436 DELETE_FAST             18 (ps_exc)
+           1438 RERAISE                  1
+
+ 86     >> 1440 RERAISE                  0
+        >> 1442 COPY                     3
+           1444 POP_EXCEPT
+           1446 RERAISE                  1
+        >> 1448 LOAD_CONST               3 (None)
+           1450 STORE_FAST              14 (exc)
+           1452 DELETE_FAST             14 (exc)
+           1454 RERAISE                  1
+
+ 59     >> 1456 RERAISE                  0
+        >> 1458 COPY                     3
+           1460 POP_EXCEPT
+           1462 RERAISE                  1
+ExceptionTable:
+  70 to 116 -> 1074 [0]
+  118 to 190 -> 1024 [2]
+  194 to 244 -> 1024 [2]
+  248 to 254 -> 1024 [2]
+  256 to 264 -> 1074 [0]
+  268 to 348 -> 1034 [0]
+  352 to 482 -> 1034 [0]
+  486 to 530 -> 1034 [0]
+  534 to 592 -> 1034 [0]
+  596 to 600 -> 1034 [0]
+  602 to 610 -> 1074 [0]
+  612 to 644 -> 1064 [2]
+  648 to 670 -> 1064 [2]
+  674 to 748 -> 1064 [2]
+  752 to 778 -> 1064 [2]
+  780 to 848 -> 1074 [0]
+  852 to 1020 -> 1074 [0]
+  1024 to 1032 -> 1074 [0]
+  1034 to 1050 -> 1058 [1] lasti
+  1052 to 1054 -> 1074 [0]
+  1056 to 1056 -> 1058 [1] lasti
+  1058 to 1072 -> 1074 [0]
+  1074 to 1090 -> 1458 [1] lasti
+  1092 to 1134 -> 1448 [1] lasti
+  1138 to 1342 -> 1378 [1]
+  1344 to 1344 -> 1458 [1] lasti
+  1356 to 1364 -> 1378 [1]
+  1366 to 1366 -> 1458 [1] lasti
+  1378 to 1394 -> 1442 [2] lasti
+  1396 to 1408 -> 1432 [2] lasti
+  1410 to 1410 -> 1442 [2] lasti
+  1412 to 1418 -> 1448 [1] lasti
+  1420 to 1420 -> 1458 [1] lasti
+  1432 to 1440 -> 1442 [2] lasti
+  1442 to 1446 -> 1448 [1] lasti
+  1448 to 1456 -> 1458 [1] lasti
+
+Disassembly of <code object <genexpr> at 0x000001A191C02630, file "C:\Users\madox\Documents\Mis proyectos\Personales\IA-local\backend\tools\app_interaction_tools.py", line 50>:
+ 50           0 RETURN_GENERATOR
+              2 POP_TOP
+              4 RESUME                   0
+              6 LOAD_FAST                0 (.0)
+        >>    8 FOR_ITER                15 (to 42)
+             12 STORE_FAST               1 (v)
+             14 LOAD_GLOBAL              1 (NULL + repr)
+             24 LOAD_FAST                1 (v)
+             26 CALL                     1
+             34 YIELD_VALUE              1
+             36 RESUME                   1
+             38 POP_TOP
+             40 JUMP_BACKWARD           17 (to 8)
+        >>   42 END_FOR
+             44 RETURN_CONST             0 (None)
+        >>   46 CALL_INTRINSIC_1         3 (INTRINSIC_STOPITERATION_ERROR)
+             48 RERAISE                  1
+ExceptionTable:
+  4 to 44 -> 46 [0] lasti

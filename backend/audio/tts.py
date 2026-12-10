@@ -20,6 +20,7 @@ from audio.tts_drivers.edge_driver import EdgeTTSDriver
 from audio.tts_drivers.kokoro_driver import KokoroDriver
 from audio.tts_drivers.piper_driver import PiperDriver
 from config import MODELS_DIR, PIPER_MODELS_DIR, TTSConfig
+from core.telemetry import current as current_turn
 
 logger = logging.getLogger(__name__)
 
@@ -205,6 +206,9 @@ class PiperTTSEngine:
         self._is_speaking = True
         try:
             pcm, sw, ch, rate = await asyncio.to_thread(self._synthesize_pcm_sync, clean_text)
+            metrics = current_turn()
+            if metrics is not None:
+                metrics.mark_ttfa()
             if not self._interrupted:
                 await asyncio.to_thread(self._play_pcm_sync, pcm, sw, ch, rate)
         finally:
@@ -272,6 +276,9 @@ class PiperTTSEngine:
                     pcm, sw, ch, rate = item
                     if not first_audio_logged:
                         first_audio_logged = True
+                        metrics = current_turn()
+                        if metrics is not None:
+                            metrics.mark_ttfa()
                         logger.info("[PERF] TTS TTFA (stream): %.0fms", (time.perf_counter() - t_stream_start) * 1000.0)
                     if not self._interrupted:
                         await asyncio.to_thread(self._play_pcm_sync, pcm, sw, ch, rate)

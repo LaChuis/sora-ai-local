@@ -16,6 +16,7 @@ from brain.orchestrator import CognitiveOrchestrator
 from brain.semantic_router import SemanticRouter
 from brain.vram_manager import unload_all_models
 from config import BASE_DIR, config
+from core.telemetry import finish_turn, start_turn
 from memory.memory_store import MemoryStore
 from memory.reminder_manager import ReminderManager
 from os_adapters.audio_ducking import AudioDucker
@@ -310,6 +311,7 @@ async def run_assistant() -> None:
         nonlocal awaiting_command, speech_started_in_window, mic_muted, restore_mute_after_turn, coworker_continuous_mic
         async with turn_lock:
             cancel_awaiting_timer()
+            metrics = start_turn(source=source)
             logger.info("[TURNO %s] Usuario: %s", source.upper(), user_text)
             await ws_server.broadcast_state("pensando", user_message=user_text)
             ducker.duck()
@@ -331,14 +333,19 @@ async def run_assistant() -> None:
                 await ws_server.broadcast_state("chat_respuesta", texto=reply_result)
             except OllamaError as exc:
                 logger.error("Fallo del cerebro local: %s", exc)
+                metrics.ok = False
+                metrics.error = f"OllamaError: {exc}"
                 reply_result = "No pude comunicarme bien con el modelo local de Ollama."
                 await ws_server.broadcast_state("confundido", texto=reply_result)
                 await asyncio.sleep(2.0)
             except Exception as exc:  # noqa: BLE001
                 logger.exception("Error procesando turno del usuario")
+                metrics.ok = False
+                metrics.error = f"{type(exc).__name__}: {exc}"
                 reply_result = f"Ocurrió un error inesperado: {exc}"
                 await ws_server.broadcast_state("confundido", texto=reply_result)
             finally:
+                finish_turn(metrics, reply_result)
                 ducker.restore()
                 cancel_awaiting_timer()
                 speech_started_in_window = False

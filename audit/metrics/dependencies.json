@@ -1,0 +1,1063 @@
+{
+  "generated_at": "2026-12-10T01:36:05.858067+00:00",
+  "python": {
+    "version": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+    "implementation": "CPython",
+    "executable": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.venv\\Scripts\\python.exe"
+  },
+  "installed_count": 124,
+  "requirements": [
+    {
+      "name": "httpx",
+      "spec": ">=0.27.0",
+      "pinned": false,
+      "installed": "0.29.0"
+    },
+    {
+      "name": "RealtimeSTT",
+      "spec": ">=0.3.9",
+      "pinned": false,
+      "installed": "0.3.104"
+    },
+    {
+      "name": "faster-whisper",
+      "spec": ">=1.0.3",
+      "pinned": false,
+      "installed": "1.1.1"
+    },
+    {
+      "name": "PyAudio",
+      "spec": ">=0.2.14",
+      "pinned": false,
+      "installed": "0.2.14"
+    },
+    {
+      "name": "piper-tts",
+      "spec": ">=1.8.0",
+      "pinned": false,
+      "installed": "1.9.0"
+    },
+    {
+      "name": "python-dotenv",
+      "spec": ">=1.0.1",
+      "pinned": false,
+      "installed": "1.2.4"
+    },
+    {
+      "name": "websockets",
+      "spec": ">=13.0",
+      "pinned": false,
+      "installed": "15.0.1"
+    },
+    {
+      "name": "playwright",
+      "spec": ">=1.60.0",
+      "pinned": false,
+      "installed": "1.65.3"
+    },
+    {
+      "name": "browser-use",
+      "spec": ">=1.0.2",
+      "pinned": false,
+      "installed": "1.0.12"
+    },
+    {
+      "name": "mss",
+      "spec": ">=10.0.0",
+      "pinned": false,
+      "installed": "10.2.0"
+    },
+    {
+      "name": "psutil",
+      "spec": ">=7.0.0",
+      "pinned": false,
+      "installed": "7.2.2"
+    },
+    {
+      "name": "numpy",
+      "spec": ">=1.26.0",
+      "pinned": false,
+      "installed": "2.4.6"
+    },
+    {
+      "name": "Pillow",
+      "spec": ">=10.0.0",
+      "pinned": false,
+      "installed": "13.0.0"
+    },
+    {
+      "name": "python-docx",
+      "spec": ">=1.1.0",
+      "pinned": false,
+      "installed": "1.2.0"
+    },
+    {
+      "name": "openpyxl",
+      "spec": ">=3.1.0",
+      "pinned": false,
+      "installed": "3.1.5"
+    },
+    {
+      "name": "pypdf",
+      "spec": ">=5.0.0",
+      "pinned": false,
+      "installed": "7.3.1"
+    },
+    {
+      "name": "pyautogui",
+      "spec": ">=0.9.54",
+      "pinned": false,
+      "installed": "0.9.54"
+    },
+    {
+      "name": "pygetwindow",
+      "spec": ">=0.0.9",
+      "pinned": false,
+      "installed": "0.0.9"
+    },
+    {
+      "name": "pyperclip",
+      "spec": ">=1.9.0",
+      "pinned": false,
+      "installed": "1.11.0"
+    }
+  ],
+  "requirements_pinned": 0,
+  "requirements_total": 19,
+  "suspicious_duplicate_pairs": [
+    [
+      "httpx",
+      "httpx2"
+    ],
+    [
+      "httpcore",
+      "httpcore2"
+    ]
+  ],
+  "installed": {
+    "annotated-types": {
+      "name": "annotated-types",
+      "version": "0.8.0",
+      "requires": []
+    },
+    "anthropic": {
+      "name": "anthropic",
+      "version": "2.18.0",
+      "requires": [
+        "anyio<5,>=4.1.0",
+        "docstring-parser<1,>=0.15",
+        "httpx2<3,>=2.0.0",
+        "jiter<1,>=0.4.0",
+        "opentelemetry-api<2,>=1.1.0",
+        "pydantic<3,>=1.10.0",
+        "sniffio<2,>=1",
+        "typing-extensions<5,>=4.14"
+      ]
+    },
+    "anyio": {
+      "name": "anyio",
+      "version": "4.16.0",
+      "requires": [
+        "exceptiongroup>=1.0.2",
+        "idna>=2.8",
+        "typing_extensions>=4.16.0"
+      ]
+    },
+    "attrs": {
+      "name": "attrs",
+      "version": "26.1.0",
+      "requires": []
+    },
+    "av": {
+      "name": "av",
+      "version": "19.0.2",
+      "requires": []
+    },
+    "browser-harness": {
+      "name": "browser-harness",
+      "version": "0.1.16",
+      "requires": [
+        "cdp-use==1.4.5",
+        "fetch-use==0.4.0",
+        "pillow==13.0.0",
+        "websockets==15.0.1"
+      ]
+    },
+    "browser-use": {
+      "name": "browser-use",
+      "version": "1.0.12",
+      "requires": [
+        "browser-harness==0.1.16",
+        "genai-prices==0.2.1",
+        "google-genai==2.34.0",
+        "idna==3.20",
+        "mcp==2.3.0",
+        "pillow==13.0.0",
+        "pydantic-ai-slim[anthropic,google,openai]==2.66.0",
+        "pydantic==2.14.3",
+        "python-dotenv==1.2.4",
+        "uuid7==0.1.0"
+      ]
+    },
+    "cdp-use": {
+      "name": "cdp-use",
+      "version": "1.4.5",
+      "requires": [
+        "httpx>=0.28.1",
+        "typing-extensions>=4.12.2",
+        "websockets>=15.0.1"
+      ]
+    },
+    "certifi": {
+      "name": "certifi",
+      "version": "2026.11.20",
+      "requires": []
+    },
+    "cffi": {
+      "name": "cffi",
+      "version": "2.1.1",
+      "requires": [
+        "pycparser"
+      ]
+    },
+    "charset-normalizer": {
+      "name": "charset-normalizer",
+      "version": "3.5.3",
+      "requires": []
+    },
+    "click": {
+      "name": "click",
+      "version": "8.5.1",
+      "requires": []
+    },
+    "cloudpickle": {
+      "name": "cloudpickle",
+      "version": "3.1.3",
+      "requires": []
+    },
+    "colorama": {
+      "name": "colorama",
+      "version": "0.4.6",
+      "requires": []
+    },
+    "cryptography": {
+      "name": "cryptography",
+      "version": "51.0.1",
+      "requires": [
+        "cffi>=2.0.0",
+        "cffi>=2.1.1",
+        "typing-extensions>=4.13.2"
+      ]
+    },
+    "ctranslate2": {
+      "name": "ctranslate2",
+      "version": "4.9.2",
+      "requires": [
+        "numpy",
+        "pyyaml<7,>=5.3"
+      ]
+    },
+    "distro": {
+      "name": "distro",
+      "version": "1.9.0",
+      "requires": []
+    },
+    "docstring-parser": {
+      "name": "docstring_parser",
+      "version": "0.18.0",
+      "requires": []
+    },
+    "enum34": {
+      "name": "enum34",
+      "version": "1.1.10",
+      "requires": []
+    },
+    "et-xmlfile": {
+      "name": "et_xmlfile",
+      "version": "2.0.0",
+      "requires": []
+    },
+    "faster-whisper": {
+      "name": "faster-whisper",
+      "version": "1.1.1",
+      "requires": [
+        "av>=11",
+        "ctranslate2<5,>=4.0",
+        "huggingface-hub>=0.13",
+        "onnxruntime<2,>=1.14",
+        "tokenizers<1,>=0.13",
+        "tqdm"
+      ]
+    },
+    "fetch-use": {
+      "name": "fetch-use",
+      "version": "0.4.0",
+      "requires": []
+    },
+    "filelock": {
+      "name": "filelock",
+      "version": "4.4.0",
+      "requires": []
+    },
+    "flatbuffers": {
+      "name": "flatbuffers",
+      "version": "25.12.19",
+      "requires": []
+    },
+    "fsspec": {
+      "name": "fsspec",
+      "version": "2026.9.0",
+      "requires": []
+    },
+    "genai-prices": {
+      "name": "genai-prices",
+      "version": "0.2.1",
+      "requires": [
+        "httpx2>=2.0",
+        "pydantic>=2.10",
+        "pydantic>=2.14"
+      ]
+    },
+    "google-auth": {
+      "name": "google-auth",
+      "version": "2.63.4",
+      "requires": [
+        "cryptography>=38.0.3",
+        "cryptography>=41.0.5",
+        "pyasn1-modules>=0.2.1"
+      ]
+    },
+    "google-genai": {
+      "name": "google-genai",
+      "version": "2.34.0",
+      "requires": [
+        "anyio<5.0.0,>=4.8.0",
+        "distro<2,>=1.7.0",
+        "google-auth[requests]<3.0.0,>=2.56.0",
+        "httpx<1.0.0,>=0.28.1",
+        "pydantic<3.0.0,>=2.12.5",
+        "requests<3.0.0,>=2.28.1",
+        "sniffio",
+        "tenacity<9.2.0,>=8.2.3",
+        "typing-extensions<5.0.0,>=4.14.0",
+        "websockets<18.0,>=13.0.0"
+      ]
+    },
+    "greenlet": {
+      "name": "greenlet",
+      "version": "3.5.6",
+      "requires": []
+    },
+    "griffelib": {
+      "name": "griffelib",
+      "version": "2.4.1",
+      "requires": []
+    },
+    "h11": {
+      "name": "h11",
+      "version": "0.16.0",
+      "requires": []
+    },
+    "halo": {
+      "name": "halo",
+      "version": "0.0.31",
+      "requires": [
+        "backports.shutil_get_terminal_size>=1.0.0",
+        "colorama>=0.3.9",
+        "log_symbols>=0.0.14",
+        "six>=1.12.0",
+        "spinners>=0.0.24",
+        "termcolor>=1.1.0"
+      ]
+    },
+    "hf-xet": {
+      "name": "hf-xet",
+      "version": "1.8.2",
+      "requires": []
+    },
+    "httpcore": {
+      "name": "httpcore",
+      "version": "1.0.9",
+      "requires": [
+        "certifi",
+        "h11>=0.16"
+      ]
+    },
+    "httpcore2": {
+      "name": "httpcore2",
+      "version": "2.18.1",
+      "requires": [
+        "h11>=0.16",
+        "truststore>=0.10"
+      ]
+    },
+    "httpx": {
+      "name": "httpx",
+      "version": "0.29.0",
+      "requires": [
+        "anyio",
+        "certifi",
+        "httpcore==1.*",
+        "idna"
+      ]
+    },
+    "httpx2": {
+      "name": "httpx2",
+      "version": "2.18.1",
+      "requires": [
+        "anyio>=4.10",
+        "httpcore2==2.18.1",
+        "httpx2-jsfetch",
+        "idna>=3.18",
+        "truststore>=0.10",
+        "typing-extensions>=4.5.0"
+      ]
+    },
+    "huggingface-hub": {
+      "name": "huggingface_hub",
+      "version": "2.6.0",
+      "requires": [
+        "click<9.0.0,>=8.4.2",
+        "filelock>=3.10.0",
+        "fsspec>=2023.5.0",
+        "hf-xet<2.0.0,>=1.8.0",
+        "httpx2<3,>=2.0.0",
+        "packaging>=20.9",
+        "pyyaml>=5.1",
+        "tomli>=1.1.0",
+        "tqdm>=4.42.1",
+        "typing-extensions>=4.1.0"
+      ]
+    },
+    "idna": {
+      "name": "idna",
+      "version": "3.20",
+      "requires": []
+    },
+    "jinja2": {
+      "name": "Jinja2",
+      "version": "3.1.6",
+      "requires": [
+        "MarkupSafe>=2.0"
+      ]
+    },
+    "jiter": {
+      "name": "jiter",
+      "version": "0.19.0",
+      "requires": []
+    },
+    "joblib": {
+      "name": "joblib",
+      "version": "1.6.0",
+      "requires": [
+        "cloudpickle>=3.0"
+      ]
+    },
+    "jsonschema": {
+      "name": "jsonschema",
+      "version": "4.26.0",
+      "requires": [
+        "attrs>=22.2.0",
+        "jsonschema-specifications>=2023.03.6",
+        "referencing>=0.28.4",
+        "rpds-py>=0.25.0"
+      ]
+    },
+    "jsonschema-specifications": {
+      "name": "jsonschema-specifications",
+      "version": "2025.9.1",
+      "requires": [
+        "referencing>=0.31.0"
+      ]
+    },
+    "log-symbols": {
+      "name": "log-symbols",
+      "version": "0.0.14",
+      "requires": [
+        "colorama (>=0.3.9)",
+        "enum34 (==1.1.6)"
+      ]
+    },
+    "logfire-api": {
+      "name": "logfire-api",
+      "version": "6.2.0",
+      "requires": []
+    },
+    "lxml": {
+      "name": "lxml",
+      "version": "6.2.1",
+      "requires": []
+    },
+    "markupsafe": {
+      "name": "MarkupSafe",
+      "version": "3.0.4",
+      "requires": []
+    },
+    "mcp": {
+      "name": "mcp",
+      "version": "2.3.0",
+      "requires": [
+        "anyio>=4.10",
+        "anyio>=4.9",
+        "httpx2>=2.10.0",
+        "jsonschema>=4.20.0",
+        "mcp-types==2.3.0",
+        "opentelemetry-api>=1.28.0",
+        "pydantic>=2.12.0",
+        "pyjwt[crypto]>=2.10.1",
+        "python-multipart>=0.0.9",
+        "pywin32>=311",
+        "sse-starlette>=3.0.0",
+        "starlette>=0.27",
+        "starlette>=0.48.0",
+        "typing-extensions>=4.13.0",
+        "typing-inspection>=0.4.1",
+        "uvicorn>=0.31.1"
+      ]
+    },
+    "mcp-types": {
+      "name": "mcp-types",
+      "version": "2.3.0",
+      "requires": [
+        "pydantic>=2.12.0",
+        "typing-extensions>=4.13.0"
+      ]
+    },
+    "mouseinfo": {
+      "name": "MouseInfo",
+      "version": "0.1.3",
+      "requires": [
+        "Pillow<=3.4.2,>=2.0.0",
+        "Pillow<=4.3.0,>=2.0.0",
+        "Pillow<=5.4.1,>=2.5.0",
+        "Pillow>=2.0.0",
+        "Pillow>=3.2.0",
+        "Pillow>=4.0.0",
+        "Pillow>=5.2.0",
+        "Xlib",
+        "pyperclip",
+        "python3-Xlib",
+        "rubicon-objc"
+      ]
+    },
+    "mpmath": {
+      "name": "mpmath",
+      "version": "1.3.0",
+      "requires": []
+    },
+    "mss": {
+      "name": "mss",
+      "version": "10.2.0",
+      "requires": []
+    },
+    "narwhals": {
+      "name": "narwhals",
+      "version": "2.31.0",
+      "requires": []
+    },
+    "networkx": {
+      "name": "networkx",
+      "version": "3.7",
+      "requires": []
+    },
+    "numpy": {
+      "name": "numpy",
+      "version": "2.4.6",
+      "requires": []
+    },
+    "onnxruntime": {
+      "name": "onnxruntime",
+      "version": "1.32.0",
+      "requires": [
+        "flatbuffers",
+        "numpy>=1.21.6",
+        "packaging",
+        "protobuf>=4.25.8"
+      ]
+    },
+    "openai": {
+      "name": "openai",
+      "version": "3.66.0",
+      "requires": [
+        "anyio<5,>=4.10.0",
+        "httpx2<3,>=2.12.0",
+        "jiter<1,>=0.16.0",
+        "pydantic!=2.0.*,!=2.1.*,!=2.2.*,!=2.3.*,<3,>=1.10.13",
+        "sniffio",
+        "typing-extensions<5,>=4.14"
+      ]
+    },
+    "openpyxl": {
+      "name": "openpyxl",
+      "version": "3.1.5",
+      "requires": [
+        "et-xmlfile"
+      ]
+    },
+    "opentelemetry-api": {
+      "name": "opentelemetry-api",
+      "version": "1.46.1",
+      "requires": [
+        "typing-extensions>=4.5.0"
+      ]
+    },
+    "openwakeword": {
+      "name": "openwakeword",
+      "version": "0.6.0",
+      "requires": [
+        "onnxruntime <2,>=1.10.0",
+        "requests <3,>=2.0",
+        "scikit-learn <2,>=1",
+        "scipy <2,>=1.3",
+        "tflite-runtime <3,>=2.8.0",
+        "tqdm <5.0,>=4.0"
+      ]
+    },
+    "packaging": {
+      "name": "packaging",
+      "version": "26.4",
+      "requires": []
+    },
+    "pathvalidate": {
+      "name": "pathvalidate",
+      "version": "3.3.1",
+      "requires": []
+    },
+    "pillow": {
+      "name": "pillow",
+      "version": "13.0.0",
+      "requires": []
+    },
+    "pip": {
+      "name": "pip",
+      "version": "26.3",
+      "requires": []
+    },
+    "piper-tts": {
+      "name": "piper-tts",
+      "version": "1.9.0",
+      "requires": [
+        "onnxruntime<2,>=1",
+        "pathvalidate<4,>=3"
+      ]
+    },
+    "playwright": {
+      "name": "playwright",
+      "version": "1.65.3",
+      "requires": [
+        "greenlet<4.0.0,>=3.1.1"
+      ]
+    },
+    "protobuf": {
+      "name": "protobuf",
+      "version": "7.36.2",
+      "requires": []
+    },
+    "psutil": {
+      "name": "psutil",
+      "version": "7.2.2",
+      "requires": []
+    },
+    "pvporcupine": {
+      "name": "pvporcupine",
+      "version": "1.9.5",
+      "requires": [
+        "enum34",
+        "numpy"
+      ]
+    },
+    "pyasn1": {
+      "name": "pyasn1",
+      "version": "0.6.5",
+      "requires": []
+    },
+    "pyasn1-modules": {
+      "name": "pyasn1_modules",
+      "version": "0.4.2",
+      "requires": [
+        "pyasn1<0.7.0,>=0.6.1"
+      ]
+    },
+    "pyaudio": {
+      "name": "PyAudio",
+      "version": "0.2.14",
+      "requires": []
+    },
+    "pyautogui": {
+      "name": "PyAutoGUI",
+      "version": "0.9.54",
+      "requires": [
+        "mouseinfo",
+        "pygetwindow>=0.0.5",
+        "pymsgbox",
+        "pyobjc-core",
+        "pyobjc-framework-quartz",
+        "pyscreeze>=0.1.21",
+        "python-xlib",
+        "python3-Xlib",
+        "pytweening>=1.0.4"
+      ]
+    },
+    "pycparser": {
+      "name": "pycparser",
+      "version": "3.12",
+      "requires": []
+    },
+    "pydantic": {
+      "name": "pydantic",
+      "version": "2.14.3",
+      "requires": [
+        "annotated-types>=0.6.0",
+        "pydantic-core==2.50.4",
+        "typing-extensions>=4.16.0",
+        "typing-inspection>=0.4.4"
+      ]
+    },
+    "pydantic-ai-slim": {
+      "name": "pydantic-ai-slim",
+      "version": "2.66.0",
+      "requires": [
+        "anyio>=4.7.0",
+        "genai-prices>=0.1.13",
+        "griffelib>=2.0",
+        "httpx2>=2.7",
+        "opentelemetry-api>=1.28.0",
+        "pydantic-graph==2.66.0",
+        "pydantic>=2.12",
+        "typing-inspection>=0.4.0"
+      ]
+    },
+    "pydantic-core": {
+      "name": "pydantic_core",
+      "version": "2.50.4",
+      "requires": [
+        "typing-extensions>=4.16.0"
+      ]
+    },
+    "pydantic-graph": {
+      "name": "pydantic-graph",
+      "version": "2.66.0",
+      "requires": [
+        "anyio>=4.7.0",
+        "logfire-api>=3.14.1",
+        "pydantic>=2.12",
+        "typing-inspection>=0.4.0"
+      ]
+    },
+    "pygetwindow": {
+      "name": "PyGetWindow",
+      "version": "0.0.9",
+      "requires": [
+        "pyrect"
+      ]
+    },
+    "pyjwt": {
+      "name": "PyJWT",
+      "version": "2.15.1",
+      "requires": [
+        "typing_extensions>=4.0"
+      ]
+    },
+    "pymsgbox": {
+      "name": "PyMsgBox",
+      "version": "2.0.1",
+      "requires": []
+    },
+    "pypdf": {
+      "name": "pypdf",
+      "version": "7.3.1",
+      "requires": [
+        "typing_extensions >= 4.0"
+      ]
+    },
+    "pyperclip": {
+      "name": "pyperclip",
+      "version": "1.11.0",
+      "requires": []
+    },
+    "pyrect": {
+      "name": "PyRect",
+      "version": "0.2.0",
+      "requires": []
+    },
+    "pyscreeze": {
+      "name": "PyScreeze",
+      "version": "1.0.1",
+      "requires": [
+        "Pillow<6.0.0,>=2.5.0",
+        "Pillow<8.0.0,>=3.2.0",
+        "Pillow<9.0.0,>=8.3.2",
+        "Pillow>=9.2.0",
+        "Pillow>=9.2.0",
+        "Pillow>=9.2.0",
+        "Pillow>=9.2.0",
+        "Pillow>=9.3.0"
+      ]
+    },
+    "python-docx": {
+      "name": "python-docx",
+      "version": "1.2.0",
+      "requires": [
+        "lxml>=3.1.0",
+        "typing_extensions>=4.9.0"
+      ]
+    },
+    "python-dotenv": {
+      "name": "python-dotenv",
+      "version": "1.2.4",
+      "requires": []
+    },
+    "python-multipart": {
+      "name": "python-multipart",
+      "version": "0.0.34",
+      "requires": []
+    },
+    "pytweening": {
+      "name": "pytweening",
+      "version": "1.2.0",
+      "requires": []
+    },
+    "pywin32": {
+      "name": "pywin32",
+      "version": "312",
+      "requires": []
+    },
+    "pyyaml": {
+      "name": "PyYAML",
+      "version": "6.0.4",
+      "requires": []
+    },
+    "realtimestt": {
+      "name": "realtimestt",
+      "version": "0.3.104",
+      "requires": [
+        "PyAudio==0.2.14",
+        "faster-whisper==1.1.1",
+        "halo==0.0.31",
+        "openwakeword>=0.4.0",
+        "pvporcupine==1.9.5",
+        "scipy==1.15.2",
+        "soundfile==0.13.1",
+        "torch",
+        "torchaudio",
+        "webrtcvad-wheels==2.0.14",
+        "websocket-client==1.8.0",
+        "websockets==15.0.1"
+      ]
+    },
+    "referencing": {
+      "name": "referencing",
+      "version": "0.37.0",
+      "requires": [
+        "attrs>=22.2.0",
+        "rpds-py>=0.7.0",
+        "typing-extensions>=4.4.0"
+      ]
+    },
+    "regex": {
+      "name": "regex",
+      "version": "2026.12.8",
+      "requires": []
+    },
+    "requests": {
+      "name": "requests",
+      "version": "2.34.2",
+      "requires": [
+        "certifi>=2023.5.7",
+        "charset_normalizer<4,>=2",
+        "idna<4,>=2.5",
+        "urllib3<3,>=1.26"
+      ]
+    },
+    "rpds-py": {
+      "name": "rpds-py",
+      "version": "2026.9.1",
+      "requires": []
+    },
+    "scikit-learn": {
+      "name": "scikit-learn",
+      "version": "1.9.1",
+      "requires": [
+        "joblib>=1.4.0",
+        "narwhals>=2.0.1",
+        "numpy>=1.24.1",
+        "scipy>=1.10.0",
+        "threadpoolctl>=3.5.0"
+      ]
+    },
+    "scipy": {
+      "name": "scipy",
+      "version": "1.15.2",
+      "requires": [
+        "numpy<2.5,>=1.23.5"
+      ]
+    },
+    "setuptools": {
+      "name": "setuptools",
+      "version": "84.2.1",
+      "requires": []
+    },
+    "six": {
+      "name": "six",
+      "version": "1.17.0",
+      "requires": []
+    },
+    "sniffio": {
+      "name": "sniffio",
+      "version": "1.3.1",
+      "requires": []
+    },
+    "soundfile": {
+      "name": "soundfile",
+      "version": "0.13.1",
+      "requires": [
+        "cffi >=1.0",
+        "numpy"
+      ]
+    },
+    "spinners": {
+      "name": "spinners",
+      "version": "0.0.24",
+      "requires": [
+        "enum34 (==1.1.6)"
+      ]
+    },
+    "sse-starlette": {
+      "name": "sse-starlette",
+      "version": "3.7.1",
+      "requires": [
+        "anyio>=4.7.0",
+        "starlette>=0.49.1"
+      ]
+    },
+    "starlette": {
+      "name": "starlette",
+      "version": "1.10.0",
+      "requires": [
+        "anyio<5,>=4.0.0",
+        "typing-extensions>=4.10.0"
+      ]
+    },
+    "sympy": {
+      "name": "sympy",
+      "version": "1.14.0",
+      "requires": [
+        "mpmath<1.4,>=1.1.0"
+      ]
+    },
+    "tenacity": {
+      "name": "tenacity",
+      "version": "9.1.4",
+      "requires": []
+    },
+    "termcolor": {
+      "name": "termcolor",
+      "version": "3.4.0",
+      "requires": []
+    },
+    "threadpoolctl": {
+      "name": "threadpoolctl",
+      "version": "3.8.0",
+      "requires": []
+    },
+    "tiktoken": {
+      "name": "tiktoken",
+      "version": "0.14.0",
+      "requires": [
+        "regex",
+        "requests"
+      ]
+    },
+    "tokenizers": {
+      "name": "tokenizers",
+      "version": "0.23.3",
+      "requires": [
+        "huggingface-hub>=0.16.4,<3.0"
+      ]
+    },
+    "torch": {
+      "name": "torch",
+      "version": "2.15.0",
+      "requires": [
+        "cuda-bindings<14,>=13.0.3",
+        "cuda-toolkit[cublas,cudart,cufft,cufile,cupti,cusolver,cusparse,nvjitlink,nvrtc,nvtx]==13.2.2",
+        "filelock",
+        "fsspec>=0.8.5",
+        "jinja2",
+        "networkx>=2.5.1",
+        "nvidia-cudnn-cu13==9.26.0.51",
+        "nvidia-cusparselt-cu13==0.8.1",
+        "nvidia-nccl-cu13==2.30.7",
+        "nvidia-nvshmem-cu13==3.7.2",
+        "setuptools>=77.0.3",
+        "sympy>=1.13.3",
+        "triton~=3.9.0",
+        "typing-extensions>=4.13.0"
+      ]
+    },
+    "torchaudio": {
+      "name": "torchaudio",
+      "version": "2.11.1",
+      "requires": [
+        "torch>=2.11"
+      ]
+    },
+    "tqdm": {
+      "name": "tqdm",
+      "version": "4.70.1",
+      "requires": [
+        "colorama"
+      ]
+    },
+    "truststore": {
+      "name": "truststore",
+      "version": "0.10.5",
+      "requires": []
+    },
+    "typing-extensions": {
+      "name": "typing_extensions",
+      "version": "4.16.0",
+      "requires": []
+    },
+    "typing-inspection": {
+      "name": "typing-inspection",
+      "version": "0.4.5",
+      "requires": [
+        "typing-extensions>=4.15.0"
+      ]
+    },
+    "urllib3": {
+      "name": "urllib3",
+      "version": "2.8.0",
+      "requires": []
+    },
+    "uuid7": {
+      "name": "uuid7",
+      "version": "0.1.0",
+      "requires": []
+    },
+    "uvicorn": {
+      "name": "uvicorn",
+      "version": "0.56.0",
+      "requires": [
+        "click>=7.0",
+        "h11>=0.8"
+      ]
+    },
+    "webrtcvad-wheels": {
+      "name": "webrtcvad-wheels",
+      "version": "2.0.14",
+      "requires": []
+    },
+    "websocket-client": {
+      "name": "websocket-client",
+      "version": "1.8.0",
+      "requires": []
+    },
+    "websockets": {
+      "name": "websockets",
+      "version": "15.0.1",
+      "requires": []
+    }
+  }
+}

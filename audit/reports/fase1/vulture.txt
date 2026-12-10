@@ -1,0 +1,5 @@
+backend\tools\document_tools.py:5: unused import 'csv' (90% confidence)
+backend\tools\document_tools.py:58: unused import 'Inches' (90% confidence)
+backend\tools\document_tools.py:60: unused import 'OxmlElement' (90% confidence)
+backend\tools\document_tools.py:61: unused import 'qn' (90% confidence)
+backend\tools\local_tools.py:23: unused import 'obtener_estado_pantalla' (90% confidence)

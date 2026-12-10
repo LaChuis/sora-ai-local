@@ -6,12 +6,14 @@ import inspect
 import json
 import logging
 import re
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 import httpx
 
 from config import OllamaConfig
+from core.telemetry import current as current_turn
 
 logger = logging.getLogger(__name__)
 
@@ -143,6 +145,7 @@ class OllamaClient:
 
     async def chat_stream(self, user_text: str) -> AsyncIterator[str]:
         """Genera frases completas en streaming para que TTS hable casi de inmediato."""
+        metrics = current_turn()
         self._history.append({"role": "user", "content": user_text})
         if len(self._history) > self.cfg.max_history_messages:
             self._history = self._history[-self.cfg.max_history_messages :]
@@ -168,6 +171,9 @@ class OllamaClient:
                     chunk = json.loads(line)
                     token = chunk.get("message", {}).get("content", "")
                     if token:
+                        if metrics is not None:
+                            metrics.mark_first_token()
+                            metrics.extra.setdefault("first_token_kind", "stream")
                         buffer += token
                         # Las etiquetas emocionales son metadatos visuales y no deben
                         # ser pronunciadas por Piper durante el streaming.
@@ -184,6 +190,10 @@ class OllamaClient:
                             if sentence:
                                 yield sentence
                     if chunk.get("done"):
+                        if metrics is not None:
+                            metrics.add_usage(
+                                chunk.get("prompt_eval_count"), chunk.get("eval_count")
+                            )
                         break
         except httpx.HTTPError as exc:
             raise OllamaError(
@@ -293,13 +303,21 @@ class OllamaClient:
         chosen_model = model_override or (self.cfg.heavy_model if use_tools else self.cfg.model)
 
         last_tool_summary = ""
+        metrics = current_turn()
         for _ in range(max_steps):
+            if metrics is not None:
+                metrics.steps += 1
             data = await self._post_chat(
                 [system_msg, *self._history],
                 use_tools=use_tools,
                 model=chosen_model,
                 tool_domains=tool_domains,
             )
+            if metrics is not None:
+                metrics.add_usage(data.get("prompt_eval_count"), data.get("eval_count"))
+                if metrics.first_token_ms is None:
+                    metrics.mark_first_token()
+                    metrics.extra["first_token_kind"] = "non_stream_response"
             message = data.get("message", {})
             tool_calls = message.get("tool_calls") or []
 
@@ -309,6 +327,10 @@ class OllamaClient:
                 extracted = self._extract_raw_tool_calls(raw_content)
                 if extracted:
                     tool_calls = extracted
+                    if metrics is not None:
+                        metrics.extra["raw_tool_calls_recovered"] = (
+                            metrics.extra.get("raw_tool_calls_recovered", 0) + 1
+                        )
                     message = {"role": "assistant", "content": None, "tool_calls": tool_calls}
 
             if tool_calls and self._tool_executor is not None:
@@ -317,19 +339,29 @@ class OllamaClient:
                     fn = call.get("function", {})
                     name = fn.get("name", "")
                     raw_args = fn.get("arguments", {})
+                    args_valid = True
                     if isinstance(raw_args, str):
                         try:
                             args = json.loads(raw_args)
                         except json.JSONDecodeError:
                             args = {}
+                            args_valid = False
                     else:
                         args = raw_args or {}
 
+                    if metrics is not None:
+                        metrics.tool_calls_total += 1
+                        if not args_valid:
+                            metrics.tool_calls_invalid += 1
+
+                    tool_started = time.perf_counter()
                     raw_result = self._tool_executor(name, args)
                     if inspect.isawaitable(raw_result):
                         result = await raw_result
                     else:
                         result = raw_result
+                    if metrics is not None:
+                        metrics.add_tool(name, (time.perf_counter() - tool_started) * 1000.0)
                     logger.info("Resultado tool '%s': %s", name, result)
                     last_tool_summary = str(result)
                     self._history.append({"role": "tool", "content": str(result)})

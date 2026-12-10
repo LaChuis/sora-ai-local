@@ -1,0 +1,53 @@
+{
+  "generated_at": "2026-12-10T01:35:46.911001+00:00",
+  "host": {
+    "cpu_count": 12,
+    "ram_total_gb": 15.64,
+    "ram_used_gb": 8.72,
+    "ram_pct": 55.8
+  },
+  "gpu": {
+    "available": true,
+    "gpus": [
+      {
+        "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+        "vram_total_mb": 6141,
+        "vram_used_mb": 0,
+        "vram_free_mb": 5920,
+        "gpu_util_pct": 0
+      }
+    ]
+  },
+  "listening_ports": [
+    135,
+    139,
+    445,
+    5040,
+    5357,
+    5432,
+    7680,
+    7768,
+    28894,
+    42050,
+    49664,
+    49665,
+    49666,
+    49667,
+    49670,
+    49672,
+    49676,
+    57621
+  ],
+  "processes": [
+    {
+      "pid": 12920,
+      "name": "python.exe",
+      "rss_mb": 19.7
+    },
+    {
+      "pid": 15048,
+      "name": "python.exe",
+      "rss_mb": 4.2
+    }
+  ]
+}

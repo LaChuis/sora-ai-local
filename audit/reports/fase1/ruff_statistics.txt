@@ -1,0 +1,18 @@
+30	BLE001 	[ ] blind-except
+14	I001   	[*] unsorted-imports
+13	FURB167	[*] regex-flag-alias
+11	F401   	[-] unused-import
+10	S110   	[ ] try-except-pass
+ 7	RUF100 	[*] unused-noqa
+ 5	PLW1510	[ ] subprocess-run-without-check
+ 3	PIE810 	[ ] multiple-starts-ends-with
+ 1	UP017  	[*] datetime-timezone-utc
+ 1	UP035  	[*] deprecated-import
+ 1	PLR1730	[*] if-stmt-min-max
+ 1	PERF102	[ ] incorrect-dict-iterator
+ 1	SIM117 	[*] multiple-with-statements
+ 1	UP037  	[*] quoted-annotation
+ 1	UP041  	[*] timeout-error-alias
+ 1	F823   	[ ] undefined-local
+Found 101 errors.
+[*] 48 fixable with `--fix` (4 unsafe fixes available with `--fix --unsafe-fixes`).

@@ -1,0 +1,295 @@
+{
+  "fase": 1,
+  "generated_at": "2026-12-10T04:11:34.220093+00:00",
+  "reports_dir": "audit\\reports\\fase1",
+  "ruff": {
+    "total": 101,
+    "by_rule": {
+      "BLE001": 30,
+      "I001": 14,
+      "FURB167": 13,
+      "F401": 11,
+      "S110": 10,
+      "RUF100": 7,
+      "PLW1510": 5,
+      "PIE810": 3,
+      "PERF102": 1,
+      "UP037": 1,
+      "UP017": 1,
+      "SIM117": 1,
+      "F823": 1,
+      "UP041": 1,
+      "PLR1730": 1,
+      "UP035": 1
+    },
+    "by_file_top": {
+      "tools/document_tools.py": 17,
+      "tools/local_tools.py": 16,
+      "tools/confirmation_manager.py": 14,
+      "tools/app_interaction_tools.py": 11,
+      "audio/rvc_processor.py": 4,
+      "audio/tts.py": 4,
+      "brain/ollama_client.py": 4,
+      "memory/companion_store.py": 4,
+      "tools/task_planner.py": 4,
+      "core/environment.py": 3
+    }
+  },
+  "bandit": {
+    "total": 42,
+    "by_severity": {
+      "LOW": 42
+    },
+    "by_confidence": {
+      "HIGH": 36,
+      "MEDIUM": 6
+    },
+    "by_test": {
+      "B603": 12,
+      "B110": 10,
+      "B404": 6,
+      "B606": 5,
+      "B607": 4,
+      "B311": 2,
+      "B101": 2,
+      "B105": 1
+    }
+  },
+  "pip_audit": {
+    "dependencies": 121,
+    "vulnerable_dependencies": 0,
+    "vulns": []
+  },
+  "radon_cc": {
+    "blocks": 263,
+    "by_rank": {
+      "A": 202,
+      "B": 34,
+      "C": 17,
+      "D": 5,
+      "E": 3,
+      "F": 2
+    },
+    "top": [
+      {
+        "complexity": 58,
+        "rank": "F",
+        "file": "backend/tools/fast_router.py",
+        "name": "try_fast_intent",
+        "line": 36,
+        "type": "function"
+      },
+      {
+        "complexity": 53,
+        "rank": "F",
+        "file": "backend/tools/local_tools.py",
+        "name": "execute",
+        "line": 867,
+        "type": "method"
+      },
+      {
+        "complexity": 37,
+        "rank": "E",
+        "file": "backend/tools/extract_unitypackage.py",
+        "name": "extract_unitypackage",
+        "line": 25,
+        "type": "function"
+      },
+      {
+        "complexity": 34,
+        "rank": "E",
+        "file": "backend/tools/local_tools.py",
+        "name": "_open_app",
+        "line": 1039,
+        "type": "method"
+      },
+      {
+        "complexity": 31,
+        "rank": "E",
+        "file": "backend/brain/ollama_client.py",
+        "name": "chat",
+        "line": 287,
+        "type": "method"
+      },
+      {
+        "complexity": 28,
+        "rank": "D",
+        "file": "backend/brain/orchestrator.py",
+        "name": "handle_turn",
+        "line": 112,
+        "type": "method"
+      },
+      {
+        "complexity": 28,
+        "rank": "D",
+        "file": "backend/tools/document_tools.py",
+        "name": "crear_documento_word",
+        "line": 48,
+        "type": "function"
+      },
+      {
+        "complexity": 27,
+        "rank": "D",
+        "file": "backend/tools/document_tools.py",
+        "name": "leer_documento_completo",
+        "line": 232,
+        "type": "function"
+      },
+      {
+        "complexity": 25,
+        "rank": "D",
+        "file": "backend/tools/app_interaction_tools.py",
+        "name": "enfocar_ventana",
+        "line": 17,
+        "type": "function"
+      },
+      {
+        "complexity": 21,
+        "rank": "D",
+        "file": "backend/main.py",
+        "name": "run_assistant",
+        "line": 63,
+        "type": "function"
+      }
+    ]
+  },
+  "radon_mi": {
+    "files": 48,
+    "by_rank": {
+      "A": 47,
+      "B": 0,
+      "C": 1
+    },
+    "lowest": [
+      {
+        "file": "backend/tools/local_tools.py",
+        "mi": 5.979418520236537,
+        "rank": "C"
+      },
+      {
+        "file": "backend/brain/ollama_client.py",
+        "mi": 21.447794138982474,
+        "rank": "A"
+      },
+      {
+        "file": "backend/main.py",
+        "mi": 24.078830660769626,
+        "rank": "A"
+      },
+      {
+        "file": "backend/memory/memory_store.py",
+        "mi": 28.349258012412953,
+        "rank": "A"
+      },
+      {
+        "file": "backend/config.py",
+        "mi": 32.25335700755961,
+        "rank": "A"
+      }
+    ]
+  },
+  "vulture": {
+    "total": 5,
+    "lines": [
+      "backend\\tools\\document_tools.py:5: unused import 'csv' (90% confidence)",
+      "backend\\tools\\document_tools.py:58: unused import 'Inches' (90% confidence)",
+      "backend\\tools\\document_tools.py:60: unused import 'OxmlElement' (90% confidence)",
+      "backend\\tools\\document_tools.py:61: unused import 'qn' (90% confidence)",
+      "backend\\tools\\local_tools.py:23: unused import 'obtener_estado_pantalla' (90% confidence)"
+    ]
+  },
+  "semgrep": {
+    "results": 0,
+    "errors": 0,
+    "scanned_files": 46
+  },
+  "detect_secrets": {
+    "files_with_hits": 2,
+    "hits": 2
+  },
+  "trufflehog": {
+    "findings": 6,
+    "by_path": {
+      "README.md": 1,
+      "frontend-pet/vendor/live2dcubismcore.min.js": 1,
+      "frontend-pet/package-lock.json": 4
+    },
+    "by_reason": {
+      "High Entropy": 6
+    }
+  },
+  "eslint": {
+    "files": 19,
+    "messages": 56,
+    "by_rule": {
+      "no-empty": 48,
+      "no-unused-vars": 8
+    }
+  },
+  "npm_audit": {
+    "total": 6,
+    "by_severity": {
+      "high": 2,
+      "critical": 2,
+      "moderate": 2
+    },
+    "packages": {
+      "electron": {
+        "severity": "high",
+        "range": "<=42.11.15 || 43.0.0-alpha.1 - 43.0.0-beta.8",
+        "isDirect": true
+      },
+      "extract-zip": {
+        "severity": "high",
+        "range": "*",
+        "isDirect": false
+      },
+      "gh-pages": {
+        "severity": "critical",
+        "range": "<=6.1.1",
+        "isDirect": false
+      },
+      "glob": {
+        "severity": "moderate",
+        "range": "<=14.0.5",
+        "isDirect": false
+      },
+      "globby": {
+        "severity": "moderate",
+        "range": "<=10.0.2",
+        "isDirect": false
+      },
+      "pixi-live2d-display": {
+        "severity": "critical",
+        "range": "0.4.0-beta - 0.4.0",
+        "isDirect": true
+      }
+    }
+  },
+  "jscpd": {
+    "clones": 16,
+    "duplicatedLines": 156,
+    "duplicatedTokens": 1099,
+    "lines": 23765,
+    "newClones": 0,
+    "newDuplicatedLines": 0,
+    "percentage": 0.6564275194613928,
+    "percentageTokens": 0.3643355600125976,
+    "sources": 63,
+    "tokens": 301645
+  },
+  "manual_review": {
+    "f823_subprocess_local": "ruff F823 en backend/tools/app_interaction_tools.py:37 (import local en :62)",
+    "ipc_raw_paths": [
+      "frontend-pet/preload.js:11 readVrmFile",
+      "frontend-pet/preload.js:19 readAnimationFile",
+      "frontend-pet/main.js:1106 read-animation-file"
+    ],
+    "csp_absent": [
+      "frontend-pet/index.html",
+      "frontend-pet/control.html"
+    ],
+    "ws_no_origin_token": "backend/server/ws_server.py:54",
+    "electron_no_sandbox": "frontend-pet/main.js:10"
+  }
+}

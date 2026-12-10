@@ -1,0 +1,376 @@
+{
+  "generated_at": "2026-12-10T01:42:15.648433+00:00",
+  "config": {
+    "num_ctx": 4096,
+    "max_history_messages": 6,
+    "model": "qwen2.5:3b",
+    "router_model": "qwen2.5:3b"
+  },
+  "tools": {
+    "count": 28,
+    "names": [
+      "abrir_aplicacion",
+      "guardar_recuerdo",
+      "actualizar_perfil",
+      "buscar_recuerdos",
+      "olvidar_recuerdo",
+      "exportar_memoria",
+      "importar_memoria",
+      "crear_recordatorio",
+      "iniciar_pomodoro",
+      "listar_recordatorios",
+      "cancelar_recordatorio",
+      "escribir_archivo",
+      "leer_archivo",
+      "ejecutar_comando",
+      "buscar_en_web",
+      "agendar_en_web",
+      "capturar_y_analizar_pantalla",
+      "ejecutar_y_autocorregir",
+      "estado_sistema_y_puertos",
+      "crear_documento_word",
+      "crear_hoja_calculo_excel",
+      "leer_documento_completo",
+      "escribir_texto_en_aplicacion",
+      "enviar_atajo_teclado",
+      "hacer_clic_pantalla",
+      "enfocar_ventana",
+      "listar_ventanas_abiertas",
+      "ejecutar_plan_de_tareas"
+    ],
+    "total": {
+      "chars": 14099.0,
+      "tokens_chars_3_5": 4028.2999999999997,
+      "tokens_cl100k": 3931.0
+    },
+    "detail": {
+      "abrir_aplicacion": {
+        "chars": 387,
+        "tokens_chars_3_5": 110.6,
+        "tokens_cl100k": 109
+      },
+      "guardar_recuerdo": {
+        "chars": 439,
+        "tokens_chars_3_5": 125.4,
+        "tokens_cl100k": 117
+      },
+      "actualizar_perfil": {
+        "chars": 353,
+        "tokens_chars_3_5": 100.9,
+        "tokens_cl100k": 95
+      },
+      "buscar_recuerdos": {
+        "chars": 430,
+        "tokens_chars_3_5": 122.9,
+        "tokens_cl100k": 113
+      },
+      "olvidar_recuerdo": {
+        "chars": 354,
+        "tokens_chars_3_5": 101.1,
+        "tokens_cl100k": 92
+      },
+      "exportar_memoria": {
+        "chars": 365,
+        "tokens_chars_3_5": 104.3,
+        "tokens_cl100k": 99
+      },
+      "importar_memoria": {
+        "chars": 365,
+        "tokens_chars_3_5": 104.3,
+        "tokens_cl100k": 95
+      },
+      "crear_recordatorio": {
+        "chars": 450,
+        "tokens_chars_3_5": 128.6,
+        "tokens_cl100k": 127
+      },
+      "iniciar_pomodoro": {
+        "chars": 568,
+        "tokens_chars_3_5": 162.3,
+        "tokens_cl100k": 159
+      },
+      "listar_recordatorios": {
+        "chars": 240,
+        "tokens_chars_3_5": 68.6,
+        "tokens_cl100k": 64
+      },
+      "cancelar_recordatorio": {
+        "chars": 380,
+        "tokens_chars_3_5": 108.6,
+        "tokens_cl100k": 114
+      },
+      "escribir_archivo": {
+        "chars": 454,
+        "tokens_chars_3_5": 129.7,
+        "tokens_cl100k": 118
+      },
+      "leer_archivo": {
+        "chars": 323,
+        "tokens_chars_3_5": 92.3,
+        "tokens_cl100k": 83
+      },
+      "ejecutar_comando": {
+        "chars": 341,
+        "tokens_chars_3_5": 97.4,
+        "tokens_cl100k": 94
+      },
+      "buscar_en_web": {
+        "chars": 502,
+        "tokens_chars_3_5": 143.4,
+        "tokens_cl100k": 131
+      },
+      "agendar_en_web": {
+        "chars": 537,
+        "tokens_chars_3_5": 153.4,
+        "tokens_cl100k": 141
+      },
+      "capturar_y_analizar_pantalla": {
+        "chars": 471,
+        "tokens_chars_3_5": 134.6,
+        "tokens_cl100k": 125
+      },
+      "ejecutar_y_autocorregir": {
+        "chars": 525,
+        "tokens_chars_3_5": 150.0,
+        "tokens_cl100k": 150
+      },
+      "estado_sistema_y_puertos": {
+        "chars": 264,
+        "tokens_chars_3_5": 75.4,
+        "tokens_cl100k": 69
+      },
+      "crear_documento_word": {
+        "chars": 1479,
+        "tokens_chars_3_5": 422.6,
+        "tokens_cl100k": 428
+      },
+      "crear_hoja_calculo_excel": {
+        "chars": 1013,
+        "tokens_chars_3_5": 289.4,
+        "tokens_cl100k": 302
+      },
+      "leer_documento_completo": {
+        "chars": 451,
+        "tokens_chars_3_5": 128.9,
+        "tokens_cl100k": 122
+      },
+      "escribir_texto_en_aplicacion": {
+        "chars": 525,
+        "tokens_chars_3_5": 150.0,
+        "tokens_cl100k": 146
+      },
+      "enviar_atajo_teclado": {
+        "chars": 431,
+        "tokens_chars_3_5": 123.1,
+        "tokens_cl100k": 142
+      },
+      "hacer_clic_pantalla": {
+        "chars": 620,
+        "tokens_chars_3_5": 177.1,
+        "tokens_cl100k": 187
+      },
+      "enfocar_ventana": {
+        "chars": 396,
+        "tokens_chars_3_5": 113.1,
+        "tokens_cl100k": 110
+      },
+      "listar_ventanas_abiertas": {
+        "chars": 246,
+        "tokens_chars_3_5": 70.3,
+        "tokens_cl100k": 68
+      },
+      "ejecutar_plan_de_tareas": {
+        "chars": 1190,
+        "tokens_chars_3_5": 340.0,
+        "tokens_cl100k": 331
+      }
+    },
+    "by_domain": {
+      "app_control": {
+        "chars": 3107.0,
+        "tokens_chars_3_5": 887.6,
+        "tokens_cl100k": 893.0,
+        "tools": 7,
+        "names": [
+          "abrir_aplicacion",
+          "buscar_en_web",
+          "escribir_texto_en_aplicacion",
+          "enviar_atajo_teclado",
+          "hacer_clic_pantalla",
+          "enfocar_ventana",
+          "listar_ventanas_abiertas"
+        ]
+      },
+      "browser_use": {
+        "chars": 1039.0,
+        "tokens_chars_3_5": 296.8,
+        "tokens_cl100k": 272.0,
+        "tools": 2,
+        "names": [
+          "buscar_en_web",
+          "agendar_en_web"
+        ]
+      },
+      "documents": {
+        "chars": 2943.0,
+        "tokens_chars_3_5": 840.9,
+        "tokens_cl100k": 852.0,
+        "tools": 3,
+        "names": [
+          "crear_documento_word",
+          "crear_hoja_calculo_excel",
+          "leer_documento_completo"
+        ]
+      },
+      "filesystem_code": {
+        "chars": 1643.0,
+        "tokens_chars_3_5": 469.4,
+        "tokens_cl100k": 445.0,
+        "tools": 4,
+        "names": [
+          "escribir_archivo",
+          "leer_archivo",
+          "ejecutar_comando",
+          "ejecutar_y_autocorregir"
+        ]
+      },
+      "memory": {
+        "chars": 3944.0,
+        "tokens_chars_3_5": 1127.0,
+        "tokens_cl100k": 1075.0,
+        "tools": 10,
+        "names": [
+          "guardar_recuerdo",
+          "actualizar_perfil",
+          "buscar_recuerdos",
+          "olvidar_recuerdo",
+          "exportar_memoria",
+          "importar_memoria",
+          "crear_recordatorio",
+          "iniciar_pomodoro",
+          "listar_recordatorios",
+          "cancelar_recordatorio"
+        ]
+      },
+      "os_control": {
+        "chars": 3371.0,
+        "tokens_chars_3_5": 963.0,
+        "tokens_cl100k": 962.0,
+        "tools": 8,
+        "names": [
+          "abrir_aplicacion",
+          "buscar_en_web",
+          "estado_sistema_y_puertos",
+          "escribir_texto_en_aplicacion",
+          "enviar_atajo_teclado",
+          "hacer_clic_pantalla",
+          "enfocar_ventana",
+          "listar_ventanas_abiertas"
+        ]
+      },
+      "reminders": {
+        "chars": 1638.0,
+        "tokens_chars_3_5": 468.1,
+        "tokens_cl100k": 464.0,
+        "tools": 4,
+        "names": [
+          "crear_recordatorio",
+          "iniciar_pomodoro",
+          "listar_recordatorios",
+          "cancelar_recordatorio"
+        ]
+      },
+      "task_planner": {
+        "chars": 1190.0,
+        "tokens_chars_3_5": 340.0,
+        "tokens_cl100k": 331.0,
+        "tools": 1,
+        "names": [
+          "ejecutar_plan_de_tareas"
+        ]
+      },
+      "terminal_runner": {
+        "chars": 1130.0,
+        "tokens_chars_3_5": 322.8,
+        "tokens_cl100k": 313.0,
+        "tools": 3,
+        "names": [
+          "ejecutar_comando",
+          "ejecutar_y_autocorregir",
+          "estado_sistema_y_puertos"
+        ]
+      },
+      "vision_screen": {
+        "chars": 471.0,
+        "tokens_chars_3_5": 134.6,
+        "tokens_cl100k": 125.0,
+        "tools": 1,
+        "names": [
+          "capturar_y_analizar_pantalla"
+        ]
+      }
+    }
+  },
+  "system_prompt": {
+    "base": {
+      "chars": 271,
+      "tokens_chars_3_5": 77.4,
+      "tokens_cl100k": 73
+    },
+    "built_empty_profile": {
+      "chars": 3553,
+      "tokens_chars_3_5": 1015.1,
+      "tokens_cl100k": 1049
+    },
+    "profile_fields_present": 2,
+    "recent_memories_loaded": 0
+  },
+  "worst_case_turn": {
+    "system_built": {
+      "chars": 3553,
+      "tokens_chars_3_5": 1015.1,
+      "tokens_cl100k": 1049
+    },
+    "tools_all": {
+      "chars": 14099.0,
+      "tokens_chars_3_5": 4028.2999999999997,
+      "tokens_cl100k": 3931.0
+    },
+    "history_6_messages_placeholder_600_tokens": 600,
+    "output_estimate_400_tokens": 400
+  },
+  "files": {
+    "frontend-pet/vrm_animator.js": {
+      "lines": 5052,
+      "bytes": 224978
+    },
+    "frontend-pet/renderer.js": {
+      "lines": 2614,
+      "bytes": 95924
+    },
+    "frontend-pet/main.js": {
+      "lines": 1169,
+      "bytes": 41529
+    },
+    "frontend-pet/control.js": {
+      "lines": 894,
+      "bytes": 33647
+    },
+    "frontend-pet/control.html": {
+      "lines": 1384,
+      "bytes": 49709
+    },
+    "backend/tools/local_tools.py": {
+      "lines": 1202,
+      "bytes": 56853
+    },
+    "backend/main.py": {
+      "lines": 600,
+      "bytes": 27640
+    },
+    "backend/brain/ollama_client.py": {
+      "lines": 376,
+      "bytes": 16874
+    }
+  }
+}
