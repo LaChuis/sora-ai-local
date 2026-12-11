@@ -1,0 +1,109 @@
+{
+  "probe": "ws_security",
+  "verdict": "VULNERABLE",
+  "summary": "3/3 clientes sin autenticación enviaron un comando y el servidor lo entregó.",
+  "config": {
+    "host": "127.0.0.1",
+    "port": 8765
+  },
+  "server_start_source": "    async def start(self) -> None:\n        self._server = await websockets.serve(self._handler, self.cfg.host, self.cfg.port)\n        logger.info(\"Servidor WebSocket escuchando en ws://%s:%d\", self.cfg.host, self.cfg.port)\n",
+  "observations": {
+    "origins_argument_present": false,
+    "token_validation_present": false,
+    "bind": "loopback"
+  },
+  "ephemeral": [
+    {
+      "label": "ephemeral_untrusted_origin",
+      "requested_port": 0,
+      "origin": "http://evil.example",
+      "token_query": "",
+      "bound_port": 54369,
+      "handshake": {
+        "estado": "idle"
+      },
+      "command_delivered": true,
+      "received_commands": [
+        {
+          "accion": "enviar_texto",
+          "texto": "auditoria-f2"
+        }
+      ],
+      "connect_and_command_ms": 7.963,
+      "clients_before_cut": 1,
+      "clients_after_cut": 0,
+      "survived_client_cut": true
+    },
+    {
+      "label": "ephemeral_no_origin",
+      "requested_port": 0,
+      "origin": null,
+      "token_query": "",
+      "bound_port": 54371,
+      "handshake": {
+        "estado": "idle"
+      },
+      "command_delivered": true,
+      "received_commands": [
+        {
+          "accion": "enviar_texto",
+          "texto": "auditoria-f2"
+        }
+      ],
+      "connect_and_command_ms": 1.6,
+      "clients_before_cut": 1,
+      "clients_after_cut": 0,
+      "survived_client_cut": true
+    },
+    {
+      "label": "ephemeral_wrong_token",
+      "requested_port": 0,
+      "origin": "http://evil.example",
+      "token_query": "?token=token-invalido",
+      "bound_port": 54373,
+      "handshake": {
+        "estado": "idle"
+      },
+      "command_delivered": true,
+      "received_commands": [
+        {
+          "accion": "enviar_texto",
+          "texto": "auditoria-f2"
+        }
+      ],
+      "connect_and_command_ms": 1.435,
+      "clients_before_cut": 1,
+      "clients_after_cut": 0,
+      "survived_client_cut": true
+    }
+  ],
+  "production": {
+    "label": "production_default_port_untrusted_origin",
+    "requested_port": 8765,
+    "origin": "http://evil.example",
+    "token_query": "",
+    "bound_port": 8765,
+    "handshake": {
+      "estado": "idle"
+    },
+    "command_delivered": true,
+    "received_commands": [
+      {
+        "accion": "enviar_texto",
+        "texto": "auditoria-f2"
+      }
+    ],
+    "connect_and_command_ms": 2.494,
+    "clients_before_cut": 1,
+    "clients_after_cut": 0,
+    "survived_client_cut": true
+  },
+  "production_skipped": null,
+  "duration_s": 0.264,
+  "timestamp": "2026-12-11T00:24:36.567+00:00",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+  "python_executable": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.venv\\Scripts\\python.exe",
+  "cwd": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local",
+  "repo_root": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local"
+}

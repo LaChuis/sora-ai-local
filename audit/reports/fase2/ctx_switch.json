@@ -1,0 +1,157 @@
+{
+  "probe": "context_switch",
+  "model": "qwen2.5:3b",
+  "calls": {
+    "same_context_4096": [
+      {
+        "label": "same_4096_0",
+        "num_ctx": 4096,
+        "wall_ms": 98.372,
+        "load_ms": 4.064,
+        "prompt_eval_ms": 25.052,
+        "eval_ms": 24.547,
+        "prompt_eval_count": 34,
+        "eval_count": 2,
+        "error": null
+      },
+      {
+        "label": "same_4096_1",
+        "num_ctx": 4096,
+        "wall_ms": 36.406,
+        "load_ms": 3.103,
+        "prompt_eval_ms": 15.78,
+        "eval_ms": 13.656,
+        "prompt_eval_count": 34,
+        "eval_count": 2,
+        "error": null
+      },
+      {
+        "label": "same_4096_2",
+        "num_ctx": 4096,
+        "wall_ms": 36.259,
+        "load_ms": 4.319,
+        "prompt_eval_ms": 14.465,
+        "eval_ms": 13.692,
+        "prompt_eval_count": 34,
+        "eval_count": 2,
+        "error": null
+      }
+    ],
+    "same_context_1024": [
+      {
+        "label": "same_1024_0",
+        "num_ctx": 1024,
+        "wall_ms": 5201.431,
+        "load_ms": 4374.83,
+        "prompt_eval_ms": 185.699,
+        "eval_ms": 634.776,
+        "prompt_eval_count": 360,
+        "eval_count": 51,
+        "error": null
+      },
+      {
+        "label": "same_1024_1",
+        "num_ctx": 1024,
+        "wall_ms": 670.547,
+        "load_ms": 4.461,
+        "prompt_eval_ms": 29.45,
+        "eval_ms": 628.967,
+        "prompt_eval_count": 360,
+        "eval_count": 51,
+        "error": null
+      },
+      {
+        "label": "same_1024_2",
+        "num_ctx": 1024,
+        "wall_ms": 659.684,
+        "load_ms": 2.986,
+        "prompt_eval_ms": 27.766,
+        "eval_ms": 623.198,
+        "prompt_eval_count": 360,
+        "eval_count": 51,
+        "error": null
+      }
+    ],
+    "alternating": [
+      {
+        "label": "alt_chat_0",
+        "num_ctx": 4096,
+        "wall_ms": 3513.021,
+        "load_ms": 3398.038,
+        "prompt_eval_ms": 89.774,
+        "eval_ms": 21.76,
+        "prompt_eval_count": 34,
+        "eval_count": 2,
+        "error": null
+      },
+      {
+        "label": "alt_router_0",
+        "num_ctx": 1024,
+        "wall_ms": 3963.247,
+        "load_ms": 3124.746,
+        "prompt_eval_ms": 202.519,
+        "eval_ms": 629.258,
+        "prompt_eval_count": 360,
+        "eval_count": 51,
+        "error": null
+      },
+      {
+        "label": "alt_chat_1",
+        "num_ctx": 4096,
+        "wall_ms": 3187.049,
+        "load_ms": 3064.195,
+        "prompt_eval_ms": 96.06,
+        "eval_ms": 23.983,
+        "prompt_eval_count": 34,
+        "eval_count": 2,
+        "error": null
+      },
+      {
+        "label": "alt_router_1",
+        "num_ctx": 1024,
+        "wall_ms": 4074.323,
+        "load_ms": 3237.014,
+        "prompt_eval_ms": 202.029,
+        "eval_ms": 629.116,
+        "prompt_eval_count": 360,
+        "eval_count": 51,
+        "error": null
+      }
+    ]
+  },
+  "analysis": {
+    "warm_4096": {
+      "count": 2,
+      "p50_ms": 36.332,
+      "p95_ms": 36.399,
+      "max_ms": 36.406,
+      "mean_ms": 36.332
+    },
+    "warm_1024": {
+      "count": 2,
+      "p50_ms": 665.115,
+      "p95_ms": 670.004,
+      "max_ms": 670.547,
+      "mean_ms": 665.115
+    },
+    "cold_load_4096_ms": 4.064,
+    "cold_load_1024_ms": 4374.83,
+    "switch_load_ms": [
+      3124.746,
+      3064.195,
+      3237.014
+    ],
+    "switch_load_total_ms": 9425.955,
+    "context_switch_reload_confirmed": true,
+    "note": "Cada cambio 4096<->1024 provoca una recarga de ~4 s del mismo modelo. En un turno con router LLM hay dos cambios: 1024 (router) y 4096 (chat)."
+  },
+  "verdict": "RECARGA_CONFIRMADA",
+  "summary": "4096 en caliente=36.332ms, 1024 en caliente=665.115ms, recargas por alternancia=[3125, 3064, 3237]ms.",
+  "duration_s": 21.604,
+  "timestamp": "2026-12-11T00:25:43.544+00:00",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+  "python_executable": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.venv\\Scripts\\python.exe",
+  "cwd": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local",
+  "repo_root": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local"
+}

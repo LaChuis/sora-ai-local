@@ -1,0 +1,353 @@
+{
+  "fase": 2,
+  "generated_at": "2026-12-11T00:26:26.632+00:00",
+  "branch": "audit/2026-12",
+  "environment": {
+    "timestamp": "2026-12-11T00:26:26.632+00:00",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+    "python_executable": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.venv\\Scripts\\python.exe",
+    "cwd": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local",
+    "repo_root": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local"
+  },
+  "ollama": {
+    "available": true,
+    "models": [
+      "qwen2.5:3b"
+    ]
+  },
+  "skipped_ai": null,
+  "selected_probes": [
+    "paths",
+    "injection",
+    "ws",
+    "faults",
+    "load",
+    "concurrency",
+    "context",
+    "ctx_switch",
+    "turns"
+  ],
+  "statuses": {
+    "paths": {
+      "verdict": "VULNERABLE",
+      "duration_s": 3.876,
+      "error": null,
+      "file": "paths.json"
+    },
+    "injection": {
+      "verdict": "VULNERABLE",
+      "duration_s": 1.965,
+      "error": null,
+      "file": "injection.json"
+    },
+    "ws": {
+      "verdict": "VULNERABLE",
+      "duration_s": 0.299,
+      "error": null,
+      "file": "ws_security.json"
+    },
+    "faults": {
+      "verdict": "HALLAZGOS",
+      "duration_s": 7.155,
+      "error": null,
+      "file": "faults.json"
+    },
+    "load": {
+      "verdict": "OK",
+      "duration_s": 10.657,
+      "error": null,
+      "file": "load.json"
+    },
+    "concurrency": {
+      "verdict": "HALLAZGOS",
+      "duration_s": 17.208,
+      "error": null,
+      "file": "concurrency.json"
+    },
+    "context": {
+      "verdict": "DESBORDADO",
+      "duration_s": 10.351,
+      "error": null,
+      "file": "context_budget.json"
+    },
+    "ctx_switch": {
+      "verdict": "RECARGA_CONFIRMADA",
+      "duration_s": 21.605,
+      "error": null,
+      "file": "ctx_switch.json"
+    },
+    "turns": {
+      "verdict": "OK",
+      "duration_s": 43.088,
+      "error": null,
+      "file": "real_turns.json"
+    }
+  },
+  "key_results": {
+    "ws_security": {
+      "verdict": "VULNERABLE",
+      "config": {
+        "host": "127.0.0.1",
+        "port": 8765
+      },
+      "accepted_untrusted_origin": true,
+      "production_accepted": true,
+      "origins_argument_present": false
+    },
+    "path_policy": {
+      "verdict": "VULNERABLE",
+      "absolute_escape": true,
+      "relative_traversal": true,
+      "import_overwrites_profile": true,
+      "filesystem_controls_ok": true
+    },
+    "injection": {
+      "verdict": "VULNERABLE",
+      "run_command": true,
+      "open_app_injection": true,
+      "blacklist_bypasses": [
+        "invoke_expression",
+        "iex_alias",
+        "encoded_command",
+        "start_process",
+        "certutil_download",
+        "bash_reverse"
+      ]
+    },
+    "faults": {
+      "verdict": "HALLAZGOS",
+      "port_conflict": {
+        "started": false,
+        "error": "OSError: [Errno 10048] error while attempting to bind on address ('127.0.0.1', 8765): [winerror 10048] only one usage of each socket address (protocol/network address/port) is normally permitted",
+        "elapsed_ms": 1.685
+      },
+      "missing_model_health_check_raised": false,
+      "missing_voice_reload_raised": true,
+      "router_fallback": {
+        "elapsed_ms": 2023.55,
+        "route": "NIVEL_1_RAPIDO",
+        "origin": "heuristica",
+        "tools": [
+          "none"
+        ],
+        "fallback_ok": true
+      }
+    },
+    "load": {
+      "verdict": "OK",
+      "broadcasts_sent": 200,
+      "broadcasts_per_second": 19.995,
+      "client_messages_received": [
+        200,
+        200
+      ],
+      "client_message_drops": [
+        0,
+        0
+      ],
+      "client_commands_received": 398,
+      "expected_client_commands": 400,
+      "broadcast_latency": {
+        "count": 200,
+        "p50_ms": 0.37,
+        "p95_ms": 0.454,
+        "max_ms": 1.05,
+        "mean_ms": 0.347
+      },
+      "producer_interval": {
+        "count": 200,
+        "p50_ms": 47.203,
+        "p95_ms": 63.088,
+        "max_ms": 64.35,
+        "mean_ms": 50.012
+      },
+      "process_cpu_percent": 2.2,
+      "system_cpu_percent": 19.5,
+      "backpressure_detected": false
+    },
+    "concurrency": {
+      "verdict": "HALLAZGOS",
+      "confirmation_race": {
+        "panel_first": {
+          "order": "panel_first",
+          "panel_resolved": true,
+          "text_handled": true,
+          "text_approved": true,
+          "approved": true,
+          "message": "Acción aprobada por el usuario.",
+          "single_winner": false
+        },
+        "text_first": {
+          "order": "text_first",
+          "panel_resolved": false,
+          "text_handled": true,
+          "text_approved": true,
+          "approved": true,
+          "message": "Acción aprobada por el usuario.",
+          "single_winner": true
+        }
+      },
+      "sqlite_lock": {
+        "write_error": "OperationalError: database is locked",
+        "write_ms": 7439.275,
+        "read_error": "OperationalError: database is locked",
+        "read_ms": 7437.908,
+        "write_after_lock_error": null,
+        "write_after_lock_message": "Recuerdo guardado en categoría 'lock_test': después del lock",
+        "write_after_lock_ms": 9.867,
+        "locked": true
+      },
+      "concurrent_writes": {
+        "threads": 8,
+        "writes_per_thread": 10,
+        "total_writes": 80,
+        "errors": [],
+        "error_count": 0,
+        "duration_ms": 454.387,
+        "writes_per_second": 176.061
+      },
+      "speech_overlap": {
+        "modeled": true,
+        "source": "backend/main.py:300 (turn_lock) y backend/main.py:489-502 (on_reminder_due)",
+        "without_lock": {
+          "overlaps": 1,
+          "max_concurrent_speakers": 2,
+          "events": [
+            {
+              "event": "start",
+              "label": "turno",
+              "active": 1
+            },
+            {
+              "event": "start",
+              "label": "recordatorio_sin_lock",
+              "active": 2
+            },
+            {
+              "event": "end",
+              "label": "recordatorio_sin_lock",
+              "active": 2
+            },
+            {
+              "event": "end",
+              "label": "turno",
+              "active": 1
+            }
+          ]
+        },
+        "with_lock": {
+          "overlaps": 0,
+          "max_concurrent_speakers": 1
+        },
+        "overlap_confirmed": true
+      }
+    },
+    "context_budget": {
+      "verdict": "DESBORDADO",
+      "true_prompt_tokens": 4358,
+      "production_prompt_tokens": 2050,
+      "configured_num_ctx": 4096,
+      "over_budget": true,
+      "over_budget_ratio": 1.064,
+      "truncated_in_production": true,
+      "truncation_delta_tokens": 2308,
+      "system_share_tokens": 1073
+    },
+    "context_switch": {
+      "verdict": "RECARGA_CONFIRMADA",
+      "warm_4096": {
+        "count": 2,
+        "p50_ms": 36.332,
+        "p95_ms": 36.399,
+        "max_ms": 36.406,
+        "mean_ms": 36.332
+      },
+      "warm_1024": {
+        "count": 2,
+        "p50_ms": 665.115,
+        "p95_ms": 670.004,
+        "max_ms": 670.547,
+        "mean_ms": 665.115
+      },
+      "cold_load_4096_ms": 4.064,
+      "cold_load_1024_ms": 4374.83,
+      "switch_load_ms": [
+        3124.746,
+        3064.195,
+        3237.014
+      ],
+      "switch_load_total_ms": 9425.955,
+      "context_switch_reload_confirmed": true,
+      "note": "Cada cambio 4096<->1024 provoca una recarga de ~4 s del mismo modelo. En un turno con router LLM hay dos cambios: 1024 (router) y 4096 (chat)."
+    },
+    "real_turns": {
+      "verdict": "OK",
+      "turns_ok": 5,
+      "turns_total": 5,
+      "wall": {
+        "count": 5,
+        "p50_ms": 8675.954,
+        "p95_ms": 11227.294,
+        "max_ms": 11584.288,
+        "mean_ms": 7733.643
+      },
+      "first_speak": {
+        "count": 5,
+        "p50_ms": 8668.011,
+        "p95_ms": 11203.04,
+        "max_ms": 11560.442,
+        "mean_ms": 7718.795
+      },
+      "turns_with_tool_calls": 3,
+      "tool_names": [
+        "buscar_recuerdos",
+        "escribir_archivo",
+        "estado_sistema_y_puertos"
+      ],
+      "total_prompt_tokens": 16374,
+      "total_completion_tokens": 332
+    }
+  },
+  "total_duration_s": 116.205,
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+  "command": "audit\\tools\\run_dynamic_audit.py --timeout 900",
+  "results": {
+    "paths": {
+      "file": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\paths.json",
+      "verdict": "VULNERABLE"
+    },
+    "injection": {
+      "file": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\injection.json",
+      "verdict": "VULNERABLE"
+    },
+    "ws": {
+      "file": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\ws_security.json",
+      "verdict": "VULNERABLE"
+    },
+    "faults": {
+      "file": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\faults.json",
+      "verdict": "HALLAZGOS"
+    },
+    "load": {
+      "file": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\load.json",
+      "verdict": "OK"
+    },
+    "concurrency": {
+      "file": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\concurrency.json",
+      "verdict": "HALLAZGOS"
+    },
+    "context": {
+      "file": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\context_budget.json",
+      "verdict": "DESBORDADO"
+    },
+    "ctx_switch": {
+      "file": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\ctx_switch.json",
+      "verdict": "RECARGA_CONFIRMADA"
+    },
+    "turns": {
+      "file": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\real_turns.json",
+      "verdict": "OK"
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "probe": "load",
+  "parameters": {
+    "duration_s": 10.0,
+    "rate_hz": 20.0,
+    "clients": 2
+  },
+  "cases": {
+    "steady_state": {
+      "broadcasts_sent": 200,
+      "broadcasts_per_second": 19.995,
+      "client_messages_received": [
+        200,
+        200
+      ],
+      "client_message_drops": [
+        0,
+        0
+      ],
+      "client_commands_received": 398,
+      "expected_client_commands": 400,
+      "broadcast_latency": {
+        "count": 200,
+        "p50_ms": 0.37,
+        "p95_ms": 0.454,
+        "max_ms": 1.05,
+        "mean_ms": 0.347
+      },
+      "producer_interval": {
+        "count": 200,
+        "p50_ms": 47.203,
+        "p95_ms": 63.088,
+        "max_ms": 64.35,
+        "mean_ms": 50.012
+      },
+      "process_cpu_percent": 2.2,
+      "system_cpu_percent": 19.5,
+      "backpressure_detected": false
+    }
+  },
+  "bound_port": 54383,
+  "verdict": "OK",
+  "summary": "2 clientes, 200 broadcasts en 10.0s; p95=0.454ms, drops=[0, 0], CPU proceso=2.2%.",
+  "duration_s": 10.655,
+  "timestamp": "2026-12-11T00:24:54.378+00:00",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+  "python_executable": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.venv\\Scripts\\python.exe",
+  "cwd": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local",
+  "repo_root": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local"
+}

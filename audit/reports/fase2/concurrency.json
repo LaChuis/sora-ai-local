@@ -1,0 +1,89 @@
+{
+  "probe": "concurrency",
+  "tmp_dir": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\tmp\\concurrency",
+  "cases": {
+    "confirmation_race": {
+      "panel_first": {
+        "order": "panel_first",
+        "panel_resolved": true,
+        "text_handled": true,
+        "text_approved": true,
+        "approved": true,
+        "message": "Acción aprobada por el usuario.",
+        "single_winner": false
+      },
+      "text_first": {
+        "order": "text_first",
+        "panel_resolved": false,
+        "text_handled": true,
+        "text_approved": true,
+        "approved": true,
+        "message": "Acción aprobada por el usuario.",
+        "single_winner": true
+      }
+    },
+    "sqlite_exclusive_lock": {
+      "write_error": "OperationalError: database is locked",
+      "write_ms": 7439.275,
+      "read_error": "OperationalError: database is locked",
+      "read_ms": 7437.908,
+      "write_after_lock_error": null,
+      "write_after_lock_message": "Recuerdo guardado en categoría 'lock_test': después del lock",
+      "write_after_lock_ms": 9.867,
+      "locked": true
+    },
+    "concurrent_writes": {
+      "threads": 8,
+      "writes_per_thread": 10,
+      "total_writes": 80,
+      "errors": [],
+      "error_count": 0,
+      "duration_ms": 454.387,
+      "writes_per_second": 176.061
+    },
+    "speech_overlap": {
+      "modeled": true,
+      "source": "backend/main.py:300 (turn_lock) y backend/main.py:489-502 (on_reminder_due)",
+      "without_lock": {
+        "overlaps": 1,
+        "max_concurrent_speakers": 2,
+        "events": [
+          {
+            "event": "start",
+            "label": "turno",
+            "active": 1
+          },
+          {
+            "event": "start",
+            "label": "recordatorio_sin_lock",
+            "active": 2
+          },
+          {
+            "event": "end",
+            "label": "recordatorio_sin_lock",
+            "active": 2
+          },
+          {
+            "event": "end",
+            "label": "turno",
+            "active": 1
+          }
+        ]
+      },
+      "with_lock": {
+        "overlaps": 0,
+        "max_concurrent_speakers": 1
+      },
+      "overlap_confirmed": true
+    }
+  },
+  "verdict": "HALLAZGOS",
+  "summary": "Confirmación con un solo ganador=False; SQLite bloqueado=True (write=7439.275ms, read=7437.908ms); escrituras concurrentes=80 con 0 errores; solape de voz=True.",
+  "duration_s": 17.206,
+  "timestamp": "2026-12-11T00:25:11.587+00:00",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+  "python_executable": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.venv\\Scripts\\python.exe",
+  "cwd": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local",
+  "repo_root": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local"
+}

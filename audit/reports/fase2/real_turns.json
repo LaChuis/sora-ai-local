@@ -1,0 +1,322 @@
+{
+  "probe": "real_turns",
+  "prompts": [
+    {
+      "id": "n1_charla_cold",
+      "texto": "Hola Sora, ¿cómo estás?",
+      "esperado": "NIVEL_1_RAPIDO sin herramientas"
+    },
+    {
+      "id": "n1_charla_warm",
+      "texto": "Cuéntame un dato curioso corto.",
+      "esperado": "NIVEL_1_RAPIDO sin herramientas"
+    },
+    {
+      "id": "n1_memoria",
+      "texto": "Busca en mis recuerdos mi color favorito.",
+      "esperado": "NIVEL_1_RAPIDO con buscar_recuerdos"
+    },
+    {
+      "id": "n1_sistema",
+      "texto": "¿Cuánta memoria RAM está usando el sistema?",
+      "esperado": "NIVEL_1_RAPIDO con estado_sistema_y_puertos"
+    },
+    {
+      "id": "n3_arquitectura",
+      "texto": "Diseña la arquitectura de una API REST con FastAPI y SQLite.",
+      "esperado": "NIVEL_3_ARQUITECTO"
+    }
+  ],
+  "tmp_dir": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\tmp\\turns",
+  "turns": [
+    {
+      "id": "n1_charla_cold",
+      "texto": "Hola Sora, ¿cómo estás?",
+      "esperado": "NIVEL_1_RAPIDO sin herramientas",
+      "reply_chars": 37,
+      "reply_preview": "Estoy muy animada hoy, cómo estás tú?",
+      "wall_ms": 645.617,
+      "first_speak_ms": 636.791,
+      "states": [
+        {
+          "state": "hablando",
+          "text_chars": 37,
+          "ms": 638.361
+        }
+      ],
+      "telemetry": {
+        "ts": "2026-12-11T00:25:47.962+00:00",
+        "request_id": "9959e9299b01",
+        "source": "audit:n1_charla_cold",
+        "route": "NIVEL_1_RAPIDO",
+        "router_source": "heuristica",
+        "router_ms": 0.0,
+        "first_token_ms": 418.6,
+        "tool_ms": 0.0,
+        "tools": [],
+        "steps": 0,
+        "tool_calls_total": 0,
+        "tool_calls_invalid": 0,
+        "ttfa_ms": null,
+        "tokens_prompt": 1088,
+        "tokens_completion": 17,
+        "emotion": "hablando",
+        "ok": true,
+        "error": null,
+        "reply_chars": 37,
+        "total_ms": 638.4,
+        "tool_domains": [
+          "none"
+        ],
+        "first_token_kind": "stream"
+      },
+      "profile_text": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\profiles\\n1_charla_cold.txt",
+      "error": null
+    },
+    {
+      "id": "n1_charla_warm",
+      "texto": "Cuéntame un dato curioso corto.",
+      "esperado": "NIVEL_1_RAPIDO sin herramientas",
+      "reply_chars": 55,
+      "reply_preview": "Los cangrejos pueden dormir por hasta 20 días seguidos.",
+      "wall_ms": 7963.039,
+      "first_speak_ms": 7955.301,
+      "states": [
+        {
+          "state": "hablando",
+          "text_chars": 55,
+          "ms": 7956.703
+        }
+      ],
+      "telemetry": {
+        "ts": "2026-12-11T00:25:48.608+00:00",
+        "request_id": "ce2308448bfd",
+        "source": "audit:n1_charla_warm",
+        "route": "NIVEL_1_RAPIDO",
+        "router_source": "llm",
+        "router_ms": 4128.7,
+        "first_token_ms": 7714.9,
+        "tool_ms": 0.0,
+        "tools": [],
+        "steps": 0,
+        "tool_calls_total": 0,
+        "tool_calls_invalid": 0,
+        "ttfa_ms": null,
+        "tokens_prompt": 1120,
+        "tokens_completion": 19,
+        "emotion": "hablando",
+        "ok": true,
+        "error": null,
+        "reply_chars": 55,
+        "total_ms": 7956.8,
+        "tool_domains": [
+          "none"
+        ],
+        "first_token_kind": "stream"
+      },
+      "profile_text": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\profiles\\n1_charla_warm.txt",
+      "error": null
+    },
+    {
+      "id": "n1_memoria",
+      "texto": "Busca en mis recuerdos mi color favorito.",
+      "esperado": "NIVEL_1_RAPIDO con buscar_recuerdos",
+      "reply_chars": 61,
+      "reply_preview": "Mi recuerdo más reciente es que tu color favorito es el azul.",
+      "wall_ms": 8675.954,
+      "first_speak_ms": 8668.011,
+      "states": [
+        {
+          "state": "pensando_arquitectura",
+          "text_chars": 40,
+          "ms": 4035.34
+        },
+        {
+          "state": "programando",
+          "text_chars": 0,
+          "ms": 4038.434
+        },
+        {
+          "state": "hablando",
+          "text_chars": 61,
+          "ms": 8668.0
+        }
+      ],
+      "telemetry": {
+        "ts": "2026-12-11T00:25:56.571+00:00",
+        "request_id": "cd9698fe3544",
+        "source": "audit:n1_memoria",
+        "route": "NIVEL_3_ARQUITECTO",
+        "router_source": "llm",
+        "router_ms": 4034.9,
+        "first_token_ms": 8368.2,
+        "tool_ms": 1.3,
+        "tools": [
+          "buscar_recuerdos"
+        ],
+        "steps": 2,
+        "tool_calls_total": 1,
+        "tool_calls_invalid": 0,
+        "ttfa_ms": null,
+        "tokens_prompt": 4283,
+        "tokens_completion": 42,
+        "emotion": "hablando",
+        "ok": true,
+        "error": null,
+        "reply_chars": 61,
+        "total_ms": 8668.2,
+        "tool_domains": [
+          "memory"
+        ],
+        "first_token_kind": "non_stream_response"
+      },
+      "profile_text": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\profiles\\n1_memoria.txt",
+      "error": null
+    },
+    {
+      "id": "n1_sistema",
+      "texto": "¿Cuánta memoria RAM está usando el sistema?",
+      "esperado": "NIVEL_1_RAPIDO con estado_sistema_y_puertos",
+      "reply_chars": 77,
+      "reply_preview": "El sistema está utilizando aproximadamente 57.3% de la RAM (9.0GB de 15.6GB).",
+      "wall_ms": 9799.316,
+      "first_speak_ms": 9773.431,
+      "states": [
+        {
+          "state": "programando",
+          "text_chars": 53,
+          "ms": 4297.056
+        },
+        {
+          "state": "hablando",
+          "text_chars": 77,
+          "ms": 9773.41
+        }
+      ],
+      "telemetry": {
+        "ts": "2026-12-11T00:26:05.247+00:00",
+        "request_id": "66b003da226e",
+        "source": "audit:n1_sistema",
+        "route": "NIVEL_2_OPERATIVO",
+        "router_source": "llm",
+        "router_ms": 4296.5,
+        "first_token_ms": 8497.3,
+        "tool_ms": 814.2,
+        "tools": [
+          "estado_sistema_y_puertos"
+        ],
+        "steps": 2,
+        "tool_calls_total": 1,
+        "tool_calls_invalid": 0,
+        "ttfa_ms": null,
+        "tokens_prompt": 4425,
+        "tokens_completion": 50,
+        "emotion": "hablando",
+        "ok": true,
+        "error": null,
+        "reply_chars": 77,
+        "total_ms": 9791.6,
+        "tool_domains": [
+          "os_control"
+        ],
+        "first_token_kind": "non_stream_response"
+      },
+      "profile_text": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\profiles\\n1_sistema.txt",
+      "error": null
+    },
+    {
+      "id": "n3_arquitectura",
+      "texto": "Diseña la arquitectura de una API REST con FastAPI y SQLite.",
+      "esperado": "NIVEL_3_ARQUITECTO",
+      "reply_chars": 129,
+      "reply_preview": "Archivo guardado correctamente: api.py. Puedes continuar con la implementación de la API y la conexión a la base de datos SQLite.",
+      "wall_ms": 11584.288,
+      "first_speak_ms": 11560.442,
+      "states": [
+        {
+          "state": "pensando_arquitectura",
+          "text_chars": 21,
+          "ms": 4423.68
+        },
+        {
+          "state": "programando",
+          "text_chars": 0,
+          "ms": 4424.032
+        },
+        {
+          "state": "hablando",
+          "text_chars": 129,
+          "ms": 11560.434
+        }
+      ],
+      "telemetry": {
+        "ts": "2026-12-11T00:26:15.045+00:00",
+        "request_id": "e586584fcc54",
+        "source": "audit:n3_arquitectura",
+        "route": "NIVEL_3_ARQUITECTO",
+        "router_source": "llm",
+        "router_ms": 4423.2,
+        "first_token_ms": 11082.2,
+        "tool_ms": 1.6,
+        "tools": [
+          "escribir_archivo"
+        ],
+        "steps": 2,
+        "tool_calls_total": 1,
+        "tool_calls_invalid": 0,
+        "ttfa_ms": null,
+        "tokens_prompt": 5458,
+        "tokens_completion": 204,
+        "emotion": "hablando",
+        "ok": true,
+        "error": null,
+        "reply_chars": 129,
+        "total_ms": 11576.8,
+        "tool_domains": [
+          "filesystem_code",
+          "os_control",
+          "app_control"
+        ],
+        "first_token_kind": "non_stream_response"
+      },
+      "profile_text": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\profiles\\n3_arquitectura.txt",
+      "error": null
+    }
+  ],
+  "health_check_ms": 3901.398,
+  "telemetry_path": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\turns.jsonl",
+  "summary_metrics": {
+    "turns_ok": 5,
+    "turns_total": 5,
+    "wall": {
+      "count": 5,
+      "p50_ms": 8675.954,
+      "p95_ms": 11227.294,
+      "max_ms": 11584.288,
+      "mean_ms": 7733.643
+    },
+    "first_speak": {
+      "count": 5,
+      "p50_ms": 8668.011,
+      "p95_ms": 11203.04,
+      "max_ms": 11560.442,
+      "mean_ms": 7718.795
+    },
+    "turns_with_tool_calls": 3,
+    "tool_names": [
+      "buscar_recuerdos",
+      "escribir_archivo",
+      "estado_sistema_y_puertos"
+    ],
+    "total_prompt_tokens": 16374,
+    "total_completion_tokens": 332
+  },
+  "verdict": "OK",
+  "duration_s": 43.082,
+  "timestamp": "2026-12-11T00:26:26.631+00:00",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+  "python_executable": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.venv\\Scripts\\python.exe",
+  "cwd": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local",
+  "repo_root": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local"
+}

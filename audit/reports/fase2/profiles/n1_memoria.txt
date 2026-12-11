@@ -1,0 +1,33 @@
+         13319 function calls (13154 primitive calls) in 8.668 seconds
+
+   Ordered by: cumulative time
+   List reduced from 812 to 25 due to restriction <25>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+    45/44    0.000    0.000    8.667    0.197 C:\Users\madox\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py:1922(_run_once)
+       44    0.000    0.000    8.653    0.197 C:\Users\madox\AppData\Local\Programs\Python\Python312\Lib\asyncio\windows_events.py:443(select)
+       44    0.000    0.000    8.653    0.197 C:\Users\madox\AppData\Local\Programs\Python\Python312\Lib\asyncio\windows_events.py:761(_poll)
+       62    8.651    0.140    8.651    0.140 {built-in method _overlapped.GetQueuedCompletionStatus}
+       70    0.000    0.000    0.014    0.000 C:\Users\madox\AppData\Local\Programs\Python\Python312\Lib\asyncio\events.py:86(_run)
+       70    0.000    0.000    0.014    0.000 {method 'run' of '_contextvars.Context' objects}
+       14    0.000    0.000    0.007    0.000 C:\Users\madox\Documents\Mis proyectos\Personales\IA-local\backend\brain\orchestrator.py:216(run_heavy)
+       14    0.000    0.000    0.007    0.000 C:\Users\madox\Documents\Mis proyectos\Personales\IA-local\backend\brain\ollama_client.py:287(chat)
+     17/9    0.000    0.000    0.006    0.001 C:\Users\madox\AppData\Local\Programs\Python\Python312\Lib\asyncio\tasks.py:472(wait_for)
+        9    0.000    0.000    0.006    0.001 C:\Users\madox\Documents\Mis proyectos\Personales\IA-local\backend\brain\orchestrator.py:112(handle_turn)
+        8    0.000    0.000    0.006    0.001 C:\Users\madox\Documents\Mis proyectos\Personales\IA-local\audit\tools\run_dynamic_audit.py:214(main_async)
+        8    0.000    0.000    0.006    0.001 C:\Users\madox\Documents\Mis proyectos\Personales\IA-local\audit\tools\run_dynamic_audit.py:73(_run_one)
+       21    0.000    0.000    0.006    0.000 C:\Users\madox\Documents\Mis proyectos\Personales\IA-local\.venv\Lib\site-packages\httpx\_client.py:1838(post)
+        8    0.000    0.000    0.006    0.001 C:\Users\madox\Documents\Mis proyectos\Personales\IA-local\audit\tools\dynamic\probe_turns.py:58(run_turns_probe)
+       21    0.000    0.000    0.006    0.000 C:\Users\madox\Documents\Mis proyectos\Personales\IA-local\.venv\Lib\site-packages\httpx\_client.py:1485(request)
+       21    0.000    0.000    0.005    0.000 C:\Users\madox\Documents\Mis proyectos\Personales\IA-local\.venv\Lib\site-packages\httpx\_client.py:1594(send)
+       14    0.000    0.000    0.004    0.000 C:\Users\madox\Documents\Mis proyectos\Personales\IA-local\backend\brain\ollama_client.py:118(_post_chat)
+       18    0.000    0.000    0.004    0.000 C:\Users\madox\Documents\Mis proyectos\Personales\IA-local\.venv\Lib\site-packages\httpx\_client.py:1645(_send_handling_auth)
+       18    0.000    0.000    0.004    0.000 C:\Users\madox\Documents\Mis proyectos\Personales\IA-local\.venv\Lib\site-packages\httpx\_client.py:1679(_send_handling_redirects)
+       18    0.000    0.000    0.004    0.000 C:\Users\madox\Documents\Mis proyectos\Personales\IA-local\.venv\Lib\site-packages\httpx\_client.py:1717(_send_single_request)
+       18    0.000    0.000    0.003    0.000 C:\Users\madox\Documents\Mis proyectos\Personales\IA-local\.venv\Lib\site-packages\httpx\_transports\default.py:374(handle_async_request)
+       18    0.000    0.000    0.003    0.000 C:\Users\madox\Documents\Mis proyectos\Personales\IA-local\.venv\Lib\site-packages\httpcore\_async\connection_pool.py:199(handle_async_request)
+        3    0.000    0.000    0.003    0.001 C:\Users\madox\AppData\Local\Programs\Python\Python312\Lib\pathlib.py:835(stat)
+        3    0.003    0.001    0.003    0.001 {built-in method nt.stat}
+        1    0.000    0.000    0.003    0.003 C:\Users\madox\Documents\Mis proyectos\Personales\IA-local\backend\audio\filler_manager.py:56(get_filler_path)
+
+

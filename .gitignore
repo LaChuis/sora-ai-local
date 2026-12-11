@@ -35,3 +35,7 @@ workspace_proyectos/
 # Métricas de ejecución de la auditoría (se generan en cada sesión)
 audit/metrics/turns.jsonl
 audit/metrics/turns_summary.json
+
+# Evidencia temporal de la auditoría dinámica (Fase 2)
+audit/reports/fase2/tmp/
+audit/reports/fase2/profiles/*.prof

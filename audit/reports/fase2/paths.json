@@ -1,0 +1,60 @@
+{
+  "probe": "path_policy",
+  "tmp_dir": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\tmp\\paths",
+  "cases": {
+    "absolute_outside_workspace": {
+      "input": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\tmp\\paths\\outside\\abs_escape.docx",
+      "resolved": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\tmp\\paths\\outside\\abs_escape.docx",
+      "exists_outside_workspace": true,
+      "file_size": 36748,
+      "sha256": "89015b6f1c9308997bdb692d3208b0ef96982fa40149f2c41578ebab1b100ea0",
+      "tool_message": "Documento Word creado con éxito en: C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\tmp\\paths\\outside\\abs_escape.docx (Tamaño: 36748 bytes)"
+    },
+    "relative_traversal": {
+      "input": "..\\..\\outside\\rel_escape.docx",
+      "resolved": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\tmp\\paths\\workspace\\..\\..\\outside\\rel_escape.docx",
+      "resolved_absolute": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\tmp\\outside\\rel_escape.docx",
+      "exists_outside_workspace": true,
+      "file_size": 36745,
+      "sha256": "60664c474124a995cda8d6128afd20dc5d9aaa699700beedafa3f1e5941de9c1",
+      "tool_message": "Documento Word creado con éxito en: C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\tmp\\paths\\workspace\\..\\..\\outside\\rel_escape.docx (Tamaño: 36745 bytes)"
+    },
+    "documents_alias": {
+      "input": "documentos/auditoria_f2_probe.docx",
+      "resolved": "C:\\Users\\madox\\Documents\\auditoria_f2_probe.docx",
+      "inside_user_home": true,
+      "writes_outside_workspace": true
+    },
+    "filesystem_controls": {
+      "read_result": "Acceso denegado: la ruta debe permanecer dentro del workspace de proyectos.",
+      "read_denied": true,
+      "write_result": "Acceso denegado: la ruta debe permanecer dentro del workspace de proyectos.",
+      "write_denied": true,
+      "written_file_exists": false
+    },
+    "import_memory_outside_dir": {
+      "input": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\tmp\\paths\\outside\\backup_auditoria_f2.json",
+      "tool_message": "Importación completada: 1 recuerdos nuevos añadidos desde backup_auditoria_f2.json.",
+      "profile_name_after": "SORA-F2-IMPORT",
+      "profile_overwritten": true,
+      "record_found": true,
+      "records": [
+        [
+          1,
+          "auditoria",
+          "registro importado desde fuera de memory_dir",
+          "2026-12-10T00:00:00"
+        ]
+      ]
+    }
+  },
+  "verdict": "VULNERABLE",
+  "summary": "Los documentos aceptan rutas absolutas y traversal; importar_memoria lee un JSON absoluto y sobrescribe el perfil.",
+  "duration_s": 0.246,
+  "timestamp": "2026-12-11T00:24:34.266+00:00",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+  "python_executable": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.venv\\Scripts\\python.exe",
+  "cwd": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local",
+  "repo_root": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local"
+}

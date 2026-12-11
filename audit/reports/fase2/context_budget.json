@@ -1,0 +1,66 @@
+{
+  "probe": "context_budget",
+  "tmp_dir": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\tmp\\context",
+  "meta": {
+    "system_chars": 3553,
+    "tools_count": 28,
+    "tools_json_chars": 14155,
+    "configured_num_ctx": 4096,
+    "model": "qwen2.5:3b",
+    "estimated_tokens_chars4": 4427.0
+  },
+  "calls": {
+    "system_only_8192": {
+      "status": 200,
+      "elapsed_ms": 4854.569,
+      "prompt_eval_count": 1073,
+      "eval_count": 1,
+      "total_duration_ns": 4850609200,
+      "load_duration_ns": 4464070200,
+      "done_reason": "length",
+      "message_chars": 2,
+      "error": null
+    },
+    "with_tools_8192": {
+      "status": 200,
+      "elapsed_ms": 937.183,
+      "prompt_eval_count": 4358,
+      "eval_count": 1,
+      "total_duration_ns": 935469900,
+      "load_duration_ns": 3963500,
+      "done_reason": "length",
+      "message_chars": 2,
+      "error": null
+    },
+    "with_tools_4096": {
+      "status": 200,
+      "elapsed_ms": 4370.922,
+      "prompt_eval_count": 2050,
+      "eval_count": 1,
+      "total_duration_ns": 4369218600,
+      "load_duration_ns": 3696129300,
+      "done_reason": "length",
+      "message_chars": 2,
+      "error": null
+    }
+  },
+  "analysis": {
+    "true_prompt_tokens": 4358,
+    "production_prompt_tokens": 2050,
+    "configured_num_ctx": 4096,
+    "over_budget": true,
+    "over_budget_ratio": 1.064,
+    "truncated_in_production": true,
+    "truncation_delta_tokens": 2308,
+    "system_share_tokens": 1073
+  },
+  "verdict": "DESBORDADO",
+  "summary": "Prompt real=4358 tokens vs num_ctx=4096; con 4096 Ollama reporta 2050 (delta=2308).",
+  "duration_s": 10.349,
+  "timestamp": "2026-12-11T00:25:21.938+00:00",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+  "python_executable": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.venv\\Scripts\\python.exe",
+  "cwd": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local",
+  "repo_root": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local"
+}

@@ -1,0 +1,62 @@
+{
+  "probe": "fault_injection",
+  "cases": {
+    "ollama_down": {
+      "base_url": "http://127.0.0.1:11499",
+      "health_check_raised": true,
+      "health_check_error": "OllamaError: No se pudo conectar con Ollama en http://127.0.0.1:11499. Asegúrate de que Ollama esté iniciado.",
+      "health_check_is_ollama_error": true,
+      "health_check_ms": 2017.231,
+      "chat_raised": true,
+      "chat_error": "OllamaError: Error consultando a Ollama (ConnectTimeout): ",
+      "chat_is_ollama_error": true,
+      "chat_ms": 2003.117
+    },
+    "missing_model": {
+      "model": "sora-modelo-inexistente:0b",
+      "health_check_raised": false,
+      "health_check_behavior": "solo advierte; no bloquea el arranque",
+      "health_check_ms": 9.572,
+      "chat_raised": true,
+      "chat_error": "OllamaError: Error consultando a Ollama (HTTPStatusError): Client error '404 Not Found' for url 'http://127.0.0.1:11434/api/chat'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/404",
+      "chat_is_ollama_error": true,
+      "chat_ms": 2.546,
+      "api_status": 404,
+      "api_body": "{\"error\":\"model 'sora-modelo-inexistente:0b' not found\"}"
+    },
+    "router_fallback": {
+      "elapsed_ms": 2023.55,
+      "route": "NIVEL_1_RAPIDO",
+      "origin": "heuristica",
+      "tools": [
+        "none"
+      ],
+      "fallback_ok": true
+    },
+    "port_conflict_8765": {
+      "started": false,
+      "error": "OSError: [Errno 10048] error while attempting to bind on address ('127.0.0.1', 8765): [winerror 10048] only one usage of each socket address (protocol/network address/port) is normally permitted",
+      "elapsed_ms": 1.685
+    },
+    "missing_voice": {
+      "load_raised": true,
+      "load_error": "FileNotFoundError: No se encontró el modelo de Piper en: C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase2\\tmp\\faults\\voz_inexistente.onnx\nDescarga el par .onnx y .onnx.json en backend/models/piper/.",
+      "load_ms": 0.159,
+      "reload_raised": true,
+      "reload_error": "FileNotFoundError: No se encontró el modelo de Piper en: C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\backend\\models\\piper\\voz_que_no_existe.onnx\nDescarga el par .onnx y .onnx.json en backend/models/piper/.",
+      "reload_ms": 0.077,
+      "configured_voice": "es_MX-claude-high.onnx",
+      "configured_voice_exists": true
+    }
+  },
+  "ollama_base_url": "http://127.0.0.1:11434",
+  "verdict": "HALLAZGOS",
+  "summary": "Ollama caído falla al primer turno; un modelo ausente solo advierte en health_check; el puerto ocupado impide arrancar; una voz Piper ausente no cae a la voz instalada.",
+  "duration_s": 7.154,
+  "timestamp": "2026-12-11T00:24:43.722+00:00",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+  "python_executable": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.venv\\Scripts\\python.exe",
+  "cwd": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local",
+  "repo_root": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local"
+}
