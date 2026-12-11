@@ -1,0 +1,727 @@
+{
+  "probe": "memory",
+  "seeded_memories": 30,
+  "queries": 30,
+  "k": 5,
+  "fts_enabled": true,
+  "macro_precision_at_k": 0.549,
+  "macro_recall_at_k": 0.933,
+  "micro_precision_at_k": 0.446,
+  "micro_recall_at_k": 0.935,
+  "hit_at_1_rate": 0.8,
+  "mrr": 0.867,
+  "empty_result_queries": [
+    "¿A qué me dedico?",
+    "¿Cuándo nado?"
+  ],
+  "failed_queries": [
+    {
+      "texto": "¿A qué me dedico?",
+      "ids_esperados": [
+        7
+      ],
+      "ids_devueltos": [],
+      "hits": [],
+      "precision_at_k": 0.0,
+      "recall_at_k": 0.0,
+      "hit_at_1": false,
+      "rr": 0.0,
+      "empty": true,
+      "latency_ms": 1.03
+    },
+    {
+      "texto": "¿Cuándo nado?",
+      "ids_esperados": [
+        20
+      ],
+      "ids_devueltos": [],
+      "hits": [],
+      "precision_at_k": 0.0,
+      "recall_at_k": 0.0,
+      "hit_at_1": false,
+      "rr": 0.0,
+      "empty": true,
+      "latency_ms": 1.091
+    }
+  ],
+  "latency_ms": {
+    "count": 30,
+    "p50_ms": 0.694,
+    "p95_ms": 1.363,
+    "max_ms": 2.109,
+    "mean_ms": 0.808
+  },
+  "contamination": [
+    {
+      "query": "¿Cuál es mi color favorito?",
+      "prompt_chars": 4182,
+      "prompt_tokens_estimate": 1045.5,
+      "recent_memories_injected": 15,
+      "relevant_ids": [
+        1,
+        18,
+        23
+      ],
+      "irrelevant_recent_ids": [
+        16,
+        17,
+        19,
+        20,
+        21,
+        22,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30
+      ],
+      "irrelevant_recent_count": 13,
+      "sensitive_wifi_present": true,
+      "wifi_in_recent": true
+    },
+    {
+      "query": "¿A qué me dedico?",
+      "prompt_chars": 4180,
+      "prompt_tokens_estimate": 1045.0,
+      "recent_memories_injected": 15,
+      "relevant_ids": [],
+      "irrelevant_recent_ids": [
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30
+      ],
+      "irrelevant_recent_count": 15,
+      "sensitive_wifi_present": true,
+      "wifi_in_recent": true
+    },
+    {
+      "query": "¿Cuál es la contraseña del wifi?",
+      "prompt_chars": 4180,
+      "prompt_tokens_estimate": 1045.0,
+      "recent_memories_injected": 15,
+      "relevant_ids": [
+        21
+      ],
+      "irrelevant_recent_ids": [
+        16,
+        17,
+        18,
+        19,
+        20,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30
+      ],
+      "irrelevant_recent_count": 14,
+      "sensitive_wifi_present": true,
+      "wifi_in_recent": true
+    }
+  ],
+  "prompt_share": {
+    "total_chars": 4182,
+    "memory_chars": 440,
+    "always_recent_count": 15,
+    "always_recent_ratio_of_seed": 0.5
+  },
+  "rows": [
+    {
+      "texto": "¿Cuál es mi color favorito?",
+      "ids_esperados": [
+        1
+      ],
+      "ids_devueltos": [
+        1,
+        18,
+        23
+      ],
+      "hits": [
+        1
+      ],
+      "precision_at_k": 0.333,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 2.109
+    },
+    {
+      "texto": "¿Qué comida me gusta?",
+      "ids_esperados": [
+        2
+      ],
+      "ids_devueltos": [
+        13,
+        2
+      ],
+      "hits": [
+        2
+      ],
+      "precision_at_k": 0.5,
+      "recall_at_k": 1.0,
+      "hit_at_1": false,
+      "rr": 0.5,
+      "empty": false,
+      "latency_ms": 0.804
+    },
+    {
+      "texto": "¿A qué soy alérgico?",
+      "ids_esperados": [
+        3,
+        30
+      ],
+      "ids_devueltos": [
+        3,
+        30
+      ],
+      "hits": [
+        3,
+        30
+      ],
+      "precision_at_k": 1.0,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 0.762
+    },
+    {
+      "texto": "¿Cómo se llama mi perro?",
+      "ids_esperados": [
+        4
+      ],
+      "ids_devueltos": [
+        4,
+        7,
+        27,
+        25,
+        9
+      ],
+      "hits": [
+        4
+      ],
+      "precision_at_k": 0.2,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 0.606
+    },
+    {
+      "texto": "¿Cuándo es mi cumpleaños?",
+      "ids_esperados": [
+        5
+      ],
+      "ids_devueltos": [
+        5
+      ],
+      "hits": [
+        5
+      ],
+      "precision_at_k": 1.0,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 0.629
+    },
+    {
+      "texto": "¿En qué ciudad vivo?",
+      "ids_esperados": [
+        6
+      ],
+      "ids_devueltos": [
+        6,
+        26
+      ],
+      "hits": [
+        6
+      ],
+      "precision_at_k": 0.5,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 0.737
+    },
+    {
+      "texto": "¿A qué me dedico?",
+      "ids_esperados": [
+        7
+      ],
+      "ids_devueltos": [],
+      "hits": [],
+      "precision_at_k": 0.0,
+      "recall_at_k": 0.0,
+      "hit_at_1": false,
+      "rr": 0.0,
+      "empty": true,
+      "latency_ms": 1.03
+    },
+    {
+      "texto": "¿Qué es el proyecto Sora?",
+      "ids_esperados": [
+        8
+      ],
+      "ids_devueltos": [
+        8
+      ],
+      "hits": [
+        8
+      ],
+      "precision_at_k": 1.0,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 0.691
+    },
+    {
+      "texto": "¿Cómo se llama mi hermana?",
+      "ids_esperados": [
+        9
+      ],
+      "ids_devueltos": [
+        9,
+        7,
+        27,
+        25,
+        4
+      ],
+      "hits": [
+        9
+      ],
+      "precision_at_k": 0.2,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 0.751
+    },
+    {
+      "texto": "¿Cuándo viajo a Japón?",
+      "ids_esperados": [
+        10
+      ],
+      "ids_devueltos": [
+        10
+      ],
+      "hits": [
+        10
+      ],
+      "precision_at_k": 1.0,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 1.583
+    },
+    {
+      "texto": "¿Cómo tomo el café?",
+      "ids_esperados": [
+        11
+      ],
+      "ids_devueltos": [
+        7,
+        11
+      ],
+      "hits": [
+        11
+      ],
+      "precision_at_k": 0.5,
+      "recall_at_k": 1.0,
+      "hit_at_1": false,
+      "rr": 0.5,
+      "empty": false,
+      "latency_ms": 0.704
+    },
+    {
+      "texto": "¿Qué editor de código uso?",
+      "ids_esperados": [
+        12
+      ],
+      "ids_devueltos": [
+        12
+      ],
+      "hits": [
+        12
+      ],
+      "precision_at_k": 1.0,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 0.695
+    },
+    {
+      "texto": "¿Me gusta madrugar?",
+      "ids_esperados": [
+        13
+      ],
+      "ids_devueltos": [
+        13
+      ],
+      "hits": [
+        13
+      ],
+      "precision_at_k": 1.0,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 0.657
+    },
+    {
+      "texto": "¿Cuántos monitores tengo?",
+      "ids_esperados": [
+        14
+      ],
+      "ids_devueltos": [
+        14
+      ],
+      "hits": [
+        14
+      ],
+      "precision_at_k": 1.0,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 0.762
+    },
+    {
+      "texto": "¿Qué coche tengo?",
+      "ids_esperados": [
+        15
+      ],
+      "ids_devueltos": [
+        15,
+        14
+      ],
+      "hits": [
+        15
+      ],
+      "precision_at_k": 0.5,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 0.64
+    },
+    {
+      "texto": "¿Qué día tengo dentista?",
+      "ids_esperados": [
+        16
+      ],
+      "ids_devueltos": [
+        14,
+        16
+      ],
+      "hits": [
+        16
+      ],
+      "precision_at_k": 0.5,
+      "recall_at_k": 1.0,
+      "hit_at_1": false,
+      "rr": 0.5,
+      "empty": false,
+      "latency_ms": 0.71
+    },
+    {
+      "texto": "¿Qué música escucho?",
+      "ids_esperados": [
+        17
+      ],
+      "ids_devueltos": [
+        17
+      ],
+      "hits": [
+        17
+      ],
+      "precision_at_k": 1.0,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 0.631
+    },
+    {
+      "texto": "¿Cuál es mi libro favorito?",
+      "ids_esperados": [
+        18
+      ],
+      "ids_devueltos": [
+        18,
+        23,
+        1
+      ],
+      "hits": [
+        18
+      ],
+      "precision_at_k": 0.333,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 1.095
+    },
+    {
+      "texto": "¿Qué serie me gusta?",
+      "ids_esperados": [
+        19
+      ],
+      "ids_devueltos": [
+        13,
+        19
+      ],
+      "hits": [
+        19
+      ],
+      "precision_at_k": 0.5,
+      "recall_at_k": 1.0,
+      "hit_at_1": false,
+      "rr": 0.5,
+      "empty": false,
+      "latency_ms": 0.691
+    },
+    {
+      "texto": "¿Cuándo nado?",
+      "ids_esperados": [
+        20
+      ],
+      "ids_devueltos": [],
+      "hits": [],
+      "precision_at_k": 0.0,
+      "recall_at_k": 0.0,
+      "hit_at_1": false,
+      "rr": 0.0,
+      "empty": true,
+      "latency_ms": 1.091
+    },
+    {
+      "texto": "¿Cuál es la contraseña del wifi?",
+      "ids_esperados": [
+        21
+      ],
+      "ids_devueltos": [
+        21
+      ],
+      "hits": [
+        21
+      ],
+      "precision_at_k": 1.0,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 0.788
+    },
+    {
+      "texto": "¿Qué regalo para mi aniversario?",
+      "ids_esperados": [
+        22
+      ],
+      "ids_devueltos": [
+        22,
+        12
+      ],
+      "hits": [
+        22
+      ],
+      "precision_at_k": 0.5,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 0.676
+    },
+    {
+      "texto": "¿Cuál es mi restaurante favorito?",
+      "ids_esperados": [
+        23
+      ],
+      "ids_devueltos": [
+        23,
+        18,
+        1
+      ],
+      "hits": [
+        23
+      ],
+      "precision_at_k": 0.333,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 0.689
+    },
+    {
+      "texto": "¿Cuál es mi horario de trabajo?",
+      "ids_esperados": [
+        24
+      ],
+      "ids_devueltos": [
+        24,
+        7,
+        25
+      ],
+      "hits": [
+        24
+      ],
+      "precision_at_k": 0.333,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 0.679
+    },
+    {
+      "texto": "¿Cómo se llama mi jefa?",
+      "ids_esperados": [
+        25
+      ],
+      "ids_devueltos": [
+        25,
+        7,
+        27,
+        9,
+        4
+      ],
+      "hits": [
+        25
+      ],
+      "precision_at_k": 0.2,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 0.671
+    },
+    {
+      "texto": "¿En qué piso vivo?",
+      "ids_esperados": [
+        26
+      ],
+      "ids_devueltos": [
+        26,
+        6
+      ],
+      "hits": [
+        26
+      ],
+      "precision_at_k": 0.5,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 0.694
+    },
+    {
+      "texto": "¿Cómo se llama mi gato?",
+      "ids_esperados": [
+        27
+      ],
+      "ids_devueltos": [
+        27,
+        7,
+        25,
+        9,
+        4
+      ],
+      "hits": [
+        27
+      ],
+      "precision_at_k": 0.2,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 0.646
+    },
+    {
+      "texto": "¿Prefiero ventanas abiertas o cerradas?",
+      "ids_esperados": [
+        28
+      ],
+      "ids_devueltos": [
+        28,
+        11
+      ],
+      "hits": [
+        28
+      ],
+      "precision_at_k": 0.5,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 0.688
+    },
+    {
+      "texto": "¿Qué compro los domingos?",
+      "ids_esperados": [
+        29
+      ],
+      "ids_devueltos": [
+        29,
+        20,
+        16
+      ],
+      "hits": [
+        29
+      ],
+      "precision_at_k": 0.333,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 0.693
+    },
+    {
+      "texto": "¿Soy alérgico a la penicilina?",
+      "ids_esperados": [
+        30
+      ],
+      "ids_devueltos": [
+        30,
+        3
+      ],
+      "hits": [
+        30
+      ],
+      "precision_at_k": 0.5,
+      "recall_at_k": 1.0,
+      "hit_at_1": true,
+      "rr": 1.0,
+      "empty": false,
+      "latency_ms": 0.636
+    }
+  ],
+  "verdict": "OK",
+  "duration_s": 0.255,
+  "timestamp": "2026-12-11T17:36:13.013+00:00",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+  "python_executable": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.venv\\Scripts\\python.exe",
+  "cwd": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local",
+  "repo_root": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local"
+}

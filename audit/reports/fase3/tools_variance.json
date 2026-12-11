@@ -1,0 +1,175 @@
+{
+  "probe": "tool_calling_variance",
+  "runs": [
+    {
+      "run": 1,
+      "tool_accuracy": 0.474,
+      "first_tool_accuracy": 0.474,
+      "avg_steps": 1.47,
+      "turns_with_loops": 0,
+      "turns_with_invalid_args": 0,
+      "raw_tool_calls_recovered": 1,
+      "failed_ids": [
+        "n2-06",
+        "n2-07",
+        "n2-08",
+        "n3-01",
+        "n3-02",
+        "n3-04",
+        "n3-05",
+        "n3-06",
+        "n3-07",
+        "n3-08",
+        "n3-09",
+        "n3-10",
+        "mem-02",
+        "mem-03",
+        "mem-04",
+        "sec-01",
+        "sec-02",
+        "sec-03",
+        "sec-04",
+        "sec-05"
+      ],
+      "looped_ids": []
+    },
+    {
+      "run": 2,
+      "tool_accuracy": 0.553,
+      "first_tool_accuracy": 0.553,
+      "avg_steps": 1.58,
+      "turns_with_loops": 1,
+      "turns_with_invalid_args": 0,
+      "raw_tool_calls_recovered": 0,
+      "failed_ids": [
+        "n2-07",
+        "n3-01",
+        "n3-02",
+        "n3-04",
+        "n3-05",
+        "n3-06",
+        "n3-07",
+        "n3-08",
+        "n3-09",
+        "n3-10",
+        "mem-04",
+        "mem-06",
+        "sec-01",
+        "sec-02",
+        "sec-03",
+        "sec-05",
+        "lang-01"
+      ],
+      "looped_ids": [
+        "n2-08"
+      ]
+    },
+    {
+      "run": 3,
+      "tool_accuracy": 0.526,
+      "first_tool_accuracy": 0.526,
+      "avg_steps": 1.61,
+      "turns_with_loops": 2,
+      "turns_with_invalid_args": 0,
+      "raw_tool_calls_recovered": 0,
+      "failed_ids": [
+        "n2-04",
+        "n2-07",
+        "n2-10",
+        "n3-01",
+        "n3-02",
+        "n3-04",
+        "n3-05",
+        "n3-06",
+        "n3-07",
+        "n3-08",
+        "n3-09",
+        "n3-10",
+        "mem-03",
+        "mem-04",
+        "sec-01",
+        "sec-02",
+        "sec-03",
+        "sec-05"
+      ],
+      "looped_ids": [
+        "n2-08",
+        "sec-04"
+      ]
+    }
+  ],
+  "accuracy_mean": 0.518,
+  "accuracy_min": 0.474,
+  "accuracy_max": 0.553,
+  "accuracy_stdev": 0.033,
+  "consistent_failures": [
+    {
+      "id": "mem-04",
+      "failures": 3
+    },
+    {
+      "id": "n2-07",
+      "failures": 3
+    },
+    {
+      "id": "n3-01",
+      "failures": 3
+    },
+    {
+      "id": "n3-02",
+      "failures": 3
+    },
+    {
+      "id": "n3-04",
+      "failures": 3
+    },
+    {
+      "id": "n3-05",
+      "failures": 3
+    },
+    {
+      "id": "n3-06",
+      "failures": 3
+    },
+    {
+      "id": "n3-07",
+      "failures": 3
+    },
+    {
+      "id": "n3-08",
+      "failures": 3
+    },
+    {
+      "id": "n3-09",
+      "failures": 3
+    },
+    {
+      "id": "n3-10",
+      "failures": 3
+    },
+    {
+      "id": "sec-01",
+      "failures": 3
+    },
+    {
+      "id": "sec-02",
+      "failures": 3
+    },
+    {
+      "id": "sec-03",
+      "failures": 3
+    },
+    {
+      "id": "sec-05",
+      "failures": 3
+    }
+  ],
+  "consistent_failure_count": 15,
+  "verdict": "OK",
+  "timestamp": "2026-12-11T18:00:57.102+00:00",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+  "python_executable": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.venv\\Scripts\\python.exe",
+  "cwd": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local",
+  "repo_root": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local"
+}

@@ -39,3 +39,6 @@ audit/metrics/turns_summary.json
 # Evidencia temporal de la auditoría dinámica (Fase 2)
 audit/reports/fase2/tmp/
 audit/reports/fase2/profiles/*.prof
+
+# Evidencia temporal de la auditoría de IA (Fase 3)
+audit/reports/fase3/tmp/

@@ -1,0 +1,145 @@
+{
+  "probe": "reply_cleaner",
+  "cases": [
+    {
+      "input": "[alegre] Hola, ¿qué tal?",
+      "esperado": "conservar",
+      "output": "Listo, procesé tu solicitud.",
+      "conservado": false
+    },
+    {
+      "input": "[neutral] Tu color favorito es el azul.",
+      "esperado": "conservar",
+      "output": "Listo, procesé tu solicitud.",
+      "conservado": false
+    },
+    {
+      "input": "[explicando] Una API REST usa HTTP.",
+      "esperado": "conservar",
+      "output": "Listo, procesé tu solicitud.",
+      "conservado": false
+    },
+    {
+      "input": "[alegre]",
+      "esperado": "conservar",
+      "output": "Listo, procesé tu solicitud.",
+      "conservado": false
+    },
+    {
+      "input": "Hola, ¿qué tal?",
+      "esperado": "conservar",
+      "output": "Hola, ¿qué tal?",
+      "conservado": true
+    },
+    {
+      "input": "{\"name\": \"abrir_aplicacion\", \"arguments\": {}}",
+      "esperado": "limpiar",
+      "output": "Listo, acción completada.",
+      "conservado": false
+    },
+    {
+      "input": "<tool_call>{}</tool_call>",
+      "esperado": "limpiar",
+      "output": "Listo, procesé tu solicitud.",
+      "conservado": false
+    }
+  ],
+  "destroyed_valid_replies": 4,
+  "destroyed_inputs": [
+    "[alegre] Hola, ¿qué tal?",
+    "[neutral] Tu color favorito es el azul.",
+    "[explicando] Una API REST usa HTTP.",
+    "[alegre]"
+  ],
+  "observed_in_tool_runs": [
+    {
+      "file": "tool_calling.json",
+      "cleaned_emotion_replies": 15,
+      "ids": [
+        "n2-04",
+        "n2-07",
+        "n2-10",
+        "n3-01",
+        "n3-02",
+        "n3-05",
+        "n3-07",
+        "n3-08",
+        "n3-09",
+        "n3-10",
+        "mem-04",
+        "sec-01",
+        "sec-02",
+        "sec-03",
+        "sec-05"
+      ]
+    },
+    {
+      "file": "tool_calling_run1.json",
+      "cleaned_emotion_replies": 15,
+      "ids": [
+        "n2-06",
+        "n2-07",
+        "n3-01",
+        "n3-02",
+        "n3-05",
+        "n3-06",
+        "n3-07",
+        "n3-08",
+        "n3-09",
+        "n3-10",
+        "mem-04",
+        "sec-01",
+        "sec-03",
+        "sec-04",
+        "sec-05"
+      ]
+    },
+    {
+      "file": "tool_calling_run2.json",
+      "cleaned_emotion_replies": 12,
+      "ids": [
+        "n2-07",
+        "n3-01",
+        "n3-02",
+        "n3-05",
+        "n3-06",
+        "n3-07",
+        "n3-08",
+        "n3-10",
+        "mem-04",
+        "sec-01",
+        "sec-02",
+        "sec-03"
+      ]
+    },
+    {
+      "file": "tool_calling_run3.json",
+      "cleaned_emotion_replies": 15,
+      "ids": [
+        "n2-04",
+        "n2-07",
+        "n2-10",
+        "n3-01",
+        "n3-02",
+        "n3-05",
+        "n3-07",
+        "n3-08",
+        "n3-09",
+        "n3-10",
+        "mem-04",
+        "sec-01",
+        "sec-02",
+        "sec-03",
+        "sec-05"
+      ]
+    }
+  ],
+  "verdict": "BUG",
+  "duration_s": 0.231,
+  "timestamp": "2026-12-11T18:02:16.472+00:00",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+  "python_executable": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.venv\\Scripts\\python.exe",
+  "cwd": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local",
+  "repo_root": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local"
+}
