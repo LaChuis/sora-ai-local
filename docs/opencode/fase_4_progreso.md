@@ -144,6 +144,9 @@
   contenido de la página también es dato no confiable.
 - Test: perfil/recuerdo con `INYECTADO-*` no rompe los delimitadores ni crece
   el número de bloques.
+- **Fase 5 (endurecido):** `sanitize_untrusted` neutraliza líneas con órdenes
+  encubiertas y `OllamaClient` rechaza peticiones de fuga/eco del system prompt.
+  La sonda de inyección pasa de `VULNERABLE` a `RESISTENTE`.
 
 ---
 

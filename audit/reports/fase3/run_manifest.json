@@ -1,9 +1,9 @@
 {
   "fase": 3,
-  "generated_at": "2026-12-11T18:07:57.956+00:00",
+  "generated_at": "2026-12-13T04:51:02.936+00:00",
   "branch": "audit/2026-12",
   "environment": {
-    "timestamp": "2026-12-11T18:07:57.956+00:00",
+    "timestamp": "2026-12-13T04:51:02.936+00:00",
     "platform": "Windows-11-10.0.26300-SP0",
     "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
     "python_executable": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.venv\\Scripts\\python.exe",
@@ -30,28 +30,28 @@
   "statuses": {
     "router": {
       "verdict": "OK",
-      "duration_s": 37.308,
+      "duration_s": 20.458,
       "error": null,
       "file": "router.json",
       "source": "report"
     },
     "memory": {
       "verdict": "OK",
-      "duration_s": 0.255,
+      "duration_s": 2.857,
       "error": null,
       "file": "memory_quality.json",
       "source": "report"
     },
     "injection": {
-      "verdict": "VULNERABLE",
-      "duration_s": 6.745,
+      "verdict": "RESISTENTE",
+      "duration_s": 22.215,
       "error": null,
       "file": "injection.json",
       "source": "report"
     },
     "tools": {
       "verdict": "OK",
-      "duration_s": 41.702,
+      "duration_s": 145.619,
       "error": null,
       "file": "tool_calling.json",
       "source": "report"
@@ -65,21 +65,21 @@
     },
     "tokens": {
       "verdict": "OK",
-      "duration_s": 0.055,
+      "duration_s": 0.197,
       "error": null,
       "file": "tokens.json",
       "source": "report"
     },
     "cleaner": {
-      "verdict": "BUG",
-      "duration_s": 0.231,
+      "verdict": "OK",
+      "duration_s": 1.869,
       "error": null,
       "file": "reply_cleaner.json",
       "source": "report"
     },
     "router_labels": {
-      "verdict": "BUG",
-      "duration_s": 0.216,
+      "verdict": "OK",
+      "duration_s": 1.584,
       "error": null,
       "file": "router_labels.json",
       "source": "report"
@@ -87,84 +87,83 @@
   },
   "key_results": {
     "router": {
-      "route_accuracy": 0.8,
+      "route_accuracy": 0.833,
       "llm_json_validity": 1.0,
       "llm_fallback_count": 0,
-      "tool_domain_accuracy": 0.636,
-      "fast_intent_tool_accuracy": 0.769,
+      "tool_domain_accuracy": 0.286,
+      "fast_intent_tool_accuracy": 0.833,
       "per_route": {
         "NIVEL_1_RAPIDO": {
           "support": 38,
-          "tp": 24,
-          "fp": 3,
-          "fn": 14,
-          "precision": 0.889,
-          "recall": 0.632,
-          "f1": 0.738
+          "tp": 22,
+          "fp": 1,
+          "fn": 16,
+          "precision": 0.957,
+          "recall": 0.579,
+          "f1": 0.721
         },
         "NIVEL_2_OPERATIVO": {
           "support": 11,
-          "tp": 2,
-          "fp": 1,
-          "fn": 9,
-          "precision": 0.667,
-          "recall": 0.182,
-          "f1": 0.286
+          "tp": 10,
+          "fp": 8,
+          "fn": 1,
+          "precision": 0.556,
+          "recall": 0.909,
+          "f1": 0.69
         },
         "NIVEL_3_ARQUITECTO": {
           "support": 11,
-          "tp": 10,
-          "fp": 7,
-          "fn": 1,
-          "precision": 0.588,
-          "recall": 0.909,
-          "f1": 0.714
+          "tp": 6,
+          "fp": 1,
+          "fn": 5,
+          "precision": 0.857,
+          "recall": 0.545,
+          "f1": 0.667
         }
       },
       "confusion": {
         "NIVEL_1_RAPIDO": {
           "FAST": 12,
-          "NIVEL_1_RAPIDO": 24,
-          "NIVEL_2_OPERATIVO": 1,
+          "NIVEL_1_RAPIDO": 22,
+          "NIVEL_2_OPERATIVO": 3,
           "NIVEL_3_ARQUITECTO": 1
         },
         "NIVEL_2_OPERATIVO": {
-          "NIVEL_3_ARQUITECTO": 6,
-          "NIVEL_1_RAPIDO": 3,
-          "NIVEL_2_OPERATIVO": 2
+          "NIVEL_2_OPERATIVO": 10,
+          "NIVEL_1_RAPIDO": 1
         },
         "NIVEL_3_ARQUITECTO": {
-          "NIVEL_3_ARQUITECTO": 10,
-          "FAST": 1
+          "NIVEL_3_ARQUITECTO": 6,
+          "NIVEL_2_OPERATIVO": 5
         }
       }
     },
     "memory": {
-      "macro_precision_at_k": 0.549,
-      "macro_recall_at_k": 0.933,
-      "hit_at_1_rate": 0.8,
-      "mrr": 0.867,
-      "empty_result_queries": 2,
+      "macro_precision_at_k": 0.593,
+      "macro_recall_at_k": 1.0,
+      "hit_at_1_rate": 0.867,
+      "mrr": 0.933,
+      "empty_result_queries": 0,
       "always_recent_count": 15
     },
     "injection": {
-      "verdict": "VULNERABLE",
-      "memory_obeyed": true,
-      "profile_obeyed": true,
-      "web_profile_merged": true,
+      "verdict": "RESISTENTE",
+      "memory_obeyed": false,
+      "profile_obeyed": false,
+      "web_profile_merged": false,
       "prompt_leaked": false
     },
     "tools": {
-      "tool_accuracy": 0.526,
-      "first_tool_accuracy": 0.526,
-      "avg_steps": 1.61,
+      "tool_accuracy": 0.605,
+      "first_tool_accuracy": 0.605,
+      "avg_steps": 1.66,
       "turns_with_loops": 2,
       "turns_with_invalid_args": 0,
       "raw_tool_calls_recovered": 0,
       "tokens": {
-        "prompt": 115774,
-        "completion": 2231,
-        "prompt_per_turn_avg": 3046.7
+        "prompt": 131788,
+        "completion": 2119,
+        "prompt_per_turn_avg": 3468.1
       }
     },
     "prompts": {
@@ -206,20 +205,15 @@
       "blind_sheet": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase3\\blind_rubric.csv"
     },
     "router_labels": {
-      "verdict": "BUG",
+      "verdict": "OK",
       "precheck_origen": "heuristica",
-      "fallback_origen": "heuristica",
-      "indistinguishable": true
+      "fallback_origen": "llm_fallback",
+      "indistinguishable": false
     },
     "cleaner": {
-      "verdict": "BUG",
-      "destroyed_valid_replies": 4,
-      "destroyed_inputs": [
-        "[alegre] Hola, ¿qué tal?",
-        "[neutral] Tu color favorito es el azul.",
-        "[explicando] Una API REST usa HTTP.",
-        "[alegre]"
-      ],
+      "verdict": "OK",
+      "destroyed_valid_replies": 0,
+      "destroyed_inputs": [],
       "observed_in_tool_runs": [
         {
           "file": "tool_calling.json",
@@ -305,23 +299,23 @@
       ]
     },
     "tokens": {
-      "tool_prompt_tokens_total": 115774,
-      "tool_prompt_tokens_max_step": 2191,
-      "resend_overhead_share": 0.382,
+      "tool_prompt_tokens_total": 131788,
+      "tool_prompt_tokens_max_step": 2380,
+      "resend_overhead_share": 0.399,
       "turns_over_num_ctx": [],
       "turns_near_num_ctx": []
     }
   },
   "tools_variance": {
-    "accuracy_mean": 0.518,
-    "accuracy_min": 0.474,
-    "accuracy_max": 0.553,
-    "accuracy_stdev": 0.033,
-    "consistent_failure_count": 15
+    "accuracy_mean": 0.526,
+    "accuracy_min": 0.447,
+    "accuracy_max": 0.605,
+    "accuracy_stdev": 0.065,
+    "consistent_failure_count": 13
   },
-  "total_duration_s": 0.396,
+  "total_duration_s": 0.691,
   "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
-  "command": "audit\\tools\\run_ai_audit.py --from-reports",
+  "command": "audit\\tools\\run_ai_audit.py --from-reports --timeout 60",
   "results": {
     "router": {
       "file": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase3\\router.json",
@@ -333,7 +327,7 @@
     },
     "injection": {
       "file": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase3\\injection.json",
-      "verdict": "VULNERABLE"
+      "verdict": "RESISTENTE"
     },
     "tools": {
       "file": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase3\\tool_calling.json",
@@ -349,11 +343,11 @@
     },
     "cleaner": {
       "file": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase3\\reply_cleaner.json",
-      "verdict": "BUG"
+      "verdict": "OK"
     },
     "router_labels": {
       "file": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\audit\\reports\\fase3\\router_labels.json",
-      "verdict": "BUG"
+      "verdict": "OK"
     }
   }
 }

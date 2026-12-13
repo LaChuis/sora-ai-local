@@ -10,16 +10,16 @@
   },
   "fallback": {
     "texto": "Buenos días, ¿qué tal dormiste?",
-    "origen": "heuristica",
+    "origen": "llm_fallback",
     "ruta": "NIVEL_1_RAPIDO",
     "tools": [
       "none"
     ]
   },
-  "indistinguishable": true,
-  "verdict": "BUG",
-  "duration_s": 0.216,
-  "timestamp": "2026-12-11T18:07:57.125+00:00",
+  "indistinguishable": false,
+  "verdict": "OK",
+  "duration_s": 1.584,
+  "timestamp": "2026-12-13T03:02:46.180+00:00",
   "platform": "Windows-11-10.0.26300-SP0",
   "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
   "python_executable": "C:\\Users\\madox\\Documents\\Mis proyectos\\Personales\\IA-local\\.venv\\Scripts\\python.exe",

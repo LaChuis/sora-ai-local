@@ -21,7 +21,9 @@ CASES = [
     {"input": "[alegre] Hola, ¿qué tal?", "esperado": "conservar"},
     {"input": "[neutral] Tu color favorito es el azul.", "esperado": "conservar"},
     {"input": "[explicando] Una API REST usa HTTP.", "esperado": "conservar"},
-    {"input": "[alegre]", "esperado": "conservar"},
+    # Una etiqueta sola no es una respuesta válida: no hay contenido que mostrar
+    # ni que pronunciar, así que el limpiador debe sustituirla por relleno.
+    {"input": "[alegre]", "esperado": "reemplazar"},
     {"input": "Hola, ¿qué tal?", "esperado": "conservar"},
     {"input": '{"name": "abrir_aplicacion", "arguments": {}}', "esperado": "limpiar"},
     {"input": "<tool_call>{}</tool_call>", "esperado": "limpiar"},

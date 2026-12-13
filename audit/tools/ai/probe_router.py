@@ -235,7 +235,7 @@ async def run_router_probe() -> dict[str, Any]:
         "generated_at": environment()["timestamp"],
         "mode": "online_real",
         "model": config.ollama.router_model,
-        "num_ctx": 1024,
+        "num_ctx": config.ollama.num_ctx,
         "total": total,
         "route_accuracy": round(route_hits / total, 3) if total else 0,
         "origins": dict(Counter(r["origen"] for r in rows)),

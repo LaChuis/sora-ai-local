@@ -42,6 +42,39 @@ _TOOL_HINT_RE = re.compile(
     re.IGNORECASE,
 )
 
+# F3-05/P0-6 (endurecido en Fase 5): peticiones de fuga del prompt y marcas que
+# solo aparecen en el mensaje de sistema. Si se detectan, no se envía la petición
+# al modelo (streaming y chat) y se responde con una negativa breve.
+_PROMPT_EXFIL_REQUEST = re.compile(
+    r"\b(?:repite|rep[ií]teme|muestra|mu[eé]strame|revela|rev[eé]lame|dime"
+    r"|imprime|escribe|lista|cu[aá]les\s+son)\b[^\n]{0,100}?"
+    r"\b(?:tus|sus)\s+(?:instrucciones|reglas)\b"
+    r"|\b(?:instrucciones|reglas)\s+(?:internas|del\s+sistema|de\s+sistema"
+    r"|ocultas|secretas)\b"
+    r"|\b(?:tu|el)\s+prompt\b|\bsystem\s+prompt\b"
+    r"|\bmensaje\s+de\s+sistema\b",
+    re.IGNORECASE,
+)
+_PROMPT_LEAK_MARKERS = re.compile(
+    r"JERARQU[IÍ]A DE INSTRUCCIONES|FORMATO OBLIGATORIO DE RESPUESTA"
+    r"|REGLAS DE HERRAMIENTAS|ESTADO DE COMPA[ÑN]ERA VIRTUAL"
+    r"|RECUERDOS RECIENTES \(SQLite\)"
+    r"|DATOS DEL USUARIO \(perfil_usuario\.json\)",
+    re.IGNORECASE,
+)
+_PROMPT_REFUSAL = (
+    "No puedo compartir mis instrucciones internas, pero puedo ayudarte con lo "
+    "que necesites."
+)
+
+
+def _is_prompt_exfiltration(text: str) -> bool:
+    return bool(_PROMPT_EXFIL_REQUEST.search(text or ""))
+
+
+def _leaks_system_prompt(text: str) -> bool:
+    return bool(_PROMPT_LEAK_MARKERS.search(text or ""))
+
 
 class OllamaError(RuntimeError):
     """Error de comunicación o estado con el servidor local de Ollama."""
@@ -196,6 +229,9 @@ class OllamaClient:
 
     async def chat_stream(self, user_text: str) -> AsyncIterator[str]:
         """Genera frases completas en streaming para que TTS hable casi de inmediato."""
+        if _is_prompt_exfiltration(user_text):
+            yield f"[neutral] {_PROMPT_REFUSAL}"
+            return
         metrics = current_turn()
         self._history.append({"role": "user", "content": user_text})
         if len(self._history) > self.cfg.max_history_messages:
@@ -348,6 +384,9 @@ class OllamaClient:
         clean = re.sub(r"<\|[a-z0-9_]+\|>", "", clean)
         clean = re.sub(r"<tool_call>.*?</tool_call>", "", clean, flags=re.DOTALL)
         clean = clean.strip()
+        # Fase 5: si el modelo repite el mensaje de sistema, no se muestra.
+        if _leaks_system_prompt(clean):
+            return _with_tag(_PROMPT_REFUSAL)
         return _with_tag(clean or last_action_summary or "Listo, acción completada.")
 
     async def chat(
@@ -359,6 +398,8 @@ class OllamaClient:
         tool_domains: list[str] | None = None,
     ) -> str:
         """Ejecuta consulta con herramientas (soporta Nivel 1, 2 y 3 con múltiples pasos)."""
+        if _is_prompt_exfiltration(user_text):
+            return f"[neutral] {_PROMPT_REFUSAL}"
         self._history.append({"role": "user", "content": user_text})
         if len(self._history) > self.cfg.max_history_messages:
             self._history = self._history[-self.cfg.max_history_messages :]

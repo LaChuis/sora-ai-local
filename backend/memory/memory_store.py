@@ -29,6 +29,9 @@ _SYNONYMS: dict[str, frozenset[str]] = {
     "mascota": frozenset({"perro", "gato"}),
     "ciudad": frozenset({"vive", "vivo", "reside", "vivienda"}),
     "correo": frozenset({"email", "mail"}),
+    # Fase 5: paráfrasis que dejaban la búsqueda vacía en la sonda de memoria.
+    "dedico": frozenset({"trabajo", "trabajar", "profesion", "ocupacion"}),
+    "nado": frozenset({"nadar", "natacion", "deporte"}),
 }
 
 _ACCENT_MAP = str.maketrans("áéíóúüñ", "aeiouun")
