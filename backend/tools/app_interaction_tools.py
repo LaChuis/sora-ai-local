@@ -57,34 +57,10 @@ def enfocar_ventana(titulo_o_app: str) -> str:
         time.sleep(0.3)
         return f"Ventana enfocada exitosamente: '{target_win.title}'"
     except Exception as exc:
-        logger.warning("Fallo pygetwindow en enfocar_ventana: %s. Intentando via PowerShell...", exc)
-        try:
-            import subprocess
-
-            ps_cmd = f"""
-            $proc = Get-Process | Where-Object {{ $_.MainWindowTitle -like '*{limpio}*' }} | Select-Object -First 1
-            if ($proc) {{
-                $sig = '[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);'
-                Add-Type -MemberDefinition $sig -Name NativeMethods -Namespace Win32
-                [Win32.NativeMethods]::SetForegroundWindow($proc.MainWindowHandle)
-                "Enfocada: $($proc.MainWindowTitle)"
-            }} else {{
-                "No encontrada"
-            }}
-            """
-            res = subprocess.run(
-                ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
-                capture_output=True,
-                text=True,
-                timeout=5,
-                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-            )
-            out = res.stdout.strip()
-            if "Enfocada:" in out:
-                return f"Ventana enfocada exitosamente: {out}"
-            return f"No se encontró ventana activa para '{titulo_o_app}'."
-        except Exception as ps_exc:
-            return f"Error al enfocar ventana '{titulo_o_app}': {ps_exc}"
+        # Sin fallback a un shell: el título se interpolaba en un script y
+        # permitía inyección. pygetwindow es la única vía de enfoque.
+        logger.warning("Fallo pygetwindow en enfocar_ventana: %s", exc)
+        return f"Error al enfocar ventana '{titulo_o_app}': {exc}"
 
 
 def listar_ventanas_abiertas() -> str:

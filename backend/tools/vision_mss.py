@@ -27,13 +27,13 @@ async def capturar_y_analizar_pantalla(
             idx = monitor_id if 0 <= monitor_id < len(monitors) else 1
             shot = sct.grab(monitors[idx])
             img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         logger.warning("Fallo captura MSS (%s); intentando ImageGrab...", exc)
         from PIL import ImageGrab
 
         try:
             img = ImageGrab.grab()
-        except Exception as exc2:  # noqa: BLE001
+        except Exception as exc2:
             return f"No se pudo capturar la pantalla: {exc2}"
 
     if img is None:

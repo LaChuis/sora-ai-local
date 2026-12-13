@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import closing
 import logging
 import sqlite3
 from collections.abc import Awaitable, Callable
+from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -25,8 +25,16 @@ class ReminderManager:
         self.db_path = self.memory_dir / "recordatorios.db"
         self._init_db()
 
+    def _connect(self) -> sqlite3.Connection:
+        """Conexión con WAL y espera ante bloqueos (P1-6 / F2-08)."""
+        conn = sqlite3.connect(self.db_path, timeout=10.0)
+        conn.execute("PRAGMA busy_timeout = 5000")
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.execute("PRAGMA synchronous = NORMAL")
+        return conn
+
     def _init_db(self) -> None:
-        with closing(sqlite3.connect(self.db_path)) as conn:
+        with closing(self._connect()) as conn:
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS recordatorios (
@@ -68,7 +76,7 @@ class ReminderManager:
         now_str = now.isoformat(timespec="seconds")
         due_str = due.isoformat(timespec="seconds")
 
-        with closing(sqlite3.connect(self.db_path)) as conn:
+        with closing(self._connect()) as conn:
             cur = conn.execute(
                 """
                 INSERT INTO recordatorios (tipo, mensaje, vence_en, estado, creado_en, ciclo_descanso_min)
@@ -114,7 +122,7 @@ class ReminderManager:
 
     def list_pending(self) -> list[dict[str, Any]]:
         """Devuelve todos los recordatorios y Pomodoros pendientes ordenados por vencimiento."""
-        with closing(sqlite3.connect(self.db_path)) as conn:
+        with closing(self._connect()) as conn:
             rows = conn.execute(
                 """
                 SELECT id, tipo, mensaje, vence_en, estado, creado_en, ciclo_descanso_min
@@ -127,7 +135,7 @@ class ReminderManager:
 
     def cancel_reminder(self, reminder_id: int | None = None, query: str = "") -> str:
         """Cancela un recordatorio por ID, por coincidencia de texto, o todos si se indica."""
-        with closing(sqlite3.connect(self.db_path)) as conn:
+        with closing(self._connect()) as conn:
             if reminder_id is not None:
                 cur = conn.execute(
                     "UPDATE recordatorios SET estado = 'cancelado' WHERE id = ? AND estado = 'pendiente'",
@@ -204,7 +212,7 @@ class ReminderManager:
         now_str = current.isoformat(timespec="seconds")
 
         due_items: list[dict[str, Any]] = []
-        with closing(sqlite3.connect(self.db_path)) as conn:
+        with closing(self._connect()) as conn:
             rows = conn.execute(
                 """
                 SELECT id, tipo, mensaje, vence_en, estado, creado_en, ciclo_descanso_min
@@ -281,6 +289,6 @@ class ReminderManager:
             except asyncio.CancelledError:
                 logger.info("Monitor de recordatorios detenido.")
                 break
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.warning("Error en monitor de recordatorios: %s", exc)
             await asyncio.sleep(poll_seconds)

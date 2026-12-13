@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import io
 import logging
 import re
 import time
@@ -14,15 +13,23 @@ from pathlib import Path
 
 import numpy as np
 import pyaudio
+from config import MODELS_DIR, PIPER_MODELS_DIR, TTSConfig
+from core.environment import find_first_installed_piper_voice
+from core.telemetry import current as current_turn
 
 from audio.tts_drivers.base import TTSDriver
 from audio.tts_drivers.edge_driver import EdgeTTSDriver
 from audio.tts_drivers.kokoro_driver import KokoroDriver
 from audio.tts_drivers.piper_driver import PiperDriver
-from config import MODELS_DIR, PIPER_MODELS_DIR, TTSConfig
-from core.telemetry import current as current_turn
 
 logger = logging.getLogger(__name__)
+
+_EMOTION_TAG_RE = re.compile(r"^\s*\[[a-zA-Z0-9_]+\]\s*")
+
+
+def strip_emotion_tag_for_speech(text: str) -> str:
+    """Quita la etiqueta [emocion] del texto que se sintetiza, no del historial."""
+    return _EMOTION_TAG_RE.sub("", text, count=1).strip()
 
 LevelCallback = Callable[..., Awaitable[None]]
 
@@ -48,6 +55,9 @@ class PiperTTSEngine:
         self._driver: TTSDriver = self._piper
         self._interrupted: bool = False
         self._is_speaking: bool = False
+        # Serializa TTS, fillers y alertas para que nunca haya dos voces a la vez
+        # (P1-2 / F2-12).
+        self._speak_lock = asyncio.Lock()
 
     @property
     def is_speaking(self) -> bool:
@@ -75,11 +85,35 @@ class PiperTTSEngine:
             self._is_speaking = False
 
     async def play_wav_file(self, wav_path: Path | str) -> None:
-        await asyncio.to_thread(self.play_wav_file_sync, wav_path)
+        async with self._speak_lock:
+            await asyncio.to_thread(self.play_wav_file_sync, wav_path)
 
     def load(self) -> None:
-        # Piper siempre se carga como respaldo offline garantizado
-        self._piper.load()
+        # Piper siempre se carga como respaldo offline garantizado. Si la voz
+        # configurada no existe, se usa la primera instalada (P1-10 / F2-11).
+        try:
+            self._piper.load()
+        except Exception as exc:
+            fallback_name = find_first_installed_piper_voice(PIPER_MODELS_DIR)
+            fallback_model = PIPER_MODELS_DIR / f"{fallback_name}.onnx"
+            if fallback_model == self._piper.model_path or not fallback_model.exists():
+                raise
+            logger.warning(
+                "Voz Piper configurada no disponible (%s); usando %s.",
+                exc,
+                fallback_name,
+            )
+            fallback_cfg = PIPER_MODELS_DIR / f"{fallback_name}.onnx.json"
+            self._piper = PiperDriver(
+                model_path=fallback_model,
+                config_path=fallback_cfg,
+                speaker_id=self.cfg.speaker_id,
+                pitch_semitones=self.cfg.pitch_semitones,
+            )
+            self._piper.load()
+            self.cfg = replace(
+                self.cfg, model_path=fallback_model, config_path=fallback_cfg
+            )
         self._driver = self._select_driver(getattr(self.cfg, "engine", "piper"))
 
     def _select_driver(self, engine_name: str) -> TTSDriver:
@@ -89,7 +123,7 @@ class PiperTTSEngine:
                 drv = EdgeTTSDriver(voice=getattr(self.cfg, "edge_voice", "es-MX-DaliaNeural"))
                 drv.load()
                 return drv
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.warning("Edge-TTS no disponible (%s); usando respaldo Piper.", exc)
         elif eng == "kokoro":
             try:
@@ -99,7 +133,7 @@ class PiperTTSEngine:
                 )
                 drv.load()
                 return drv
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.warning("Kokoro-82M no disponible (%s); usando respaldo Piper.", exc)
         return self._piper
 
@@ -122,7 +156,16 @@ class PiperTTSEngine:
             speaker_id=self.cfg.speaker_id,
             pitch_semitones=pitch,
         )
-        new_piper.load()
+        try:
+            new_piper.load()
+        except Exception as exc:
+            logger.warning(
+                "No se pudo cambiar a la voz '%s' (%s); se mantiene %s.",
+                voice_name,
+                exc,
+                self.cfg.model_path.stem,
+            )
+            return self.cfg.model_path.stem
         self.cfg = replace(
             self.cfg,
             model_path=new_model,
@@ -147,7 +190,7 @@ class PiperTTSEngine:
     def _synthesize_pcm_sync(self, text: str) -> tuple[bytes, int, int, int]:
         try:
             return self._driver.synthesize_pcm_sync(text)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             if self._driver is not self._piper:
                 logger.warning("Fallo en driver %s (%s); usando respaldo Piper.", self._driver.name, exc)
                 return self._piper.synthesize_pcm_sync(text)
@@ -199,6 +242,10 @@ class PiperTTSEngine:
 
     async def speak(self, text: str) -> None:
         """Sintetiza y reproduce un texto completo en un hilo dedicado con soporte para Barge-In."""
+        async with self._speak_lock:
+            await self._speak_unlocked(text)
+
+    async def _speak_unlocked(self, text: str) -> None:
         clean_text = text.strip()
         if not clean_text:
             return
@@ -219,6 +266,10 @@ class PiperTTSEngine:
         Acumula tokens, corta por signos (. , ! ? ; : ~) cuando el buffer tiene >= 20 caracteres
         y sintetiza en paralelo para reproducción continua y gapless.
         """
+        async with self._speak_lock:
+            return await self._speak_stream_unlocked(token_or_sentence_stream)
+
+    async def _speak_stream_unlocked(self, token_or_sentence_stream: AsyncIterator[str]) -> str:
         self._interrupted = False
         self._is_speaking = True
         audio_queue: asyncio.Queue[tuple[bytes, int, int, int] | None] = asyncio.Queue(maxsize=5)
@@ -249,7 +300,8 @@ class PiperTTSEngine:
                             buffer = buffer[end:]
                             collected.append(candidate)
                             is_first_chunk = False
-                            audio_data = await asyncio.to_thread(self._synthesize_pcm_sync, candidate)
+                            speech_text = strip_emotion_tag_for_speech(candidate)
+                            audio_data = await asyncio.to_thread(self._synthesize_pcm_sync, speech_text)
                             await audio_queue.put(audio_data)
                         else:
                             break
@@ -257,7 +309,8 @@ class PiperTTSEngine:
                 tail = buffer.strip()
                 if tail and not self._interrupted:
                     collected.append(tail)
-                    audio_data = await asyncio.to_thread(self._synthesize_pcm_sync, tail)
+                    speech_text = strip_emotion_tag_for_speech(tail)
+                    audio_data = await asyncio.to_thread(self._synthesize_pcm_sync, speech_text)
                     await audio_queue.put(audio_data)
             except Exception as exc:
                 logger.warning("Error en productor TTS stream: %s", exc)

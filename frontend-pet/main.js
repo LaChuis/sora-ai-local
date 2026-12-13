@@ -7,13 +7,42 @@ const { execFile, spawn } = require("child_process");
 const { app, BrowserWindow, dialog, globalShortcut, ipcMain, screen } = require("electron");
 
 app.commandLine.appendSwitch("disable-gpu-shader-disk-cache");
-app.commandLine.appendSwitch("no-sandbox");
 
 const PET_WIDTH = 460;
 const PET_HEIGHT = 540;
 const TASKBAR_MARGIN = 6;
 const PROJECT_ROOT = path.resolve(__dirname, "..");
 const SETTINGS_PATH = path.join(PROJECT_ROOT, "sora_settings.json");
+const WS_TOKEN_PATH = path.join(PROJECT_ROOT, "runtime", "ws_token.txt");
+
+// F1-02: el renderer no debe poder leer archivos arbitrarios del disco.
+// Solo se permite el árbol del proyecto, los datos de usuario de Electron y
+// carpetas que el usuario eligió explícitamente en un diálogo nativo.
+const approvedReadRoots = new Set();
+
+function isInsideRoot(target, root) {
+  try {
+    const rel = path.relative(path.resolve(root), path.resolve(target));
+    if (!rel) return true;
+    const normalized = process.platform === "win32" ? rel.toLowerCase() : rel;
+    return !normalized.startsWith("..") && !path.isAbsolute(normalized);
+  } catch {
+    return false;
+  }
+}
+
+function approveReadRoot(filePath) {
+  if (!filePath) return;
+  try {
+    approvedReadRoots.add(path.dirname(path.resolve(filePath)));
+  } catch {}
+}
+
+function isAllowedReadPath(filePath) {
+  if (!filePath) return false;
+  const roots = [PROJECT_ROOT, app.getPath("userData"), ...approvedReadRoots];
+  return roots.some((root) => isInsideRoot(filePath, root));
+}
 
 let petWindow = null;
 let controlWindow = null;
@@ -31,6 +60,15 @@ function readSettingsFile() {
   return {};
 }
 
+function readWsToken() {
+  if (process.env.SORA_WS_TOKEN) return process.env.SORA_WS_TOKEN.trim();
+  try {
+    return fs.readFileSync(WS_TOKEN_PATH, "utf8").trim();
+  } catch {
+    return "";
+  }
+}
+
 function getRuntimeConfig() {
   const s = readSettingsFile();
   const wsHost = s.ws?.host || "127.0.0.1";
@@ -41,6 +79,7 @@ function getRuntimeConfig() {
     wsHost,
     wsPort,
     wsUrl: `ws://${wsHost}:${wsPort}`,
+    wsToken: readWsToken(),
     ollamaBaseUrl,
     defaultVoice,
     settings: s,
@@ -731,6 +770,7 @@ app.whenReady().then(() => {
       properties: ["openFile"],
     });
     if (res.canceled || !res.filePaths.length) return null;
+    approveReadRoot(res.filePaths[0]);
     return res.filePaths[0];
   });
 
@@ -746,6 +786,7 @@ app.whenReady().then(() => {
       });
       if (res.canceled || !res.filePaths.length) return { canceled: true };
       const pkgPath = res.filePaths[0];
+      approveReadRoot(pkgPath);
       const baseName = path.basename(pkgPath, path.extname(pkgPath)).trim() || `unity_${Date.now()}`;
       const destDir = path.join(avatarsRoot, baseName);
       const extracted = await runUnityPackageExtractor(pkgPath, destDir);
@@ -830,7 +871,7 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle("load-3d-asset-info", async (_e, filePath) => {
-    if (!filePath || !fs.existsSync(filePath)) return null;
+    if (!filePath || !isAllowedReadPath(filePath) || !fs.existsSync(filePath)) return null;
     let resolvedFilePath = filePath;
     if (path.extname(filePath).toLowerCase() === ".blend") {
       const conv = await convertBlendToGlb(filePath);
@@ -935,7 +976,9 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle("load-live2d-model", (_e, filePath) => {
-    if (!filePath || !fs.existsSync(filePath)) return { ok: false, error: "Archivo .model3.json no encontrado." };
+    if (!filePath || !isAllowedReadPath(filePath) || !fs.existsSync(filePath)) {
+      return { ok: false, error: "Archivo .model3.json no encontrado." };
+    }
     const corePath = path.join(__dirname, "vendor", "live2dcubismcore.min.js");
     const modelDir = path.dirname(filePath);
     const catalog = {
@@ -1015,7 +1058,7 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle("load-2d-avatar", (_e, filePath) => {
-    if (!filePath || !fs.existsSync(filePath)) return null;
+    if (!filePath || !isAllowedReadPath(filePath) || !fs.existsSync(filePath)) return null;
     const stat = fs.statSync(filePath);
     if (stat.isDirectory()) {
       const states = {};
@@ -1072,7 +1115,7 @@ app.whenReady().then(() => {
       const avatars = scanVrmFiles(path.resolve(PROJECT_ROOT, "avatars"));
       if (avatars.length > 0) resolved = avatars[0].path;
     }
-    if (!resolved || !fs.existsSync(resolved)) return null;
+    if (!resolved || !isAllowedReadPath(resolved) || !fs.existsSync(resolved)) return null;
     return fs.readFileSync(resolved);
   });
 
@@ -1104,7 +1147,7 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle("read-animation-file", (_e, filePath) => {
-    if (!filePath || !fs.existsSync(filePath)) return null;
+    if (!filePath || !isAllowedReadPath(filePath) || !fs.existsSync(filePath)) return null;
     return fs.readFileSync(filePath);
   });
 

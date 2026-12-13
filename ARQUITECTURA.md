@@ -236,15 +236,16 @@ Soporta tres modos:
 
 ### Seguridad de herramientas
 
-Las herramientas pueden abrir programas, enviar teclas, escribir archivos y ejecutar PowerShell. Por ello deben mantenerse estas reglas:
+Las herramientas pueden abrir programas, enviar teclas, escribir archivos y ejecutar comandos. Por ello deben mantenerse estas reglas:
 
 - El workspace de código se valida con `Path.is_relative_to()`.
-- Las acciones destructivas deben pedir confirmación humana antes de ejecutarse.
-- Los formularios web deben detenerse antes del clic final.
-- Las claves y contraseñas nunca deben entrar en el prompt o en la memoria persistente.
-- Las ejecuciones deben registrar herramienta, argumentos, duración y resultado.
+- Los comandos pasan por una allowlist con `argv` sin shell y confirmación humana obligatoria.
+- Las acciones destructivas piden confirmación por texto o voz (`ConfirmationManager`).
+- Los formularios web se detienen antes del clic final.
+- Las claves y contraseñas nunca entran en el prompt: las categorías sensibles se excluyen y los secretos se redactan.
+- Las ejecuciones registran herramienta, argumentos saneados, duración y resultado.
 
-La confirmación interactiva todavía es una mejora pendiente.
+La confirmación interactiva está implementada en `backend/tools/confirmation_manager.py` y se resuelve desde el panel o por voz.
 
 ## 7. Audio
 

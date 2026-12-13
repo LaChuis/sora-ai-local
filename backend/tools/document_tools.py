@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import csv
-import json
 import logging
 import os
 from pathlib import Path
@@ -11,37 +9,59 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
+_USER_DIR_ALIASES = {
+    "documentos": "Documents",
+    "documents": "Documents",
+    "escritorio": "Desktop",
+    "desktop": "Desktop",
+    "descargas": "Downloads",
+    "downloads": "Downloads",
+}
+
+
+def classify_document_path(
+    ruta_relativa: str, workspace_dir: Path
+) -> tuple[str, Path | None]:
+    """Clasifica una ruta de documento (P1-8 / F2-02).
+
+    Devuelve ``("workspace", path)``, ``("user_dir", path)`` (Documentos,
+    Escritorio o Descargas, que exigen confirmación) o ``("invalid", None)``
+    para rutas absolutas, con ``..`` o que escapan del workspace.
+    """
+    limpia = ruta_relativa.strip().strip("'\"")
+    if not limpia or "\x00" in limpia:
+        return "invalid", None
+
+    p = Path(limpia)
+    if p.is_absolute() or ".." in p.parts:
+        return "invalid", None
+
+    first = p.parts[0].lower() if p.parts else ""
+    if first in _USER_DIR_ALIASES:
+        if len(p.parts) < 2:
+            return "invalid", None
+        target = Path.home() / _USER_DIR_ALIASES[first] / Path(*p.parts[1:])
+        return "user_dir", target
+
+    base = workspace_dir.resolve()
+    target = (base / limpia).resolve()
+    if not target.is_relative_to(base):
+        return "invalid", None
+    return "workspace", target
+
 
 def resolver_ruta_documento(ruta_relativa: str, workspace_dir: Path) -> Path:
-    """Resuelve la ruta dentro del workspace o en las carpetas comunes del usuario."""
-    limpia = ruta_relativa.strip().strip("'\"")
-    p = Path(limpia)
-    if p.is_absolute():
-        p.parent.mkdir(parents=True, exist_ok=True)
-        return p
+    """Resuelve la ruta dentro del workspace o en carpetas comunes del usuario.
 
-    # Si empieza con Documentos, Descargas o Escritorio
-    user_home = Path.home()
-    lowered = limpia.lower()
-    if lowered.startswith("documentos/") or lowered.startswith("documentos\\") or lowered.startswith("documents/"):
-        rel = limpia.split("/", 1)[-1].split("\\", 1)[-1]
-        target = user_home / "Documents" / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        return target
-    if lowered.startswith("escritorio/") or lowered.startswith("escritorio\\") or lowered.startswith("desktop/"):
-        rel = limpia.split("/", 1)[-1].split("\\", 1)[-1]
-        target = user_home / "Desktop" / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        return target
-    if lowered.startswith("descargas/") or lowered.startswith("descargas\\") or lowered.startswith("downloads/"):
-        rel = limpia.split("/", 1)[-1].split("\\", 1)[-1]
-        target = user_home / "Downloads" / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        return target
-
-    # Por defecto dentro de workspace_dir
-    target = workspace_dir / limpia
-    target.parent.mkdir(parents=True, exist_ok=True)
+    Lanza ``ValueError`` si la ruta es absoluta, contiene ``..`` o intenta
+    salir del workspace. No crea directorios (efecto reservado a la escritura).
+    """
+    kind, target = classify_document_path(ruta_relativa, workspace_dir)
+    if kind == "invalid" or target is None:
+        raise ValueError(
+            f"Ruta no permitida: «{ruta_relativa}». Usa una ruta relativa dentro "
+            "del workspace, Documentos/, Escritorio/ o Descargas/."
+        )
     return target
 
 
@@ -55,17 +75,19 @@ def crear_documento_word(
     """Crea un documento de Word (.docx) profesional con formato, encabezados, viñetas y tablas."""
     try:
         import docx
-        from docx.shared import Inches, Pt, RGBColor
         from docx.enum.text import WD_ALIGN_PARAGRAPH
-        from docx.oxml import OxmlElement
-        from docx.oxml.ns import qn
+        from docx.shared import Pt, RGBColor
     except ImportError:
         return "Error: la librería python-docx no está instalada en el entorno."
 
     base_dir = workspace_dir or (Path.cwd() / "workspace_proyectos")
     if not ruta_relativa.lower().endswith(".docx"):
         ruta_relativa += ".docx"
-    target_path = resolver_ruta_documento(ruta_relativa, base_dir)
+    try:
+        target_path = resolver_ruta_documento(ruta_relativa, base_dir)
+    except ValueError as exc:
+        return f"Error: {exc}"
+    target_path.parent.mkdir(parents=True, exist_ok=True)
 
     doc = docx.Document()
 
@@ -161,7 +183,7 @@ def crear_hoja_calculo_excel(
     """Crea una hoja de cálculo Excel (.xlsx) con encabezados formateados, datos y auto-ajuste de columnas."""
     try:
         import openpyxl
-        from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+        from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
         from openpyxl.utils import get_column_letter
     except ImportError:
         return "Error: la librería openpyxl no está instalada en el entorno."
@@ -169,7 +191,11 @@ def crear_hoja_calculo_excel(
     base_dir = workspace_dir or (Path.cwd() / "workspace_proyectos")
     if not ruta_relativa.lower().endswith(".xlsx"):
         ruta_relativa += ".xlsx"
-    target_path = resolver_ruta_documento(ruta_relativa, base_dir)
+    try:
+        target_path = resolver_ruta_documento(ruta_relativa, base_dir)
+    except ValueError as exc:
+        return f"Error: {exc}"
+    target_path.parent.mkdir(parents=True, exist_ok=True)
 
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -213,8 +239,7 @@ def crear_hoja_calculo_excel(
         col_letter = get_column_letter(col[0].column)
         for cell in col:
             val_str = str(cell.value or "")
-            if len(val_str) > max_len:
-                max_len = len(val_str)
+            max_len = max(max_len, len(val_str))
         ws.column_dimensions[col_letter].width = max(max_len + 4, 12)
 
     wb.save(str(target_path))
@@ -232,7 +257,10 @@ def crear_hoja_calculo_excel(
 def leer_documento_completo(ruta_relativa: str, workspace_dir: Path | None = None) -> str:
     """Lee y extrae texto de archivos .docx, .xlsx, .pdf, .csv, .txt, .md o .json."""
     base_dir = workspace_dir or (Path.cwd() / "workspace_proyectos")
-    target_path = resolver_ruta_documento(ruta_relativa, base_dir)
+    try:
+        target_path = resolver_ruta_documento(ruta_relativa, base_dir)
+    except ValueError as exc:
+        return f"Error: {exc}"
 
     if not target_path.exists():
         return f"Error: El archivo no existe en: {target_path}"

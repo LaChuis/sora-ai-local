@@ -46,6 +46,7 @@ function showDialog(text, durationMs = 8000) {
 }
 
 let WS_URL = "ws://127.0.0.1:8765";
+let WS_TOKEN = "";
 const IDLE_HIDE_DELAY_MS = 6000;
 
 let backendState = "idle";
@@ -1290,8 +1291,14 @@ function updateStateUI() {
 }
 
 // --- WebSocket ---
+function buildWsUrl() {
+  if (!WS_TOKEN) return WS_URL;
+  const sep = WS_URL.includes("?") ? "&" : "?";
+  return `${WS_URL}${sep}token=${encodeURIComponent(WS_TOKEN)}`;
+}
+
 function connectWebSocket() {
-  const ws = new WebSocket(WS_URL);
+  const ws = new WebSocket(buildWsUrl());
   activeWs = ws;
   ws.addEventListener("open", () => {
     wsConnected = true;
@@ -2565,6 +2572,7 @@ async function bootstrapInitialAvatar() {
   try {
     const rt = await window.petAPI?.getRuntimeConfig?.();
     if (rt && rt.wsUrl) WS_URL = rt.wsUrl;
+    if (rt && rt.wsToken) WS_TOKEN = rt.wsToken;
   } catch {}
   buildFallback3DAvatar();
   connectWebSocket();

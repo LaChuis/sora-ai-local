@@ -1,0 +1,8 @@
+target-version = "py312"
+line-length = 100
+
+[lint]
+# F1-05: la deuda histórica (BLE001, S110, FURB167...) se va reduciendo por
+# lotes. El CI bloquea solo errores que impiden arrancar o ocultan fallos
+# graves (sintaxis, nombres indefinidos, imports rotos).
+select = ["E9", "F63", "F7", "F82"]

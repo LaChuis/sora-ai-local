@@ -5,7 +5,6 @@ Extractor seguro de archivos .unitypackage (tar.gz) para importar avatares
 from __future__ import annotations
 
 import json
-import os
 import sys
 import tarfile
 from pathlib import Path

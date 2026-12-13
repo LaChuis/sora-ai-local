@@ -2,15 +2,97 @@
 
 from __future__ import annotations
 
-from contextlib import closing
 import json
+import logging
 import re
 import sqlite3
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from core.untrusted_data import untrusted_data_policy, wrap_untrusted
+
 from memory.companion_store import CompanionStore
+
+logger = logging.getLogger(__name__)
+
+# F3-08: expansión ligera para que paráfrasis comunes encuentren el recuerdo.
+_SYNONYMS: dict[str, frozenset[str]] = {
+    "color": frozenset({"colores", "pintura"}),
+    "cumpleanos": frozenset({"cumple", "nacimiento", "nacio"}),
+    "trabajo": frozenset({"empleo", "laboral", "trabaja"}),
+    "comida": frozenset({"comer", "cocina", "plato"}),
+    "musica": frozenset({"cancion", "cantante", "grupo"}),
+    "perro": frozenset({"mascota", "canino"}),
+    "gato": frozenset({"mascota", "felino"}),
+    "mascota": frozenset({"perro", "gato"}),
+    "ciudad": frozenset({"vive", "vivo", "reside", "vivienda"}),
+    "correo": frozenset({"email", "mail"}),
+}
+
+_ACCENT_MAP = str.maketrans("áéíóúüñ", "aeiouun")
+
+
+def _fold(text: str) -> str:
+    return (text or "").lower().translate(_ACCENT_MAP)
+
+
+def _search_terms(text: str, expand: bool = True) -> list[str]:
+    """Términos normalizados (sin acentos) y sin duplicados."""
+    base = [term for term in re.findall(r"[a-z0-9]{3,}", _fold(text)) if term]
+    if not expand:
+        return list(dict.fromkeys(base))
+    expanded: list[str] = []
+    for term in base:
+        candidates = [term, *sorted(_SYNONYMS.get(term, ()))]
+        if term.endswith("es") and len(term) > 5:
+            candidates.append(term[:-2])
+        elif term.endswith("s") and len(term) > 4:
+            candidates.append(term[:-1])
+        for candidate in candidates:
+            if candidate not in expanded:
+                expanded.append(candidate)
+    return expanded
+
+
+# F3-07: las categorías sensibles no se envían al modelo y los secretos se
+# redactan incluso si aparecen en una categoría normal.
+_SENSITIVE_CATEGORIES = frozenset(
+    {
+        "credenciales",
+        "contrasenas",
+        "contraseñas",
+        "passwords",
+        "secretos",
+        "tokens",
+        "api",
+        "tarjetas",
+        "banca",
+        "wifi",
+    }
+)
+
+_SECRET_VALUE_RE = re.compile(
+    r"(?i)\b(contrase[nñ]a|contrasena|password|passwd|clave|token|api[ _-]?key|secret|pin)\b"
+    r"[^,;\n.]*"
+)
+
+
+def redact_secrets(text: str) -> str:
+    """Sustituye el valor de contraseñas/tokens por ``[REDACTADO]``.
+
+    Se redacta desde la palabra clave hasta el final de la cláusula; es
+    preferible ocultar contexto de más a filtrar una credencial al modelo.
+    """
+    clean = _SECRET_VALUE_RE.sub(r"\1: [REDACTADO]", text or "")
+    clean = re.sub(r"\bsk-[A-Za-z0-9_-]{16,}\b", "[REDACTADO]", clean)
+    clean = re.sub(r"\b\d{13,19}\b", "[REDACTADO]", clean)
+    return clean
+
+
+def _is_sensitive_category(category: str) -> bool:
+    return _fold(category).strip() in _SENSITIVE_CATEGORIES
 
 DEFAULT_PROFILE: dict[str, Any] = {
     "nombre": "",
@@ -36,13 +118,21 @@ class MemoryStore:
         self.companion = CompanionStore(self.memory_dir)
         self._init_files()
 
+    def _connect(self) -> sqlite3.Connection:
+        """Conexión con WAL y espera ante bloqueos (P1-6 / F2-08)."""
+        conn = sqlite3.connect(self.db_path, timeout=10.0)
+        conn.execute("PRAGMA busy_timeout = 5000")
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.execute("PRAGMA synchronous = NORMAL")
+        return conn
+
     def _init_files(self) -> None:
         if not self.profile_path.exists():
             self.profile_path.write_text(
                 json.dumps(DEFAULT_PROFILE, indent=2, ensure_ascii=False),
                 encoding="utf-8",
             )
-        with closing(sqlite3.connect(self.db_path)) as conn:
+        with closing(self._connect()) as conn:
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS recuerdos (
@@ -123,7 +213,7 @@ class MemoryStore:
 
     def add_memory(self, categoria: str, contenido: str) -> str:
         now = datetime.now().isoformat(timespec="seconds")
-        with closing(sqlite3.connect(self.db_path)) as conn:
+        with closing(self._connect()) as conn:
             conn.execute(
                 "INSERT INTO recuerdos (categoria, contenido, creado_en) VALUES (?, ?, ?)",
                 (categoria.strip() or "general", contenido.strip(), now),
@@ -132,7 +222,7 @@ class MemoryStore:
         return f"Recuerdo guardado en categoría '{categoria}': {contenido}"
 
     def get_recent_memories(self, limit: int = 15) -> list[tuple[str, str, str]]:
-        with closing(sqlite3.connect(self.db_path)) as conn:
+        with closing(self._connect()) as conn:
             rows = conn.execute(
                 "SELECT categoria, contenido, creado_en FROM recuerdos ORDER BY id DESC LIMIT ?",
                 (limit,),
@@ -140,16 +230,16 @@ class MemoryStore:
         return list(reversed(rows))
 
     def search_memories(self, query: str, limit: int = 10) -> list[tuple[int, str, str, str]]:
-        """Busca recuerdos locales usando FTS5 (BM25) con fallback por coincidencia de palabras."""
-        terms = [term for term in re.findall(r"[\wáéíóúüñ]{3,}", query.lower()) if term]
+        """Busca recuerdos locales usando FTS5 (BM25) con sinónimos y fallback."""
+        terms = _search_terms(query, expand=True)
         if not terms:
             return []
 
         safe_limit = max(1, limit)
         if getattr(self, "_fts_enabled", False):
-            fts_query = " OR ".join(f'"{t}"*' for t in terms[:8])
+            fts_query = " OR ".join(f'"{t}"*' for t in terms[:12])
             try:
-                with closing(sqlite3.connect(self.db_path)) as conn:
+                with closing(self._connect()) as conn:
                     rows = conn.execute(
                         """
                         SELECT r.id, r.categoria, r.contenido, r.creado_en
@@ -166,7 +256,7 @@ class MemoryStore:
             except sqlite3.OperationalError:
                 pass
 
-        with closing(sqlite3.connect(self.db_path)) as conn:
+        with closing(self._connect()) as conn:
             rows = conn.execute(
                 "SELECT id, categoria, contenido, creado_en FROM recuerdos ORDER BY id DESC"
             ).fetchall()
@@ -174,7 +264,7 @@ class MemoryStore:
         scored: list[tuple[int, tuple[int, str, str, str]]] = []
         for row in rows:
             record_id, category, content, created_at = row
-            haystack = f"{category} {content}".lower()
+            haystack = _fold(f"{category} {content}")
             score = sum(1 for term in terms if term in haystack)
             if score:
                 scored.append((score, (record_id, category, content, created_at)))
@@ -186,7 +276,7 @@ class MemoryStore:
         """Exporta el perfil y todos los recuerdos de SQLite a un archivo JSON."""
         target = dest_path or (self.memory_dir / f"backup_memoria_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json")
         target.parent.mkdir(parents=True, exist_ok=True)
-        with closing(sqlite3.connect(self.db_path)) as conn:
+        with closing(self._connect()) as conn:
             rows = conn.execute(
                 "SELECT id, categoria, contenido, creado_en FROM recuerdos ORDER BY id ASC"
             ).fetchall()
@@ -204,10 +294,22 @@ class MemoryStore:
 
     def import_memory(self, src_path: Path) -> str:
         """Importa perfil y recuerdos desde un respaldo JSON sin duplicar recuerdos existentes."""
-        if not src_path.exists():
+        memory_root = self.memory_dir.resolve()
+        try:
+            resolved = src_path.resolve()
+        except OSError:
+            return f"No se pudo resolver el archivo de respaldo: {src_path}"
+        if not resolved.is_relative_to(memory_root):
+            return (
+                "Importación rechazada por seguridad: el respaldo debe estar "
+                "dentro de la carpeta de memoria."
+            )
+        if not resolved.exists() or not resolved.is_file():
             return f"No se encontró el archivo de respaldo: {src_path}"
         try:
-            data = json.loads(src_path.read_text(encoding="utf-8"))
+            if resolved.stat().st_size > 5 * 1024 * 1024:
+                return "Respaldo rechazado: supera el límite de 5 MB."
+            data = json.loads(resolved.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             return f"No se pudo leer el archivo JSON de memoria: {exc}"
 
@@ -230,7 +332,7 @@ class MemoryStore:
         imported = 0
         recuerdos_in = data.get("recuerdos", [])
         if isinstance(recuerdos_in, list):
-            with closing(sqlite3.connect(self.db_path)) as conn:
+            with closing(self._connect()) as conn:
                 existing = {
                     (str(r[0]).lower(), str(r[1]).lower())
                     for r in conn.execute("SELECT categoria, contenido FROM recuerdos").fetchall()
@@ -258,7 +360,7 @@ class MemoryStore:
         if not clean:
             return "No se indicó qué recuerdo olvidar."
 
-        with closing(sqlite3.connect(self.db_path)) as conn:
+        with closing(self._connect()) as conn:
             row = None
             if clean.isdigit():
                 row = conn.execute(
@@ -288,8 +390,29 @@ class MemoryStore:
 
     def build_system_prompt(self, base_prompt: str, current_query: str = "") -> str:
         profile = self.load_profile()
-        memories = self.get_recent_memories(limit=15)
-        relevant_memories = self.search_memories(current_query, limit=10)
+        # F3-07: no inyectar 15 recuerdos irrelevantes en cada turno. Si la
+        # petición tiene términos, solo se muestran los recientes que solapan
+        # con lo relevante (o los 3 últimos como contexto mínimo).
+        memories_all = [
+            item
+            for item in self.get_recent_memories(limit=8)
+            if not _is_sensitive_category(item[0])
+        ]
+        relevant_memories = [
+            item
+            for item in self.search_memories(current_query, limit=6)
+            if not _is_sensitive_category(item[1])
+        ]
+        query_terms = _search_terms(current_query, expand=False)
+        if query_terms and relevant_memories:
+            relevant_contents = {item[2] for item in relevant_memories}
+            memories = [
+                item for item in memories_all if item[1] in relevant_contents
+            ]
+            if not memories:
+                memories = memories_all[-3:]
+        else:
+            memories = memories_all[-5:]
 
         profile_lines = [
             f"- {k}: {v}"
@@ -299,7 +422,9 @@ class MemoryStore:
         profile_block = "\n".join(profile_lines) if profile_lines else "- Sin datos personales aún."
 
         if memories:
-            mem_block = "\n".join(f"- [{cat}] {txt}" for cat, txt, _ in memories)
+            mem_block = "\n".join(
+                f"- [{cat}] {redact_secrets(txt)}" for cat, txt, _ in memories
+            )
         else:
             mem_block = "- Sin recuerdos guardados aún."
 
@@ -307,16 +432,24 @@ class MemoryStore:
         relevant_only = [item for item in relevant_memories if item[2] not in recent_ids]
         if relevant_only:
             relevant_block = "\n".join(
-                f"- #{record_id} [{category}] {content}"
+                f"- #{record_id} [{category}] {redact_secrets(content)}"
                 for record_id, category, content, _ in relevant_only
             )
         else:
             relevant_block = "- Sin recuerdos relevantes para esta petición."
 
-        companion_block = self.companion.build_prompt_injection()
+        companion_block = wrap_untrusted(
+            "estado_companera", self.companion.build_prompt_injection()
+        )
+        profile_block = wrap_untrusted("perfil_usuario.json", profile_block)
+        mem_block = wrap_untrusted("recuerdos_recientes", mem_block)
+        relevant_block = wrap_untrusted(
+            "recuerdos_relevantes_para_la_peticion", relevant_block
+        )
 
         return (
             f"{base_prompt}\n\n"
+            f"{untrusted_data_policy()}\n\n"
             f"ESTADO DE COMPAÑERA VIRTUAL:\n"
             f"{companion_block}\n\n"
             "DATOS DEL USUARIO (perfil_usuario.json):\n"

@@ -9,9 +9,8 @@ import time
 from collections.abc import Awaitable, Callable
 
 import numpy as np
-from RealtimeSTT import AudioToTextRecorder
-
 from config import STTConfig
+from RealtimeSTT import AudioToTextRecorder
 
 logger = logging.getLogger(__name__)
 
@@ -166,7 +165,7 @@ class SpeechToTextListener:
         if self._recorder is not None:
             try:
                 self._recorder.clear_audio_queue()
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.debug("No se pudo limpiar la cola de audio: %s", exc)
 
     def abort_wait(self) -> None:
@@ -174,7 +173,7 @@ class SpeechToTextListener:
         if self._recorder is not None:
             try:
                 self._recorder.abort()
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.debug("No se pudo abortar espera de audio: %s", exc)
 
     @property
@@ -201,7 +200,7 @@ class SpeechToTextListener:
         if self._recorder is not None:
             try:
                 self._recorder.shutdown()
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.warning("Error cerrando RealtimeSTT: %s", exc)
             finally:
                 self._recorder = None

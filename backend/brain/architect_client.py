@@ -9,7 +9,6 @@ import shutil
 from pathlib import Path
 
 import httpx
-
 from config import ArchitectConfig
 
 logger = logging.getLogger(__name__)
@@ -24,10 +23,18 @@ _ARCHITECT_SYSTEM = (
 class ArchitectBrain:
     """Ejecuta tareas complejas de programación o escalados desde Niveles 1 y 2."""
 
-    def __init__(self, cfg: ArchitectConfig, ollama_base_url: str, workspace_dir: Path) -> None:
+    def __init__(
+        self,
+        cfg: ArchitectConfig,
+        ollama_base_url: str,
+        workspace_dir: Path,
+        num_ctx: int = 8192,
+    ) -> None:
         self.cfg = cfg
         self.ollama_base_url = ollama_base_url
         self.workspace_dir = workspace_dir
+        # F2-07: ventana unificada con el chat para evitar recargas del modelo.
+        self.num_ctx = num_ctx
         self._client = httpx.AsyncClient(timeout=httpx.Timeout(240.0))
 
     async def close(self) -> None:
@@ -67,7 +74,7 @@ class ArchitectBrain:
             "model": self.cfg.local_model,
             "stream": False,
             "keep_alive": self.cfg.keep_alive,
-            "options": {"num_ctx": 4096},
+            "options": {"num_ctx": self.num_ctx},
             "messages": [
                 {"role": "system", "content": _ARCHITECT_SYSTEM},
                 {"role": "user", "content": prompt},

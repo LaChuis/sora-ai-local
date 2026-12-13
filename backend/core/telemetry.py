@@ -23,7 +23,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -39,7 +39,7 @@ _DEFAULT_PATH = Path(__file__).resolve().parents[2] / "audit" / "metrics" / "tur
 _METRICS_PATH = Path(os.environ.get("SORA_METRICS_PATH", str(_DEFAULT_PATH)))
 _WRITE_LOCK = threading.Lock()
 
-_current: contextvars.ContextVar["TurnRecorder | None"] = contextvars.ContextVar(
+_current: contextvars.ContextVar[TurnRecorder | None] = contextvars.ContextVar(
     "sora_turn_recorder", default=None
 )
 
@@ -52,7 +52,7 @@ class TurnRecorder:
     request_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     started_at: float = field(default_factory=time.perf_counter)
     ts: str = field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+        default_factory=lambda: datetime.now(UTC).isoformat(timespec="milliseconds")
     )
 
     route: str | None = None
@@ -149,7 +149,7 @@ def finish_turn(recorder: TurnRecorder, reply: str = "") -> dict[str, Any]:
         with _WRITE_LOCK:
             with _METRICS_PATH.open("a", encoding="utf-8") as fh:
                 fh.write(line + "\n")
-    except Exception as exc:  # noqa: BLE001 - la telemetría nunca debe tumbar un turno
+    except Exception as exc:
         logger.debug("No se pudo escribir la métrica del turno: %s", exc)
     return record
 

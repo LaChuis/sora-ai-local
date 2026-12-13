@@ -1,20 +1,23 @@
 # Dependencias Fase 1: Cerebro (Ollama) + Oído (STT) + Voz (TTS)
-httpx>=0.27.0
-RealtimeSTT>=0.3.9
-faster-whisper>=1.0.3
-PyAudio>=0.2.14
-piper-tts>=1.8.0
-python-dotenv>=1.0.1
-websockets>=13.0
-playwright>=1.60.0
-browser-use>=1.0.2
-mss>=10.0.0
-psutil>=7.0.0
-numpy>=1.26.0
-Pillow>=10.0.0
-python-docx>=1.1.0
-openpyxl>=3.1.0
-pypdf>=5.0.0
-pyautogui>=0.9.54
-pygetwindow>=0.0.9
-pyperclip>=1.9.0
+# P2-03: versiones exactas (pip freeze parcial) para builds reproducibles.
+# Actualizar con: .\.venv\Scripts\python.exe -m pip install -U <paquete>
+# y volver a fijar aquí; validar con `pip-audit` y la suite de tests.
+httpx==0.29.0
+RealtimeSTT==0.3.104
+faster-whisper==1.1.1
+PyAudio==0.2.14
+piper-tts==1.9.0
+python-dotenv==1.2.4
+websockets==15.0.1
+playwright==1.65.3
+browser-use==1.0.12
+mss==10.2.0
+psutil==7.2.2
+numpy==2.4.6
+Pillow==13.0.0
+python-docx==1.2.0
+openpyxl==3.1.5
+pypdf==7.3.1
+pyautogui==0.9.54
+pygetwindow==0.0.9
+pyperclip==1.11.0

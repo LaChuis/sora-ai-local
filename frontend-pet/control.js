@@ -53,6 +53,7 @@ const STORAGE_KEY = "sora_style_v2";
 let micMuted = false;
 let isBackendRunning = false;
 let runtimeWsUrl = "ws://127.0.0.1:8765";
+let runtimeWsToken = "";
 
 // --- GESTIÓN DE PESTAÑAS ---
 document.querySelectorAll(".tab-btn").forEach((btn) => {
@@ -127,6 +128,7 @@ function appendChatMessage(sender, text) {
 
   chatMessages.appendChild(msgEl);
   chatMessages.scrollTop = chatMessages.scrollHeight;
+  return msgEl;
 }
 
 // --- GESTIÓN DE ENVÍO WEBSOCKET ROBUSTO ---
@@ -229,7 +231,12 @@ function setupDirectWs() {
     if (directWs) {
       try { directWs.close(); } catch {}
     }
-    directWs = new WebSocket(runtimeWsUrl);
+    let wsUrl = runtimeWsUrl;
+    if (runtimeWsToken) {
+      const sep = wsUrl.includes("?") ? "&" : "?";
+      wsUrl = `${wsUrl}${sep}token=${encodeURIComponent(runtimeWsToken)}`;
+    }
+    directWs = new WebSocket(wsUrl);
     directWs.onopen = () => {
       appendLog("Conexión WebSocket directa establecida con Sora.");
       statusPill?.classList.add("online");
@@ -252,6 +259,35 @@ function setupDirectWs() {
   } catch {}
 }
 
+function sameChatText(element, text) {
+  const bubble = element?.querySelector?.(".msg-bubble") || element;
+  return Boolean(
+    bubble && (bubble.textContent || "").trim() === String(text || "").trim()
+  );
+}
+
+// P1-4: mensaje «en vivo» que se actualiza mientras llega el streaming, en
+// lugar de esperar a que termine la voz para pintar la respuesta completa.
+let liveSoraMsg = null;
+
+function updateLiveSoraMessage(text) {
+  const clean = String(text || "").trim();
+  if (!clean) return;
+  if (!liveSoraMsg || !liveSoraMsg.isConnected) {
+    liveSoraMsg = appendChatMessage("sora", clean) || null;
+    return;
+  }
+  const bubble = liveSoraMsg.querySelector(".msg-bubble");
+  if (bubble) {
+    bubble.textContent = clean;
+  }
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+function finalizeLiveSoraMessage() {
+  liveSoraMsg = null;
+}
+
 function handleIncomingWsEvent(data) {
   if (!data) return;
 
@@ -263,23 +299,40 @@ function handleIncomingWsEvent(data) {
   if (data.estado === "chat_usuario" && data.texto) {
     // Si viene de voz, asegurar que aparezca en el chat si no está ya
     const lastMsg = chatMessages.lastElementChild;
-    const isDuplicate = lastMsg?.classList.contains("user") && lastMsg?.textContent?.includes(data.texto);
+    const isDuplicate = lastMsg?.classList.contains("user") && sameChatText(lastMsg, data.texto);
     if (!isDuplicate) {
       appendChatMessage("user", data.texto);
       showTyping(true, "Sora está pensando...");
     }
   } else if (data.estado === "chat_respuesta" && data.texto) {
     showTyping(false);
+    if (liveSoraMsg) {
+      if (sameChatText(liveSoraMsg, data.texto)) {
+        finalizeLiveSoraMessage();
+        return;
+      }
+      updateLiveSoraMessage(data.texto);
+      finalizeLiveSoraMessage();
+      return;
+    }
     const lastMsg = chatMessages.lastElementChild;
-    const isDuplicate = lastMsg?.classList.contains("sora") && lastMsg?.textContent?.includes(data.texto);
+    const isDuplicate = lastMsg?.classList.contains("sora") && sameChatText(lastMsg, data.texto);
     if (!isDuplicate) {
       appendChatMessage("sora", data.texto);
     }
+  } else if (data.estado === "hablando_parcial") {
+    showTyping(false);
+    updateLiveSoraMessage(data.texto);
   } else if (data.estado === "hablando") {
     showTyping(false);
     if (data.texto && typeof data.texto === "string" && data.texto.trim()) {
+      if (liveSoraMsg) {
+        updateLiveSoraMessage(data.texto);
+        finalizeLiveSoraMessage();
+        return;
+      }
       const lastMsg = chatMessages.lastElementChild;
-      const isDuplicate = lastMsg?.classList.contains("sora") && lastMsg?.textContent?.includes(data.texto);
+      const isDuplicate = lastMsg?.classList.contains("sora") && sameChatText(lastMsg, data.texto);
       if (!isDuplicate) {
         appendChatMessage("sora", data.texto);
       }
@@ -297,6 +350,7 @@ function handleIncomingWsEvent(data) {
     }
   } else if (data.estado === "idle") {
     showTyping(false);
+    finalizeLiveSoraMessage();
   }
 }
 
@@ -797,6 +851,7 @@ async function loadSystemSettings() {
     const rt = await window.controlAPI?.getRuntimeConfig?.();
     if (!rt) return;
     if (rt.wsUrl) runtimeWsUrl = rt.wsUrl;
+    if (rt.wsToken) runtimeWsToken = rt.wsToken;
     const s = rt.settings || {};
     const hw = s.hardware || {};
     const hwEl = document.getElementById("hwSummaryText");

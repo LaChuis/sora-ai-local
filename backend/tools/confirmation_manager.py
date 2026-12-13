@@ -14,29 +14,29 @@ logger = logging.getLogger(__name__)
 PromptCallback = Callable[[dict[str, Any]], Awaitable[None]]
 
 _DANGEROUS_CMD_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"\b(?:rm\s+-[a-z]*[rf]|remove-item|del\s+|erase\s+|rmdir|rd\s+/s)\b", re.I), "eliminación de archivos o carpetas"),
-    (re.compile(r"\b(?:shutdown|restart-computer|stop-computer|logoff)\b", re.I), "apagado o reinicio del sistema"),
-    (re.compile(r"\b(?:stop-process|taskkill)\b", re.I), "cierre forzado de procesos"),
-    (re.compile(r"\b(?:format-|diskpart|clear-disk)\b", re.I), "formateo o particionado de discos"),
-    (re.compile(r"\b(?:reg\s+delete|remove-itemproperty)\b", re.I), "modificación destructiva del registro"),
-    (re.compile(r"\bgit\s+(?:push\s+.*--force|push\s+-f|reset\s+--hard|clean\s+-[a-z]*f)\b", re.I), "operación destructiva de Git"),
-    (re.compile(r"\b(?:drop\s+table|drop\s+database|truncate\s+table)\b", re.I), "eliminación de datos en base de datos"),
-    (re.compile(r"\b(?:net\s+user|icacls|takeown)\b", re.I), "cambio de permisos o usuarios del sistema"),
+    (re.compile(r"\b(?:rm\s+-[a-z]*[rf]|remove-item|del\s+|erase\s+|rmdir|rd\s+/s)\b", re.IGNORECASE), "eliminación de archivos o carpetas"),
+    (re.compile(r"\b(?:shutdown|restart-computer|stop-computer|logoff)\b", re.IGNORECASE), "apagado o reinicio del sistema"),
+    (re.compile(r"\b(?:stop-process|taskkill)\b", re.IGNORECASE), "cierre forzado de procesos"),
+    (re.compile(r"\b(?:format-|diskpart|clear-disk)\b", re.IGNORECASE), "formateo o particionado de discos"),
+    (re.compile(r"\b(?:reg\s+delete|remove-itemproperty)\b", re.IGNORECASE), "modificación destructiva del registro"),
+    (re.compile(r"\bgit\s+(?:push\s+.*--force|push\s+-f|reset\s+--hard|clean\s+-[a-z]*f)\b", re.IGNORECASE), "operación destructiva de Git"),
+    (re.compile(r"\b(?:drop\s+table|drop\s+database|truncate\s+table)\b", re.IGNORECASE), "eliminación de datos en base de datos"),
+    (re.compile(r"\b(?:net\s+user|icacls|takeown)\b", re.IGNORECASE), "cambio de permisos o usuarios del sistema"),
 )
 
 _DANGEROUS_WEB_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"\b(?:comprar|pagar|checkout|finalizar\s+compra|transferir)\b", re.I), "transacción o compra en línea"),
-    (re.compile(r"\b(?:enviar\s+formulario|enviar\s+solicitud|enviar\s+correo|mandar\s+correo)\b", re.I), "envío final de formulario o correo"),
-    (re.compile(r"\b(?:eliminar\s+cuenta|borrar\s+cuenta|eliminar\s+publicaci[oó]n|publicar\s+en)\b", re.I), "acción irreversible en plataforma web"),
+    (re.compile(r"\b(?:comprar|pagar|checkout|finalizar\s+compra|transferir)\b", re.IGNORECASE), "transacción o compra en línea"),
+    (re.compile(r"\b(?:enviar\s+formulario|enviar\s+solicitud|enviar\s+correo|mandar\s+correo)\b", re.IGNORECASE), "envío final de formulario o correo"),
+    (re.compile(r"\b(?:eliminar\s+cuenta|borrar\s+cuenta|eliminar\s+publicaci[oó]n|publicar\s+en)\b", re.IGNORECASE), "acción irreversible en plataforma web"),
 )
 
 _AFFIRMATIVE_RE = re.compile(
     r"^(?:s[ií]|si|claro|confirmo|confirmar|adelante|dale|ok|okay|apruebo|procede|hazlo|s[ií]\s+por\s+favor)\b",
-    re.I,
+    re.IGNORECASE,
 )
 _NEGATIVE_RE = re.compile(
     r"^(?:no|cancela|cancelar|det[eé]n|detener|rechaza|rechazar|olv[ií]dalo|mejor\s+no|espera)\b",
-    re.I,
+    re.IGNORECASE,
 )
 
 
@@ -95,7 +95,7 @@ class ConfirmationManager:
         if self.on_prompt is not None:
             try:
                 await self.on_prompt(payload)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.warning("Error notificando solicitud de confirmación: %s", exc)
 
         wait_s = timeout if timeout is not None else self.default_timeout
@@ -104,7 +104,7 @@ class ConfirmationManager:
             if approved:
                 return True, "Acción aprobada por el usuario."
             return False, "Acción cancelada por el usuario."
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return False, f"Confirmación expirada tras {int(wait_s)}s sin respuesta; acción cancelada por seguridad."
         finally:
             self._pending.pop(req_id, None)
@@ -131,9 +131,9 @@ class ConfirmationManager:
             return False, False
         clean = text.strip().rstrip("?.! ")
         if _AFFIRMATIVE_RE.match(clean):
-            self.resolve(True)
-            return True, True
+            resolved = self.resolve(True)
+            return resolved, resolved
         if _NEGATIVE_RE.match(clean):
-            self.resolve(False)
-            return True, False
+            resolved = self.resolve(False)
+            return resolved, False
         return False, False

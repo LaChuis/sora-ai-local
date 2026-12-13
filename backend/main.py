@@ -9,7 +9,7 @@ from typing import Any
 
 from audio.chime import ensure_wake_chime_wav
 from audio.stt import SpeechToTextListener
-from audio.tts import PiperTTSEngine
+from audio.tts import PiperTTSEngine, strip_emotion_tag_for_speech
 from brain.architect_client import ArchitectBrain
 from brain.ollama_client import OllamaClient, OllamaError
 from brain.orchestrator import CognitiveOrchestrator
@@ -70,6 +70,7 @@ async def run_assistant() -> None:
         cfg=config.architect,
         ollama_base_url=config.ollama.base_url,
         workspace_dir=config.tools.workspace_dir,
+        num_ctx=config.ollama.num_ctx,
     )
     tools = LocalTools(
         memory=memory,
@@ -100,6 +101,7 @@ async def run_assistant() -> None:
         base_url=config.ollama.base_url,
         model=config.ollama.router_model,
         keep_alive=config.ollama.keep_alive,
+        num_ctx=config.ollama.num_ctx,
     )
     orchestrator = CognitiveOrchestrator(
         router=router,
@@ -215,7 +217,7 @@ async def run_assistant() -> None:
                 try:
                     loaded_name = await asyncio.to_thread(tts.reload_voice, voice_spec)
                     logger.info("Voz actualizada en caliente: %s", loaded_name)
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     logger.warning("No se pudo cambiar la voz a '%s': %s", voice_spec, exc)
         elif action == "cambiar_motor_tts":
             motor = str(data.get("motor", "piper")).strip().lower()
@@ -322,11 +324,26 @@ async def run_assistant() -> None:
 
             reply_result = ""
             try:
+                # P1-4: publicar el avance del streaming para que el texto no
+                # aparezca solo después de terminar de hablar.
+                async def _stream_for_panel():
+                    buffer = ""
+                    last_sent = ""
+                    async for sentence in fast_brain.chat_stream(user_text):
+                        buffer += sentence
+                        visible = strip_emotion_tag_for_speech(buffer)
+                        if visible and visible != last_sent:
+                            last_sent = visible
+                            await ws_server.broadcast_state(
+                                "hablando_parcial", texto=visible
+                            )
+                        yield sentence
+
                 reply_result = await orchestrator.handle_turn(
                     user_text=user_text,
                     publish_state=publish_state,
                     speak_text=tts.speak,
-                    speak_stream=lambda: tts.speak_stream(fast_brain.chat_stream(user_text)),
+                    speak_stream=lambda: tts.speak_stream(_stream_for_panel()),
                     play_wav=tts.play_wav_file,
                 )
                 # Notificar respuesta completa para los clientes de chat
@@ -338,7 +355,7 @@ async def run_assistant() -> None:
                 reply_result = "No pude comunicarme bien con el modelo local de Ollama."
                 await ws_server.broadcast_state("confundido", texto=reply_result)
                 await asyncio.sleep(2.0)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.exception("Error procesando turno del usuario")
                 metrics.ok = False
                 metrics.error = f"{type(exc).__name__}: {exc}"
@@ -428,6 +445,23 @@ async def run_assistant() -> None:
                 stt.set_microphone(True)
             await ws_server.broadcast_state("idle")
 
+    async def on_vram_alert(vram_pct: float) -> None:
+        if gaming_mode:
+            return
+        aviso = (
+            "Alerta del sistema: la VRAM de la GPU superó el "
+            f"{vram_pct:.0f} por ciento. Liberé los modelos pesados."
+        )
+        logger.warning(aviso)
+        await ws_server.broadcast_state("alerta_sistema", texto=aviso)
+
+    vram_models = config.guardian.vram_models or tuple(
+        dict.fromkeys(
+            m
+            for m in (config.ollama.vision_model, config.ollama.heavy_model)
+            if m and m != config.ollama.model
+        )
+    )
     guardian = SystemGuardian(
         ollama_base_url=config.ollama.base_url,
         on_gaming_change=on_gaming_change,
@@ -436,6 +470,9 @@ async def run_assistant() -> None:
         poll_interval=config.guardian.poll_interval,
         extra_ides=config.guardian.extra_ides,
         extra_games=config.guardian.extra_games,
+        vram_threshold=config.guardian.vram_threshold,
+        vram_models=vram_models,
+        on_vram_alert=on_vram_alert,
     )
     guardian_task: asyncio.Task[None] | None = None
     heartbeat_task: asyncio.Task[None] | None = None
@@ -464,8 +501,42 @@ async def run_assistant() -> None:
                         await ws_server.broadcast_state("idle")
             except asyncio.CancelledError:
                 break
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.warning("Error en bucle de iniciativa de compañera: %s", exc)
+
+    async def _listen_confirmation() -> None:
+        """Escucha «sí»/«no» mientras el turno espera la confirmación (P1-3).
+
+        El bucle principal está bloqueado dentro de ``process_user_turn`` cuando
+        una herramienta pide confirmación, así que sin este oyente la respuesta
+        por voz nunca se procesaba. Se detiene al resolverse o al agotarse el
+        tiempo del panel.
+        """
+        if stt is None:
+            return
+        try:
+            if not gaming_mode and not mic_muted:
+                stt.set_microphone(True)
+            while confirmations.has_pending() and not gaming_mode:
+                texto = await stt.listen_once()
+                if not texto:
+                    continue
+                handled, approved = confirmations.try_resolve_from_text(texto)
+                if handled:
+                    logger.info(
+                        "Confirmación resuelta por voz: %s",
+                        "APROBADA" if approved else "CANCELADA",
+                    )
+                    await ws_server.broadcast_state("chat_usuario", texto=texto)
+                    return
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.debug("Oyente de confirmación por voz finalizado: %s", exc)
+        finally:
+            # El turno reanudará y su `finally` restaurará el micrófono.
+            if stt is not None:
+                stt.set_microphone(False)
 
     async def on_confirmation_prompt(payload: dict[str, Any]) -> None:
         resumen = payload.get("resumen", "acción crítica")
@@ -483,6 +554,8 @@ async def run_assistant() -> None:
                 if stt is not None and not mic_muted and not gaming_mode:
                     stt.set_microphone(True)
                 await ws_server.broadcast_state("idle")
+        # P1-3: el texto «sí» por voz debe poder resolver el panel.
+        asyncio.create_task(_listen_confirmation())
 
     confirmations.on_prompt = on_confirmation_prompt
 
@@ -527,7 +600,8 @@ async def run_assistant() -> None:
 
         while True:
             if gaming_mode:
-                await ws_server.broadcast_state("modo_gaming_dormida")
+                # P2-06: el estado ya se emitió al entrar en modo gaming; no
+                # rebroadcast cada 2 s (evita parpadeos y tráfico inútil).
                 await asyncio.sleep(2.0)
                 continue
 

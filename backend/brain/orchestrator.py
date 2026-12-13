@@ -10,13 +10,14 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from audio.filler_manager import FillerManager
-from brain.architect_client import ArchitectBrain
-from brain.ollama_client import OllamaClient, OllamaError
-from brain.semantic_router import RoutingDecision, SemanticRouter
 from core.telemetry import current as current_turn
 from memory.companion_store import CompanionStore
 from tools.fast_router import try_fast_intent
 from tools.local_tools import LocalTools
+
+from brain.architect_client import ArchitectBrain
+from brain.ollama_client import OllamaClient, OllamaError
+from brain.semantic_router import RoutingDecision, SemanticRouter
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +77,8 @@ class CognitiveOrchestrator:
         await self.router.close()
         await self.fast_brain.close()
         await self.architect.close()
+        if self.companion is not None:
+            self.companion.flush()
 
     def _parse_emotion(self, text: str) -> tuple[str, str]:
         match = _EMOTION_REGEX.match(text)

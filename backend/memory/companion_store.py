@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import atexit
 import json
 import logging
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -25,7 +27,11 @@ class CompanionStore:
     def __init__(self, memory_dir: Path) -> None:
         self.file_path = memory_dir / "companion_state.json"
         self._state: dict[str, Any] = dict(DEFAULT_COMPANION_STATE)
+        self._last_save = 0.0
+        self._save_interval = 30.0
+        self._dirty = False
         self.load()
+        atexit.register(self.flush)
 
     def load(self) -> None:
         if self.file_path.exists():
@@ -44,15 +50,27 @@ class CompanionStore:
                 logger.warning("No se pudo cargar companion_state.json: %s", exc)
         self.save()
 
-    def save(self) -> None:
+    def save(self, force: bool = False) -> None:
+        """Persiste con debounce para no escribir el JSON en cada turno (P1-7)."""
+        now = time.monotonic()
+        if not force and now - self._last_save < self._save_interval:
+            self._dirty = True
+            return
         try:
             self.file_path.parent.mkdir(parents=True, exist_ok=True)
             self.file_path.write_text(
                 json.dumps(self._state, indent=2, ensure_ascii=False),
                 encoding="utf-8",
             )
+            self._last_save = now
+            self._dirty = False
         except Exception as exc:
             logger.error("Error guardando companion_state.json: %s", exc)
+
+    def flush(self) -> None:
+        """Fuerza la escritura pendiente (cierre de app o tests)."""
+        if self._dirty or self._last_save == 0.0:
+            self.save(force=True)
 
     @property
     def affection(self) -> int:

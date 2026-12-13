@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from core.settings import load_or_create_settings
+
+logger = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = BASE_DIR.parent
@@ -51,11 +54,30 @@ class OllamaConfig:
     keep_alive: str = os.environ.get("OLLAMA_KEEP_ALIVE", str(_OL.get("keep_alive", "5m")))
     num_ctx: int = int(os.environ.get("SORA_NUM_CTX", str(_OL.get("num_ctx", 4096))))
     max_history_messages: int = int(_OL.get("max_history_messages", 6))
+    # P1-12: presupuesto por turno para no encadenar 8 pasos indefinidamente.
+    max_turn_seconds: float = float(
+        os.environ.get("SORA_MAX_TURN_SECONDS", str(_OL.get("max_turn_seconds", 90.0)))
+    )
+    max_tokens_per_turn: int = int(
+        os.environ.get(
+            "SORA_MAX_TOKENS_PER_TURN", str(_OL.get("max_tokens_per_turn", 60000))
+        )
+    )
     system_prompt: str = (
         "Eres Sora, una asistente virtual personal 100% local que vive en el escritorio del usuario. "
         "Responde siempre en español natural, directo y breve (máximo 2 o 3 frases cortas cuando converses), "
         "porque tus respuestas se leen en voz alta. No uses markdown, viñetas ni emojis."
     )
+
+    def __post_init__(self) -> None:
+        # P0-4: system + catálogo de tools ya ronda 4 358 tokens. Por debajo de
+        # 8192 Ollama trunca el prompt en silencio; se eleva el mínimo.
+        if self.num_ctx < 8192:
+            logger.warning(
+                "num_ctx=%d es insuficiente para el prompt y las tools; se usa 8192.",
+                self.num_ctx,
+            )
+            object.__setattr__(self, "num_ctx", 8192)
 
 
 @dataclass(frozen=True)
@@ -120,10 +142,35 @@ class VoiceTimbreConfig:
     device: str = os.environ.get("VOICE_DEVICE", "cpu")
 
 
+def _ws_allowed_origins() -> tuple[str, ...]:
+    raw = os.environ.get("SORA_WS_ALLOWED_ORIGINS", "")
+    if raw.strip():
+        return tuple(item.strip().lower() for item in raw.split(",") if item.strip())
+    return (
+        "file://",
+        "null",
+        "app://sora",
+        "http://127.0.0.1",
+        "http://localhost",
+        "https://127.0.0.1",
+        "https://localhost",
+    )
+
+
 @dataclass(frozen=True)
 class WebSocketConfig:
     host: str = os.environ.get("SORA_WS_HOST", str(_WS.get("host", "127.0.0.1")))
     port: int = int(os.environ.get("SORA_WS_PORT", str(_WS.get("port", 8765))))
+    # Token efímero exigido en el handshake. Si está vacío, el servidor lo
+    # genera y lo escribe en ``token_file`` para que Electron lo lea (P0-2).
+    token: str = os.environ.get("SORA_WS_TOKEN", "")
+    token_file: Path = Path(
+        os.environ.get(
+            "SORA_WS_TOKEN_FILE", str(PROJECT_ROOT / "runtime" / "ws_token.txt")
+        )
+    )
+    allowed_origins: tuple[str, ...] = field(default_factory=_ws_allowed_origins)
+    max_message_bytes: int = int(os.environ.get("SORA_WS_MAX_MESSAGE_BYTES", "1048576"))
 
 
 @dataclass(frozen=True)
@@ -158,6 +205,11 @@ class GuardianConfig:
     poll_interval: float = float(_GD.get("poll_interval", 15.0))
     extra_ides: tuple[str, ...] = tuple(_GD.get("extra_ides", ()))
     extra_games: tuple[str, ...] = tuple(_GD.get("extra_games", ()))
+    # P1-11: umbral de VRAM y modelos pesados a descargar de forma selectiva.
+    vram_threshold: float = float(
+        os.environ.get("SORA_VRAM_THRESHOLD", str(_GD.get("vram_threshold", 92.0)))
+    )
+    vram_models: tuple[str, ...] = tuple(_GD.get("vram_models", ()))
 
 
 @dataclass(frozen=True)

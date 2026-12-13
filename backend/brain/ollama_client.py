@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import json
 import logging
@@ -11,9 +12,15 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 import httpx
-
 from config import OllamaConfig
 from core.telemetry import current as current_turn
+
+from brain.context_budget import (
+    MAX_TOOL_RESULT_CHARS,
+    estimate_tools_tokens,
+    fit_messages,
+    truncate_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +64,9 @@ class OllamaClient:
         self._system_prompt_provider = system_prompt_provider
         self._tool_schema_provider = tool_schema_provider
         self._history: list[dict[str, Any]] = []
+        self._last_context_report: dict[str, int] = {}
+        # F3-11: contador de pasos con el contexto por encima del 70 %.
+        self._context_pressure_steps = 0
         self._client = httpx.AsyncClient(
             base_url=cfg.base_url,
             timeout=httpx.Timeout(cfg.timeout_seconds),
@@ -65,27 +75,47 @@ class OllamaClient:
     async def close(self) -> None:
         await self._client.aclose()
 
-    async def health_check(self) -> None:
-        """Verifica Ollama y avisa si falta el modelo rápido o el pesado."""
-        try:
-            resp = await self._client.get("/api/tags")
-            resp.raise_for_status()
-        except httpx.HTTPError as exc:
-            raise OllamaError(
-                f"No se pudo conectar con Ollama en {self.cfg.base_url}. "
-                "Asegúrate de que Ollama esté iniciado."
-            ) from exc
+    async def health_check(self, retries: int = 3) -> None:
+        """Verifica Ollama y falla rápido si falta el modelo (F2-10).
 
-        data: dict[str, Any] = resp.json()
+        Antes solo se registraba un warning y el primer turno del usuario
+        fallaba. Ahora la conexión se reintenta y, si un modelo requerido no
+        está instalado, se lanza ``OllamaError`` con la orden exacta para
+        descargarlo.
+        """
+        data: dict[str, Any] | None = None
+        last_exc: Exception | None = None
+        for attempt in range(max(1, retries)):
+            try:
+                resp = await self._client.get("/api/tags")
+                resp.raise_for_status()
+                data = resp.json()
+                break
+            except httpx.HTTPError as exc:
+                last_exc = exc
+                if attempt + 1 < retries:
+                    await asyncio.sleep(0.5 * (attempt + 1))
+        if data is None:
+            raise OllamaError(
+                f"No se pudo conectar con Ollama en {self.cfg.base_url} tras "
+                f"{retries} intentos. Inicia Ollama y vuelve a intentarlo."
+            ) from last_exc
+
         installed = {m.get("name", "") for m in data.get("models", [])}
-        for model_name in (self.cfg.model, self.cfg.heavy_model):
-            if model_name not in installed and f"{model_name}:latest" not in installed:
-                logger.warning(
-                    "Modelo '%s' no encontrado en Ollama (%s). Ejecuta: ollama pull %s",
-                    model_name,
-                    ", ".join(sorted(installed)) or "ninguno",
-                    model_name,
-                )
+        missing = [
+            name
+            for name in (self.cfg.model, self.cfg.heavy_model)
+            if name not in installed and f"{name}:latest" not in installed
+        ]
+        if missing:
+            raise OllamaError(
+                "Faltan modelos requeridos en Ollama: "
+                + ", ".join(missing)
+                + ". Ejecuta: ollama pull "
+                + missing[0]
+                + ". Instalados: "
+                + (", ".join(sorted(installed)) or "ninguno")
+            )
 
         # Precargar el modelo rápido en VRAM al arrancar para que el primer turno sea <1s
         try:
@@ -114,6 +144,27 @@ class OllamaClient:
         if self._tool_schema_provider is not None:
             return self._tool_schema_provider(tool_domains)
         return self._tools
+
+    def _build_context(
+        self,
+        system_prompt: str,
+        use_tools: bool,
+        tool_domains: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Aplica el presupuesto de contexto antes de cada llamada (P0-4)."""
+        tools_tokens = (
+            estimate_tools_tokens(self._resolve_tools(tool_domains))
+            if use_tools
+            else 0
+        )
+        messages, report = fit_messages(
+            system_prompt,
+            self._history,
+            self.cfg.num_ctx,
+            tools_tokens=tools_tokens,
+        )
+        self._last_context_report = report
+        return messages
 
     async def _post_chat(
         self,
@@ -151,12 +202,13 @@ class OllamaClient:
             self._history = self._history[-self.cfg.max_history_messages :]
 
         system_msg = {"role": "system", "content": self._get_system_prompt(user_text)}
+        messages = self._build_context(system_msg["content"], use_tools=False)
         payload = {
             "model": self.cfg.model,
             "stream": True,
             "keep_alive": self.cfg.keep_alive,
             "options": {"num_ctx": self.cfg.num_ctx},
-            "messages": [system_msg, *self._history],
+            "messages": messages,
         }
 
         buffer = ""
@@ -175,9 +227,9 @@ class OllamaClient:
                             metrics.mark_first_token()
                             metrics.extra.setdefault("first_token_kind", "stream")
                         buffer += token
-                        # Las etiquetas emocionales son metadatos visuales y no deben
-                        # ser pronunciadas por Piper durante el streaming.
-                        buffer = re.sub(r"^\s*\[[a-zA-Z0-9_]+\]\s*", "", buffer, count=1)
+                        # La etiqueta [emocion] se conserva para que el
+                        # orquestador la parsee (P1-1); el TTS la omite al
+                        # sintetizar cada fragmento.
                         full_reply.append(token)
                         # Emitir en cuanto haya una frase completa
                         while True:
@@ -266,23 +318,37 @@ class OllamaClient:
         if not clean:
             return last_action_summary or "Listo, acción completada."
 
+        # F3-01: la etiqueta de emoción es metadato válido, no JSON. Se separa
+        # antes de inspeccionar el contenido para no borrar respuestas como
+        # "[alegre] Hola".
+        tag = ""
+        tag_match = re.match(r"^(\[[a-zA-Z0-9_]+\])\s*", clean)
+        if tag_match:
+            tag = tag_match.group(1)
+            clean = clean[tag_match.end() :].strip()
+            if not clean:
+                return last_action_summary or "Listo, acción completada."
+
+        def _with_tag(value: str) -> str:
+            return f"{tag} {value}".strip() if tag else value
+
         # Detectar cualquier fragmento JSON o llamada a función
         if re.search(r'["\']?name["\']?\s*:\s*["\']?[a-zA-Z0-9_]+["\']?', clean) and ("{" in clean or "}" in clean):
             if last_action_summary and not last_action_summary.startswith("{"):
-                return last_action_summary
-            return "Listo, acción completada."
+                return _with_tag(last_action_summary)
+            return _with_tag("Listo, acción completada.")
 
         if clean.startswith(("{", "[", "```json", "<|python_tag|>", "<tool_call>")):
             if last_action_summary and not last_action_summary.startswith("{"):
-                return last_action_summary
-            return "Listo, procesé tu solicitud."
+                return _with_tag(last_action_summary)
+            return _with_tag("Listo, procesé tu solicitud.")
 
         clean = re.sub(r'\{["\']type["\']\s*:\s*["\']function["\'].*?\}', "", clean, flags=re.DOTALL)
         clean = re.sub(r'\{["\']name["\']\s*:.*?\}', "", clean, flags=re.DOTALL)
         clean = re.sub(r"<\|[a-z0-9_]+\|>", "", clean)
         clean = re.sub(r"<tool_call>.*?</tool_call>", "", clean, flags=re.DOTALL)
         clean = clean.strip()
-        return clean or last_action_summary or "Listo, acción completada."
+        return _with_tag(clean or last_action_summary or "Listo, acción completada.")
 
     async def chat(
         self,
@@ -304,11 +370,20 @@ class OllamaClient:
 
         last_tool_summary = ""
         metrics = current_turn()
+        deadline = time.perf_counter() + max(0.0, self.cfg.max_turn_seconds)
+        turn_tokens = 0
+        budget_exhausted = ""
         for _ in range(max_steps):
+            if time.perf_counter() >= deadline:
+                budget_exhausted = "time"
+                break
             if metrics is not None:
                 metrics.steps += 1
+            messages = self._build_context(
+                system_msg["content"], use_tools=use_tools, tool_domains=tool_domains
+            )
             data = await self._post_chat(
-                [system_msg, *self._history],
+                messages,
                 use_tools=use_tools,
                 model=chosen_model,
                 tool_domains=tool_domains,
@@ -318,6 +393,25 @@ class OllamaClient:
                 if metrics.first_token_ms is None:
                     metrics.mark_first_token()
                     metrics.extra["first_token_kind"] = "non_stream_response"
+            # F3-11: avisar cuando un paso consume más del 70 % de la ventana.
+            prompt_tokens = int(data.get("prompt_eval_count") or 0)
+            if prompt_tokens > 0 and self.cfg.num_ctx > 0:
+                ratio = prompt_tokens / self.cfg.num_ctx
+                if ratio >= 0.70:
+                    self._context_pressure_steps += 1
+                    logger.warning(
+                        "Contexto alto: %d/%d tokens (%.0f%%) en un solo paso.",
+                        prompt_tokens,
+                        self.cfg.num_ctx,
+                        ratio * 100,
+                    )
+                    if metrics is not None:
+                        metrics.extra["context_pressure_steps"] = (
+                            metrics.extra.get("context_pressure_steps", 0) + 1
+                        )
+            turn_tokens += int(data.get("prompt_eval_count") or 0) + int(
+                data.get("eval_count") or 0
+            )
             message = data.get("message", {})
             tool_calls = message.get("tool_calls") or []
 
@@ -363,13 +457,36 @@ class OllamaClient:
                     if metrics is not None:
                         metrics.add_tool(name, (time.perf_counter() - tool_started) * 1000.0)
                     logger.info("Resultado tool '%s': %s", name, result)
-                    last_tool_summary = str(result)
-                    self._history.append({"role": "tool", "content": str(result)})
+                    last_tool_summary = truncate_text(
+                        result, MAX_TOOL_RESULT_CHARS
+                    )
+                    self._history.append(
+                        {"role": "tool", "content": last_tool_summary}
+                    )
+                if self.cfg.max_tokens_per_turn > 0 and turn_tokens >= self.cfg.max_tokens_per_turn:
+                    budget_exhausted = "tokens"
+                    break
                 continue
 
             reply = self._clean_final_reply(raw_content, last_tool_summary)
             self._history.append({"role": "assistant", "content": reply})
             return reply
 
+        if budget_exhausted:
+            logger.warning(
+                "Presupuesto del turno agotado (%s; %d tokens, max_steps=%d).",
+                budget_exhausted,
+                turn_tokens,
+                max_steps,
+            )
+            if metrics is not None:
+                metrics.extra["budget_exhausted"] = budget_exhausted
+                metrics.extra["turn_tokens"] = turn_tokens
         final_reply = self._clean_final_reply("", last_tool_summary)
+        if budget_exhausted and not last_tool_summary:
+            # Grounding: no afirmar éxito si el presupuesto cortó el trabajo.
+            final_reply = (
+                "He alcanzado el límite de tiempo para esta tarea y no llegué a "
+                "completarla. ¿Quieres que continúe?"
+            )
         return final_reply or "Listo, completé las acciones solicitadas."

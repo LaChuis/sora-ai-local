@@ -12,6 +12,9 @@ from pathlib import Path
 
 from brain.architect_client import ArchitectBrain
 
+from tools.command_policy import evaluate_command
+from tools.confirmation_manager import ConfirmationManager
+
 logger = logging.getLogger(__name__)
 
 
@@ -32,6 +35,7 @@ async def auto_heal_command(
     comando_prueba: str,
     architect: ArchitectBrain,
     max_retries: int = 3,
+    confirmations: ConfirmationManager | None = None,
 ) -> str:
     """Ejecuta comando_prueba; si falla, lee stderr y pide al Nivel 3 corregir el archivo."""
     target = (workspace_dir / ruta_relativa.strip().lstrip("/\\")).resolve()
@@ -40,16 +44,35 @@ async def auto_heal_command(
     if not target.exists():
         return f"No existe el archivo a probar: {ruta_relativa}"
 
+    decision = evaluate_command(comando_prueba, workspace_dir)
+    if not decision.allowed:
+        logger.warning("Self-healing rechazado por política: %s", decision.reason)
+        return f"Comando de prueba rechazado por política de seguridad: {decision.reason}"
+    if decision.requires_confirmation:
+        if confirmations is None:
+            return (
+                "El comando de prueba requiere confirmación explícita y no hay gestor "
+                "de confirmaciones disponible; no se ejecutó."
+            )
+        approved, msg = await confirmations.request_confirmation(
+            action_type="comando",
+            summary="Ejecutar comando de prueba (self-healing)",
+            details=comando_prueba,
+        )
+        if not approved:
+            return f"Acción cancelada por seguridad: {msg}"
+
     last_err = ""
     for attempt in range(1, max_retries + 1):
         proc = await asyncio.to_thread(
             subprocess.run,
-            ["cmd", "/c", comando_prueba],
+            list(decision.argv),
             cwd=str(workspace_dir),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=30,
+            shell=False,
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )
         out = proc.stdout.strip()

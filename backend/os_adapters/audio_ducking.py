@@ -32,7 +32,7 @@ class AudioDucker:
                 if cur > 0.05:
                     self._saved_volumes[session.Process.pid] = cur
                     vol.SetMasterVolume(cur * self.duck_factor, None)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.debug("Audio ducking no disponible: %s", exc)
             self._saved_volumes.clear()
 
@@ -49,7 +49,7 @@ class AudioDucker:
                 if pid in self._saved_volumes:
                     vol = session._ctl.QueryInterface(ISimpleAudioVolume)
                     vol.SetMasterVolume(self._saved_volumes[pid], None)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.debug("No se pudo restaurar volumen: %s", exc)
         finally:
             self._saved_volumes.clear()

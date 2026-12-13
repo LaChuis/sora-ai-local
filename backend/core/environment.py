@@ -46,7 +46,7 @@ def detect_gpu_vram_mb() -> tuple[str, int]:
                 parts = [p.strip() for p in first_line.split(",")]
                 if len(parts) >= 2:
                     return parts[0], int(float(parts[1]))
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
     return "", 0
 
@@ -66,7 +66,7 @@ def detect_hardware_profile() -> HardwareProfile:
             tier="alto",
             recommended_ollama_model="qwen2.5:7b",
             recommended_vision_model="qwen2.5-vl:7b",
-            recommended_num_ctx=4096,
+            recommended_num_ctx=8192,
             recommended_stt_model="small",
             recommended_stt_device="cuda",
         )
@@ -79,7 +79,7 @@ def detect_hardware_profile() -> HardwareProfile:
             tier="medio",
             recommended_ollama_model="qwen2.5:3b",
             recommended_vision_model="qwen2.5-vl:7b",
-            recommended_num_ctx=4096,
+            recommended_num_ctx=8192,
             recommended_stt_model="base",
             recommended_stt_device="cpu",
         )
@@ -91,7 +91,7 @@ def detect_hardware_profile() -> HardwareProfile:
         tier="eco",
         recommended_ollama_model="qwen2.5:1.5b" if ram_gb < 10 else "qwen2.5:3b",
         recommended_vision_model="qwen2.5-vl:3b",
-        recommended_num_ctx=2048,
+        recommended_num_ctx=8192,
         recommended_stt_model="tiny" if cpu_cores <= 4 else "base",
         recommended_stt_device="cpu",
     )
@@ -124,7 +124,7 @@ def detect_default_browser_alias() -> str:
             return "brave"
         if "firefox" in prog_lower:
             return "firefox"
-    except Exception:  # noqa: BLE001
+    except Exception:
         pass
     return "edge"
 

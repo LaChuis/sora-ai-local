@@ -32,6 +32,9 @@ scratch/
 workspace/
 workspace_proyectos/
 
+# Token efímero del servidor WebSocket (P0-2)
+runtime/
+
 # Métricas de ejecución de la auditoría (se generan en cada sesión)
 audit/metrics/turns.jsonl
 audit/metrics/turns_summary.json

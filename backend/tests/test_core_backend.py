@@ -61,13 +61,14 @@ class TestMemoryStore(unittest.TestCase):
             self.assertEqual(len(hits), 1)
             self.assertIn("FastAPI", hits[0][2])
 
-            backup = base / "backup.json"
+            # El respaldo de importación debe vivir dentro de memory_dir.
+            mem2 = MemoryStore(base / "m2")
+            backup = mem2.memory_dir / "backup.json"
             export_msg = mem1.export_memory(backup)
             self.assertTrue(backup.exists())
             self.assertIn("2 recuerdos", export_msg)
 
             # Importar en una instancia limpia y verificar no-duplicación
-            mem2 = MemoryStore(base / "m2")
             imp1 = mem2.import_memory(backup)
             self.assertIn("2 recuerdos nuevos", imp1)
             self.assertEqual(mem2.load_profile().get("nombre"), "Alex")
@@ -181,23 +182,17 @@ class TestConfirmationManager(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(is_dangerous_web_task("enviar formulario de inscripción")[0])
         self.assertFalse(is_dangerous_web_task("buscar clima en guadalajara")[0])
 
-    async def test_deny_blocks_dangerous_command(self) -> None:
+    async def test_dangerous_command_rejected_by_policy(self) -> None:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             base = Path(tmp)
             mem = MemoryStore(base / "mem")
-            cm = ConfirmationManager(default_timeout=5.0)
+            tools = LocalTools(memory=mem, workspace_dir=base / "ws")
 
-            async def auto_deny(_payload: dict) -> None:
-                await asyncio.sleep(0.02)
-                handled, approved = cm.try_resolve_from_text("no, cancela")
-                self.assertTrue(handled)
-                self.assertFalse(approved)
-
-            cm.on_prompt = auto_deny
-            tools = LocalTools(memory=mem, workspace_dir=base / "ws", confirmations=cm)
-
-            result = await tools.execute_async("ejecutar_comando", {"comando": "Remove-Item -Force prueba.txt"})
-            self.assertIn("cancelada por seguridad", result.lower())
+            result = await tools.execute_async(
+                "ejecutar_comando", {"comando": "Remove-Item -Force prueba.txt"}
+            )
+            self.assertIn("rechazado", result.lower())
+            self.assertIn("no permitido", result.lower())
 
     async def test_approve_allows_confirmation(self) -> None:
         cm = ConfirmationManager(default_timeout=5.0)

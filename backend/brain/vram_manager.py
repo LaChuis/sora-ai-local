@@ -22,6 +22,23 @@ async def unload_model(client: httpx.AsyncClient, model: str) -> None:
         logger.debug("No se pudo descargar modelo '%s': %s", model, exc)
 
 
+async def unload_models(base_url: str, models: list[str] | tuple[str, ...]) -> list[str]:
+    """Descarga selectivamente los modelos indicados (P1-11).
+
+    Se usa cuando la VRAM está al límite: se liberan primero los modelos
+    pesados (visión/arquitecto) sin tocar el modelo rápido de conversación.
+    """
+    unloaded: list[str] = []
+    names = [m for m in dict.fromkeys(models) if m]
+    if not names:
+        return unloaded
+    async with httpx.AsyncClient(base_url=base_url, timeout=httpx.Timeout(10.0)) as client:
+        for name in names:
+            await unload_model(client, name)
+            unloaded.append(name)
+    return unloaded
+
+
 async def unload_all_models(base_url: str) -> list[str]:
     """Consulta /api/ps y libera toda la VRAM ocupada por Ollama (ideal para Modo Gaming)."""
     unloaded: list[str] = []

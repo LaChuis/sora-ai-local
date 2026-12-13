@@ -13,6 +13,14 @@ from urllib.parse import quote_plus
 
 from memory.memory_store import MemoryStore
 from memory.reminder_manager import ReminderManager
+
+from tools.app_interaction_tools import (
+    enfocar_ventana,
+    enviar_atajo_teclado,
+    escribir_texto_en_aplicacion,
+    hacer_clic_pantalla,
+    listar_ventanas_abiertas,
+)
 from tools.catalogs import (
     APP_ALIASES,
     KNOWN_BROWSERS,
@@ -20,20 +28,13 @@ from tools.catalogs import (
     discover_start_menu_apps,
     resolve_browser_order,
 )
-from tools.app_interaction_tools import (
-    enfocar_ventana,
-    enviar_atajo_teclado,
-    escribir_texto_en_aplicacion,
-    hacer_clic_pantalla,
-    listar_ventanas_abiertas,
-    obtener_estado_pantalla,
-)
+from tools.command_policy import evaluate_command
 from tools.confirmation_manager import (
     ConfirmationManager,
-    is_dangerous_command,
     is_dangerous_web_task,
 )
 from tools.document_tools import (
+    classify_document_path,
     crear_documento_word,
     crear_hoja_calculo_excel,
     leer_documento_completo,
@@ -78,6 +79,10 @@ TOOL_DOMAINS: dict[str, tuple[str, ...]] = {
     "listar_ventanas_abiertas": ("app_control", "os_control"),
     "ejecutar_plan_de_tareas": ("task_planner",),
 }
+
+_DOCUMENT_TOOLS = frozenset(
+    {"crear_documento_word", "crear_hoja_calculo_excel", "leer_documento_completo"}
+)
 
 TOOL_FEATURE_MAP: dict[str, str] = {
     "ejecutar_comando": "terminal",
@@ -397,13 +402,21 @@ class LocalTools:
                 "type": "function",
                 "function": {
                     "name": "ejecutar_comando",
-                    "description": "Ejecuta un comando en PowerShell dentro del workspace de proyectos (con timeout de 20s).",
+                    "description": (
+                        "Ejecuta un ejecutable de desarrollo permitido (python, pytest, "
+                        "git, npm, node, ruff...) dentro del workspace, sin shell y con "
+                        "timeout de 20s. Los comandos que no son de solo lectura piden "
+                        "confirmación."
+                    ),
                     "parameters": {
                         "type": "object",
                         "properties": {
                             "comando": {
                                 "type": "string",
-                                "description": "Comando a ejecutar (ej. 'python mi_script.py').",
+                                "description": (
+                                    "Comando sin tuberías ni encadenamientos (ej. "
+                                    "'python mi_script.py' o 'git status')."
+                                ),
                             }
                         },
                         "required": ["comando"],
@@ -783,17 +796,51 @@ class LocalTools:
         if not self.is_tool_enabled(name):
             return f"La capacidad '{name}' está desactivada en la configuración del usuario."
 
-        if name == "ejecutar_comando" and self.confirmations is not None:
+        if name == "ejecutar_comando":
             cmd = str(arguments.get("comando", ""))
-            dangerous, reason = is_dangerous_command(cmd)
-            if dangerous:
+            decision = evaluate_command(cmd, self.workspace_dir)
+            if not decision.allowed:
+                logger.warning("Comando rechazado por política: %s", decision.reason)
+                return f"Comando rechazado por política de seguridad: {decision.reason}"
+            if decision.requires_confirmation:
+                if self.confirmations is None:
+                    return (
+                        "Comando requiere confirmación explícita y no hay gestor de "
+                        "confirmaciones disponible; no se ejecutó."
+                    )
                 approved, msg = await self.confirmations.request_confirmation(
                     action_type="comando",
-                    summary=f"Ejecutar comando crítico ({reason})",
+                    summary="Ejecutar comando",
                     details=cmd,
                 )
                 if not approved:
-                    return f"Acción cancelada por seguridad ({reason}): {msg}"
+                    return f"Acción cancelada por seguridad: {msg}"
+            return await asyncio.to_thread(
+                self._run_command, cmd, decision.requires_confirmation
+            )
+
+        if name in _DOCUMENT_TOOLS:
+            raw_path = str(arguments.get("ruta_relativa", ""))
+            kind, resolved = classify_document_path(raw_path, self.workspace_dir)
+            if kind == "invalid":
+                logger.warning("Ruta de documento rechazada: %r", raw_path)
+                return (
+                    "Ruta rechazada por seguridad: usa una ruta relativa dentro "
+                    "del workspace (o Documentos/, Escritorio/, Descargas/)."
+                )
+            if kind == "user_dir":
+                if self.confirmations is None:
+                    return (
+                        "La ruta apunta a una carpeta personal y requiere "
+                        "confirmación explícita; no hay gestor disponible."
+                    )
+                approved, msg = await self.confirmations.request_confirmation(
+                    action_type="documento",
+                    summary="Acceder a una carpeta personal",
+                    details=f"{name}: {resolved}",
+                )
+                if not approved:
+                    return f"Acción cancelada por seguridad: {msg}"
 
         if name == "agendar_en_web":
             tarea = str(arguments.get("tarea", ""))
@@ -816,7 +863,7 @@ class LocalTools:
                     ollama_base_url=self.ollama_base_url,
                     model=self.ollama_model,
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.exception("Error ejecutando agendar_en_web")
                 return f"Error en navegación web: {exc}"
         if name == "capturar_y_analizar_pantalla":
@@ -828,7 +875,7 @@ class LocalTools:
                     vision_model=self.vision_model,
                     monitor_id=int(arguments.get("monitor_id", 1) or 1),
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.exception("Error ejecutando capturar_y_analizar_pantalla")
                 return f"Error analizando pantalla: {exc}"
         if name == "ejecutar_y_autocorregir":
@@ -841,8 +888,9 @@ class LocalTools:
                     ruta_relativa=str(arguments.get("ruta_relativa", "")),
                     comando_prueba=str(arguments.get("comando_prueba", "")),
                     architect=self.architect,
+                    confirmations=self.confirmations,
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.exception("Error ejecutando ejecutar_y_autocorregir")
                 return f"Error en autocorrección: {exc}"
         if name == "ejecutar_plan_de_tareas":
@@ -859,7 +907,7 @@ class LocalTools:
                     pasos=list(arguments.get("pasos", [])),
                     notificador=_notificar,
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.exception("Error ejecutando ejecutar_plan_de_tareas")
                 return f"Error ejecutando plan de tareas: {exc}"
         return await asyncio.to_thread(self.execute, name, arguments)
@@ -929,8 +977,12 @@ class LocalTools:
                 if not raw_path:
                     return "Debes indicar el archivo JSON de respaldo a importar."
                 candidate = Path(raw_path)
-                if not candidate.is_absolute():
-                    candidate = self.memory.memory_dir / candidate.name
+                if candidate.is_absolute() or ".." in candidate.parts:
+                    return (
+                        "Importación rechazada por seguridad: el respaldo debe "
+                        "estar dentro de la carpeta de memoria."
+                    )
+                candidate = self.memory.memory_dir / candidate.name
                 return self.memory.import_memory(candidate)
             if name == "crear_recordatorio":
                 msg = str(arguments.get("mensaje", "")).strip()
@@ -1032,7 +1084,7 @@ class LocalTools:
             if name == "listar_ventanas_abiertas":
                 return listar_ventanas_abiertas()
             return f"Herramienta desconocida: {name}"
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.exception("Error ejecutando herramienta %s", name)
             return f"Error al ejecutar {name}: {exc}"
 
@@ -1102,18 +1154,10 @@ class LocalTools:
                 os.startfile(str(lnk_path))
                 return f"Aplicación abierta desde Menú Inicio: {lnk_path.stem}"
 
-        # Último intento vía shell Start-Process en Windows
-        proc = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", f"Start-Process '{clean}'"],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=10,
-            creationflags=NO_WINDOW,
-        )
-        if proc.returncode == 0:
-            return f"Aplicación iniciada: {clean}"
-        return f"No se pudo abrir '{clean}': {proc.stderr.strip() or 'no encontrada'}"
+        # No se lanza un shell con el texto del usuario: era el punto de
+        # inyección de comandos (F2-04). Solo se abren ejecutables, rutas o
+        # accesos del Menú Inicio ya resueltos.
+        return f"No se pudo abrir '{clean}': aplicación no encontrada."
 
     def _launch_url(self, url: str) -> None:
         """Abre una URL respetando el navegador preferido o el predeterminado de Windows."""
@@ -1178,20 +1222,35 @@ class LocalTools:
             return f"No existe el archivo: {relative_path}"
         return target.read_text(encoding="utf-8", errors="replace")[:8000]
 
-    def _run_command(self, command: str) -> str:
+    def _run_command(self, command: str, confirmed: bool = False) -> str:
         cmd = command.strip()
         if not cmd:
             return "Comando vacío."
 
-        proc = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd],
-            cwd=str(self.workspace_dir),
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=20,
-            creationflags=NO_WINDOW,
-        )
+        decision = evaluate_command(cmd, self.workspace_dir)
+        if not decision.allowed:
+            logger.warning("Comando rechazado por política: %s", decision.reason)
+            return f"Comando rechazado por política de seguridad: {decision.reason}"
+        if decision.requires_confirmation and not confirmed:
+            return (
+                "Comando requiere confirmación explícita del usuario; no se ejecutó."
+            )
+
+        try:
+            proc = subprocess.run(
+                list(decision.argv),
+                cwd=str(self.workspace_dir),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=20,
+                creationflags=NO_WINDOW,
+                shell=False,
+            )
+        except FileNotFoundError:
+            return f"No se encontró el ejecutable: {decision.argv[0]}"
+        except subprocess.TimeoutExpired:
+            return "El comando excedió el tiempo máximo de 20s y fue cancelado."
         out = proc.stdout.strip()
         err = proc.stderr.strip()
         return (

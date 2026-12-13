@@ -4,10 +4,11 @@
   "description": "Mascota 2D transparente de escritorio en Electron para el asistente local",
   "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "check": "node --check main.js && node --check preload.js && node --check control.js && node --check renderer.js && node --check vrm_animator.js"
   },
   "devDependencies": {
-    "electron": "^33.2.0"
+    "electron": "^45.7.0"
   },
   "dependencies": {
     "@pixiv/three-vrm": "^3.5.5",
@@ -15,5 +16,8 @@
     "pixi-live2d-display": "^0.4.0",
     "pixi.js": "^6.5.10",
     "three": "^0.187.0"
+  },
+  "overrides": {
+    "gh-pages": "^6.3.0"
   }
 }

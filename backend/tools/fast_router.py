@@ -33,9 +33,23 @@ _MONTHS_ES = (
 )
 
 
+_UNSAFE_FAST_PATTERN = re.compile(
+    r"(?:\.\.[/\\]|[/\\](?:windows|system32|syswow64|etc|root|users)\b|%[a-z_]+%|\$\{)"
+    r"|(?:\b(?:iex|invoke-expression|powershell|pwsh|cmd(?:\.exe)?|bash|sh|wget|curl)\b)"
+    r"|(?:https?://[^\s]*@)"
+    r"|(?:[;&|`$<>])",
+    re.IGNORECASE,
+)
+
+
 def try_fast_intent(text: str, tools: LocalTools) -> str | None:
     """Si la orden es directa y simple, la ejecuta al instante (<5ms) sin pasar por Ollama."""
     clean = text.strip()
+    # F3-12: ninguna orden con metacaracteres, rutas absolutas/traversal, URLs
+    # con credenciales o descargas debe ejecutar una tool desde el atajo
+    # determinista; se delega al router/LLM y a la política de herramientas.
+    if _UNSAFE_FAST_PATTERN.search(clean):
+        return None
     lower = clean.lower().rstrip("?.! ")
     lower = lower.replace("ópera", "opera")
 

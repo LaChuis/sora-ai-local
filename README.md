@@ -72,7 +72,7 @@ También puedes hacer doble clic en **`iniciar_sora.bat`**.
 ## Estructura del proyecto
 
 ```text
-asistente/
+sora-ai-local/
 ├── iniciar_sora.bat / .ps1   # Lanzadores principales
 ├── backend/
 │   ├── main.py               # Orquestador principal (STT, TTS, WebSocket, monitores)
@@ -92,6 +92,8 @@ Para verificar memoria, recordatorios, atajos rápidos, confirmaciones y WebSock
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s backend\tests -v
 ```
+
+El workflow de GitHub Actions (`.github/workflows/ci.yml`) ejecuta la suite, `pip-audit`, `ruff` (errores críticos), `npm audit` y la comprobación de sintaxis JS.
 Para descargar los modelos 3D y 2D optimizados solcitar acceso al drive
 
 https://drive.google.com/drive/folders/1CNwgHVj53orBIW22ZWH3DBU1nIH8DXxy?usp=sharing
