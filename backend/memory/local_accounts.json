@@ -1,0 +1,23 @@
+{
+  "users": [
+    {
+      "id": "local_67b9e65b-5a3d-44f1-9940-323784ed8ceb",
+      "username": "LeoAkaza",
+      "displayName": "Leo",
+      "provider": "local",
+      "salt": "626f7d053586bb4a685406dafee0496b",
+      "passwordHash": "0561099c297640b530d63a6f1e8bdfa596850cb73e6df0f47ea37b67fb97fc5e15628b9993ce287f69d381373598ddbd528e39e9644b2c554cfdab6029b234b2",
+      "createdAt": "2026-12-13T05:25:13.570Z",
+      "lastLoginAt": "2026-12-13T05:25:13.570Z"
+    }
+  ],
+  "activeSession": {
+    "userId": "local_67b9e65b-5a3d-44f1-9940-323784ed8ceb",
+    "username": "LeoAkaza",
+    "displayName": "Leo",
+    "provider": "local",
+    "avatarInitials": "LE",
+    "remember": true,
+    "signedInAt": "2026-12-13T05:25:13.570Z"
+  }
+}

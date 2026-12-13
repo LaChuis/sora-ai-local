@@ -53,6 +53,11 @@ HF_PIPER_CATALOG: dict[str, dict[str, str]] = {
         "onnx": f"{HF_BASE}/es/es_ES/carlfm/x_low/es_ES-carlfm-x_low.onnx?download=true",
         "json": f"{HF_BASE}/es/es_ES/carlfm/x_low/es_ES-carlfm-x_low.onnx.json?download=true",
     },
+    "kokoro-82m-v1": {
+        "label": "Kokoro-82M v1.0 (Motor Offline Natural - ef_dora / af_heart)",
+        "onnx": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx",
+        "json": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin",
+    },
 }
 
 
@@ -106,10 +111,19 @@ def download_from_huggingface(
     target: str,
     piper_dir: Path,
     audio_refs_dir: Path,
+    rvc_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Descarga una voz del catálogo o una URL directa de Hugging Face (.onnx o audio)."""
+    """Descarga una voz del catálogo, Kokoro-82M o una URL directa (.onnx, .pth, .index o audio)."""
     piper_dir.mkdir(parents=True, exist_ok=True)
     audio_refs_dir.mkdir(parents=True, exist_ok=True)
+    if rvc_dir is None:
+        rvc_dir = piper_dir.parent / "rvc"
+    rvc_dir.mkdir(parents=True, exist_ok=True)
+
+    if target == "kokoro-82m-v1":
+        from audio.tts_drivers.kokoro_driver import download_kokoro_weights
+
+        return download_kokoro_weights(piper_dir.parent / "kokoro")
 
     with httpx.Client(timeout=httpx.Timeout(180.0)) as client:
         if target in HF_PIPER_CATALOG:
@@ -163,6 +177,18 @@ def download_from_huggingface(
                 "path": str(onnx_dest),
             }
 
+        if lower_name.endswith((".pth", ".index")):
+            rvc_dest = rvc_dir / filename
+            _download_file(client, url, rvc_dest)
+            return {
+                "ok": True,
+                "kind": "rvc_model",
+                "filename": filename,
+                "voice_id": rvc_dest.stem,
+                "label": filename,
+                "path": str(rvc_dest),
+            }
+
         if lower_name.endswith((".wav", ".mp3", ".ogg", ".flac", ".m4a")):
             audio_dest = audio_refs_dir / filename
             _download_file(client, url, audio_dest)
@@ -175,19 +201,40 @@ def download_from_huggingface(
 
         return {
             "ok": False,
-            "error": "Formato no soportado. Usa modelos .onnx (Piper) o pistas .wav/.mp3/.ogg/.flac.",
+            "error": "Formato no soportado. Usa modelos .onnx (Piper), .pth/.index (RVC) o audios .wav/.mp3/.ogg/.flac.",
         }
 
 
 def main_cli() -> None:
     """CLI auxiliar para Electron IPC: list | catalog | download <id_or_url>."""
     base_dir = Path(__file__).resolve().parent.parent
+    if str(base_dir) not in sys.path:
+        sys.path.insert(0, str(base_dir))
     piper_dir = base_dir / "models" / "piper"
     audio_refs_dir = base_dir / "models" / "audio_refs"
+    rvc_dir = base_dir / "models" / "rvc"
+    kokoro_ready = (base_dir / "models" / "kokoro" / "kokoro-v1.0.onnx").exists()
 
     cmd = sys.argv[1] if len(sys.argv) > 1 else "list"
     if cmd == "list":
-        print(json.dumps({"voices": list_installed_voices(piper_dir)}, ensure_ascii=False))
+        from audio.rvc_processor import list_installed_rvc_models
+
+        refs = [
+            {"filename": p.name, "path": str(p)}
+            for p in sorted(audio_refs_dir.glob("*"))
+            if p.suffix.lower() in (".wav", ".mp3", ".ogg", ".flac", ".m4a")
+        ] if audio_refs_dir.exists() else []
+        print(
+            json.dumps(
+                {
+                    "voices": list_installed_voices(piper_dir),
+                    "rvc_models": list_installed_rvc_models(rvc_dir),
+                    "audio_refs": refs,
+                    "kokoro_installed": kokoro_ready,
+                },
+                ensure_ascii=False,
+            )
+        )
         return
     if cmd == "catalog":
         catalog = [
@@ -198,7 +245,7 @@ def main_cli() -> None:
         return
     if cmd == "download":
         target = sys.argv[2] if len(sys.argv) > 2 else ""
-        res = download_from_huggingface(target, piper_dir, audio_refs_dir)
+        res = download_from_huggingface(target, piper_dir, audio_refs_dir, rvc_dir)
         print(json.dumps(res, ensure_ascii=False))
         return
 

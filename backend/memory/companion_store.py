@@ -118,6 +118,37 @@ class CompanionStore:
             self.save()
             logger.info("Nuevo recuerdo clave guardado: %s", clean)
 
+    def remove_user_memory(self, memory_text: str) -> None:
+        clean = memory_text.strip()
+        if not clean:
+            return
+        m = [item for item in self.memories if item != clean]
+        if len(m) != len(self.memories):
+            self._state["userMemories"] = m
+            self.save()
+            logger.info("Recuerdo clave eliminado: %s", clean)
+
+    def set_companion_stats(
+        self,
+        *,
+        affection: int | None = None,
+        mood: str | None = None,
+        energy: int | None = None,
+    ) -> dict[str, Any]:
+        if affection is not None:
+            self._state["affection"] = max(0, min(100, int(affection)))
+        if mood is not None and str(mood).strip():
+            self._state["mood"] = str(mood).strip().lower()
+        if energy is not None:
+            self._state["energy"] = max(0, min(100, int(energy)))
+        self._state["lastInteraction"] = datetime.now().isoformat()
+        self.save()
+        return {
+            "affection": self.affection,
+            "mood": self.mood,
+            "energy": self.energy,
+        }
+
     def get_affection_label(self) -> str:
         aff = self.affection
         if aff >= 80:

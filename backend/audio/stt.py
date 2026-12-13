@@ -110,6 +110,24 @@ class SpeechToTextListener:
         self._schedule_callback(self._on_speech_end)
 
     def _init_recorder(self) -> AudioToTextRecorder:
+        try:
+            import os
+            import torch
+            hub_dir = torch.hub.get_dir()
+            os.makedirs(hub_dir, exist_ok=True)
+            trusted_file = os.path.join(hub_dir, "trusted_list")
+            existing = ""
+            if os.path.exists(trusted_file):
+                with open(trusted_file, "r", encoding="utf-8") as fh:
+                    existing = fh.read()
+            if "snakers4_silero-vad" not in existing:
+                with open(trusted_file, "a", encoding="utf-8") as fh:
+                    if existing and not existing.endswith("\n"):
+                        fh.write("\n")
+                    fh.write("snakers4_silero-vad\n")
+        except Exception as exc:
+            logger.debug("No se pudo pre-registrar snakers4_silero-vad en torch.hub: %s", exc)
+
         logger.info(
             "Inicializando RealtimeSTT (modelo=%s, device=%s, beam=%d, idioma=%s)...",
             self.cfg.model,

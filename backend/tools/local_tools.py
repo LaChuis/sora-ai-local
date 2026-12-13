@@ -1090,10 +1090,10 @@ class LocalTools:
                     continue
             resolved = shutil.which(candidate)
             if resolved:
-                subprocess.Popen([resolved], shell=False)
+                subprocess.Popen([resolved], shell=False, creationflags=NO_WINDOW)
                 return f"Aplicación abierta correctamente: {clean}"
             if Path(candidate).exists():
-                subprocess.Popen([candidate], shell=False)
+                subprocess.Popen([candidate], shell=False, creationflags=NO_WINDOW)
                 return f"Aplicación abierta correctamente: {clean}"
 
         # Índice cacheado de Menú Inicio de Windows (adaptable a cualquier software instalado)
@@ -1104,10 +1104,12 @@ class LocalTools:
 
         # Último intento vía shell Start-Process en Windows
         proc = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", f"Start-Process '{clean}'"],
+            ["C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile", "-NonInteractive", "-Command", f"Start-Process '{clean}'"],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=10,
             creationflags=NO_WINDOW,
         )
@@ -1184,11 +1186,21 @@ class LocalTools:
             return "Comando vacío."
 
         proc = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd],
+            [
+                "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                cmd,
+            ],
             cwd=str(self.workspace_dir),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=20,
             creationflags=NO_WINDOW,
         )

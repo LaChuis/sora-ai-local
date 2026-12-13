@@ -141,7 +141,11 @@ class OllamaClient:
             ) from exc
         return resp.json()
 
-    async def chat_stream(self, user_text: str) -> AsyncIterator[str]:
+    async def chat_stream(
+        self,
+        user_text: str,
+        on_emotion_tag: Callable[[str], Awaitable[None] | None] | None = None,
+    ) -> AsyncIterator[str]:
         """Genera frases completas en streaming para que TTS hable casi de inmediato."""
         self._history.append({"role": "user", "content": user_text})
         if len(self._history) > self.cfg.max_history_messages:
@@ -158,6 +162,7 @@ class OllamaClient:
 
         buffer = ""
         full_reply: list[str] = []
+        leading_tag_sent = False
 
         try:
             async with self._client.stream("POST", "/api/chat", json=payload) as resp:
@@ -169,17 +174,29 @@ class OllamaClient:
                     token = chunk.get("message", {}).get("content", "")
                     if token:
                         buffer += token
+                        full_reply.append(token)
+                        if not leading_tag_sent:
+                            tag_match = re.match(r"^\s*\[([a-zA-Z0-9_]+)\]\s*", buffer)
+                            if tag_match:
+                                leading_tag_sent = True
+                                buffer = buffer[tag_match.end() :]
+                                if on_emotion_tag is not None:
+                                    try:
+                                        maybe = on_emotion_tag(tag_match.group(1))
+                                        if inspect.isawaitable(maybe):
+                                            await maybe
+                                    except Exception:
+                                        pass
                         # Las etiquetas emocionales son metadatos visuales y no deben
                         # ser pronunciadas por Piper durante el streaming.
                         buffer = re.sub(r"^\s*\[[a-zA-Z0-9_]+\]\s*", "", buffer, count=1)
-                        full_reply.append(token)
                         # Emitir en cuanto haya una frase completa
                         while True:
                             match = re.search(r"([.!?]+[\s]+|\n+)", buffer)
                             if not match:
                                 break
                             end = match.end()
-                            sentence = buffer[:end].strip()
+                            sentence = re.sub(r"\[[a-zA-Z0-9_]+\]", "", buffer[:end]).strip()
                             buffer = buffer[end:]
                             if sentence:
                                 yield sentence

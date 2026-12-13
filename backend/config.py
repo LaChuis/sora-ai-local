@@ -99,11 +99,31 @@ _VOICE_PITCH = float(_VOICE_PARTS[1]) if len(_VOICE_PARTS) > 1 else 0.0
 
 @dataclass(frozen=True)
 class TTSConfig:
-    engine: str = os.environ.get("TTS_ENGINE", str(_TT.get("engine", "piper")))
+    engine: str = os.environ.get("TTS_ENGINE", str(_TT.get("engine", "edge")))
     model_path: Path = PIPER_MODELS_DIR / f"{_VOICE_NAME}.onnx"
     config_path: Path = PIPER_MODELS_DIR / f"{_VOICE_NAME}.onnx.json"
     edge_voice: str = os.environ.get("EDGE_TTS_VOICE", str(_TT.get("edge_voice", "es-MX-DaliaNeural")))
+    edge_pitch_hz: int = int(_TT.get("edge_pitch_hz", 8))
+    edge_rate_pct: int = int(_TT.get("edge_rate_pct", 5))
     kokoro_voice: str = os.environ.get("KOKORO_VOICE", str(_TT.get("kokoro_voice", "ef_dora")))
+    anime_tts_url: str = os.environ.get(
+        "ANIME_TTS_URL", str(_TT.get("anime_tts_url", "http://127.0.0.1:8000/v1/audio/speech"))
+    )
+    anime_tts_voice: str = os.environ.get("ANIME_TTS_VOICE", str(_TT.get("anime_tts_voice", "megumin")))
+    anime_tts_model: str = str(_TT.get("anime_tts_model", "tts-1"))
+    anime_ref_audio: str = str(_TT.get("anime_ref_audio", ""))
+    fish_api_key: str = os.environ.get("FISH_API_KEY", str(_TT.get("fish_api_key", "")))
+    fish_voice_id: str = os.environ.get("FISH_VOICE_ID", str(_TT.get("fish_voice_id", "")))
+    fish_model: str = str(_TT.get("fish_model", "s3-pro-free"))
+    rvc_enabled: bool = (
+        os.environ["VOICE_TIMBRE_ENABLED"] == "1"
+        if "VOICE_TIMBRE_ENABLED" in os.environ
+        else bool(_TT.get("rvc_enabled", False))
+    )
+    rvc_model: str = str(_TT.get("rvc_model", ""))
+    rvc_index: str = str(_TT.get("rvc_index", ""))
+    rvc_pitch: int = int(os.environ.get("VOICE_PITCH_SHIFT", str(_TT.get("rvc_pitch", 0))))
+    rvc_api_url: str = os.environ.get("RVC_API_URL", str(_TT.get("rvc_api_url", "")))
     speaker_id: int | None = None
     pitch_semitones: float = _VOICE_PITCH
     first_chunk_min_chars: int = int(_TT.get("first_chunk_min_chars", 10))
@@ -113,11 +133,20 @@ class TTSConfig:
 
 @dataclass(frozen=True)
 class VoiceTimbreConfig:
-    enabled: bool = os.environ.get("VOICE_TIMBRE_ENABLED", "0") == "1"
-    model_path: Path = BASE_DIR / "models" / "rvc" / "companion_voice.pth"
-    index_path: Path = BASE_DIR / "models" / "rvc" / "companion_voice.index"
-    pitch_shift: int = int(os.environ.get("VOICE_PITCH_SHIFT", "0"))
-    device: str = os.environ.get("VOICE_DEVICE", "cpu")
+    enabled: bool = bool(_TT.get("rvc_enabled", os.environ.get("VOICE_TIMBRE_ENABLED", "0") == "1"))
+    model_path: Path = (
+        Path(_TT["rvc_model"])
+        if _TT.get("rvc_model")
+        else BASE_DIR / "models" / "rvc" / "companion_voice.pth"
+    )
+    index_path: Path = (
+        Path(_TT["rvc_index"])
+        if _TT.get("rvc_index")
+        else BASE_DIR / "models" / "rvc" / "companion_voice.index"
+    )
+    pitch_shift: int = int(os.environ.get("VOICE_PITCH_SHIFT", str(_TT.get("rvc_pitch", 0))))
+    api_url: str = os.environ.get("RVC_API_URL", str(_TT.get("rvc_api_url", "")))
+    device: str = os.environ.get("VOICE_DEVICE", "auto")
 
 
 @dataclass(frozen=True)

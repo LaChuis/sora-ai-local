@@ -22,9 +22,20 @@ cd sora-ai-local
 
 ### 2. Descargar los modelos de Ollama
 
+Todos los modelos recomendados utilizan licencia Apache 2.0 (aptos para uso personal y comercial):
+
 ```powershell
-ollama pull qwen2.5:3b
+# Modelo principal ligero y rápido (~2.5 GB, recomendado por defecto)
+ollama pull qwen3:4b
+
+# Modelo de visión para captura y análisis de pantalla
 ollama pull qwen2.5-vl:7b
+```
+
+(Opcional) Si cuentas con 8 GB de VRAM o más y buscas mayor razonamiento en tareas complejas:
+
+```powershell
+ollama pull qwen3:8b
 ```
 
 ### 3. Configurar el backend (Python)

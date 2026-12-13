@@ -109,7 +109,7 @@ class SemanticRouter:
             "stream": False,
             "format": "json",
             "keep_alive": self.keep_alive,
-            "options": {"num_ctx": 1024, "temperature": 0.1},
+            "options": {"num_ctx": 4096, "temperature": 0.1},
             "messages": [
                 {"role": "system", "content": _ROUTER_SYSTEM_PROMPT},
                 {"role": "user", "content": user_text},

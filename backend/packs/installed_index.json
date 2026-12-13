@@ -1,0 +1,17 @@
+{
+  "packs": {
+    "sora-tsundere-core": {
+      "mod_id": "00000000-0000-4000-8000-000000000101",
+      "slug": "sora-tsundere-core",
+      "title": "Sora Clásica (Tsundere Ligera)",
+      "summary": "Atenta a tus horarios de estudio y descanso con un tono juguetón y cercano.",
+      "mod_type": "sora_pack",
+      "archetype_tag": "tsundere",
+      "semver": "1.0.0",
+      "payload_sha256": "f137eb51eb7867fa943f94a78b68a9be0114c42d518c6aad26726fbe748c09d7",
+      "source": "starter",
+      "installed_at": "2026-12-13T04:52:43.102Z",
+      "manifest_path": "C:\\xampp\\htdocs\\asistente\\backend\\packs\\sora-tsundere-core\\manifest.json"
+    }
+  }
+}

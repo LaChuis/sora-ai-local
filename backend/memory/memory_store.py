@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from memory.companion_store import CompanionStore
+from memory.personality_store import PersonalityStore
 
 DEFAULT_PROFILE: dict[str, Any] = {
     "nombre": "",
@@ -34,6 +35,7 @@ class MemoryStore:
         self.profile_path = self.memory_dir / "perfil_usuario.json"
         self.db_path = self.memory_dir / "recuerdos.db"
         self.companion = CompanionStore(self.memory_dir)
+        self.personality = PersonalityStore(self.memory_dir)
         self._init_files()
 
     def _init_files(self) -> None:
@@ -314,9 +316,16 @@ class MemoryStore:
             relevant_block = "- Sin recuerdos relevantes para esta petición."
 
         companion_block = self.companion.build_prompt_injection()
+        identity_block = self.personality.build_identity_prompt(base_prompt)
+        expr_level = self.personality.get_state().get("expressiveness", 0.85)
+        gesture_note = (
+            "- Usa gestos expresivos reales al responder (ej. [explicando] si detallas algo, [asentir] si afirmas, [negar] si rechazas, [smug] si bromeas con confianza, [tehepero] si cometes un descuido, [timida] ante un halago, [tsundere] o [puchero] si finges molestia, [deredere] si te pones cariñosa)."
+            if expr_level >= 0.45
+            else "- Mantén gestos sobrios y discretos ([explicando], [asentir], [pensando] o [neutral]) acorde a tu tono sereno."
+        )
 
         return (
-            f"{base_prompt}\n\n"
+            f"{identity_block}\n\n"
             f"ESTADO DE COMPAÑERA VIRTUAL:\n"
             f"{companion_block}\n\n"
             "DATOS DEL USUARIO (perfil_usuario.json):\n"
@@ -326,7 +335,9 @@ class MemoryStore:
             "RECUERDOS RELEVANTES PARA LA PETICIÓN ACTUAL (SQLite):\n"
             f"{relevant_block}\n\n"
             "FORMATO OBLIGATORIO DE RESPUESTA:\n"
-            "- Inicia SIEMPRE tu respuesta con exactamente una etiqueta de emoción entre corchetes, por ejemplo: [alegre], [pensando], [timida], [explicando], [confundida], [celebrando], [alerta_sistema] o [neutral].\n"
+            "- Inicia SIEMPRE tu respuesta con exactamente una etiqueta de emoción entre corchetes acorde a tu tono real, eligiendo entre:\n"
+            "  [alegre], [celebrando], [explicando], [pensando], [timida], [tsundere], [puchero], [smug], [tehepero], [deredere], [confundida], [shock_anime], [nya_cat], [llorar], [asentir], [negar], [alerta_sistema] o [neutral].\n"
+            f"{gesture_note}\n"
             "- Luego continúa con tu respuesta corta, natural y conversacional. No uses markdown ni listas largas a menos que se te pida explícitamente.\n\n"
             "REGLAS DE HERRAMIENTAS (TIENES ACCESO REAL AL EQUIPO Y A LA WEB):\n"
             "- Eres un agente autónomo con acceso REAL al escritorio Windows, aplicaciones, documentos, navegador web, pantalla, terminal y teclado/ratón. NUNCA digas que estás limitado o que no puedes realizar una acción; SIEMPRE ejecuta la herramienta adecuada.\n"

@@ -1,1383 +1,2022 @@
 <!DOCTYPE html>
-<html lang="es">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Sora - Panel de Control</title>
-    <style>
-      :root {
-        /* Paleta Desktop Studio (Grafito limpio + acento coral-ámbar sutil) */
-        --bg-main: #0d0f13;
-        --bg-surface: #13161c;
-        --bg-card: #161920;
-        --bg-card-hover: #1b1f28;
-        --bg-input: #0f1116;
-        --border-color: rgba(255, 255, 255, 0.07);
-        --border-highlight: rgba(255, 255, 255, 0.13);
-        --border-active: rgba(242, 158, 97, 0.45);
-
-        --primary: #f29e61;
-        --primary-hover: #f7b07b;
-        --primary-glow: rgba(242, 158, 97, 0.16);
-        --primary-dark: #c9773b;
-        --primary-text: #180f07;
-
-        --accent: #60a5fa;
-        --success: #34d399;
-        --danger: #f87171;
-
-        --text-main: #f3f4f6;
-        --text-muted: #a1a1aa;
-        --text-dim: #71717a;
-
-        --radius-lg: 14px;
-        --radius-md: 10px;
-        --radius-sm: 8px;
-        --font: "Segoe UI Variable Text", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
-        --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
-      }
-
-      * {
-        box-sizing: border-box;
-        margin: 0;
-        padding: 0;
-        font-family: var(--font);
-        -webkit-font-smoothing: antialiased;
-      }
-
-      body {
-        padding: 18px 20px 24px;
-        background: radial-gradient(circle at 90% 0%, rgba(242, 158, 97, 0.05), transparent 40%),
-                    radial-gradient(circle at 0% 100%, rgba(96, 165, 250, 0.035), transparent 42%),
-                    var(--bg-main);
-        color: var(--text-main);
-        min-height: 100vh;
-        overflow-y: auto;
-      }
-
-      ::-webkit-scrollbar {
-        width: 6px;
-        height: 6px;
-      }
-      ::-webkit-scrollbar-track {
-        background: transparent;
-      }
-      ::-webkit-scrollbar-thumb {
-        background: rgba(255, 255, 255, 0.12);
-        border-radius: 999px;
-      }
-      ::-webkit-scrollbar-thumb:hover {
-        background: rgba(255, 255, 255, 0.24);
-      }
-
-      /* Header Superior */
-      header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: 16px;
-        padding-bottom: 14px;
-        border-bottom: 1px solid var(--border-color);
-      }
-
-      .brand {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-      }
-
-      .brand-icon {
-        width: 36px;
-        height: 36px;
-        border-radius: 10px;
-        background: linear-gradient(135deg, rgba(242, 158, 97, 0.22), rgba(242, 158, 97, 0.06));
-        border: 1px solid rgba(242, 158, 97, 0.32);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: var(--primary);
-        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.25);
-      }
-
-      .brand-title {
-        font-size: 15.5px;
-        font-weight: 700;
-        letter-spacing: -0.01em;
-        color: var(--text-main);
-      }
-
-      .brand-sub {
-        font-size: 11.5px;
-        color: var(--text-dim);
-        font-weight: 500;
-      }
-
-      .header-actions {
-        display: flex;
-        gap: 8px;
-        align-items: center;
-      }
-
-      .status-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        padding: 5px 12px;
-        border-radius: 999px;
-        font-size: 11.5px;
-        font-weight: 600;
-        background: var(--bg-card);
-        border: 1px solid var(--border-color);
-        color: var(--text-muted);
-        transition: all 0.2s ease;
-      }
-
-      .status-pill.online {
-        background: rgba(52, 211, 153, 0.12);
-        color: #6ee7b7;
-        border-color: rgba(52, 211, 153, 0.28);
-      }
-
-      .status-dot {
-        width: 6.5px;
-        height: 6.5px;
-        border-radius: 50%;
-        background: #52525b;
-      }
-
-      .status-pill.online .status-dot {
-        background: var(--success);
-        box-shadow: 0 0 8px rgba(52, 211, 153, 0.7);
-        animation: pulseDot 2.2s infinite;
-      }
-
-      @keyframes pulseDot {
-        0%, 100% { opacity: 1; transform: scale(1); }
-        50% { opacity: 0.5; transform: scale(0.85); }
-      }
-
-      /* Navegación por pestañas */
-      .tabs {
-        display: flex;
-        gap: 4px;
-        background: var(--bg-surface);
-        padding: 4px;
-        border-radius: var(--radius-md);
-        border: 1px solid var(--border-color);
-        margin-bottom: 14px;
-      }
-
-      .tab-btn {
-        flex: 1;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 7px;
-        padding: 8px 10px;
-        border: 1px solid transparent;
-        background: transparent;
-        color: var(--text-muted);
-        font-size: 12.5px;
-        font-weight: 600;
-        border-radius: var(--radius-sm);
-        cursor: pointer;
-        transition: all 0.16s ease;
-      }
-
-      .tab-btn svg {
-        width: 14px;
-        height: 14px;
-        stroke: currentColor;
-        stroke-width: 2;
-        fill: none;
-        opacity: 0.7;
-      }
-
-      .tab-btn:hover {
-        color: var(--text-main);
-        background: rgba(255, 255, 255, 0.04);
-      }
-
-      .tab-btn.active {
-        background: var(--bg-card-hover);
-        color: var(--text-main);
-        border-color: var(--border-highlight);
-        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
-      }
-
-      .tab-btn.active svg {
-        opacity: 1;
-        stroke: var(--primary);
-      }
-
-      /* Tab Content */
-      .tab-content {
-        display: none;
-        animation: fadeIn 0.18s ease-out;
-      }
-
-      .tab-content.active {
-        display: block;
-      }
-
-      @keyframes fadeIn {
-        from { opacity: 0; transform: translateY(3px); }
-        to { opacity: 1; transform: translateY(0); }
-      }
-
-      /* Cards limpias estilo app nativa */
-      .card {
-        background: var(--bg-card);
-        border: 1px solid var(--border-color);
-        border-radius: var(--radius-lg);
-        padding: 18px;
-        margin-bottom: 14px;
-        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.22);
-        transition: border-color 0.2s ease;
-      }
-
-      .card:hover {
-        border-color: var(--border-highlight);
-      }
-
-      .card-header {
-        margin-bottom: 14px;
-      }
-
-      h2 {
-        font-size: 13.5px;
-        font-weight: 600;
-        letter-spacing: -0.01em;
-        color: var(--text-main);
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        margin: 0;
-      }
-
-      .card-subtitle {
-        font-size: 12px;
-        color: var(--text-dim);
-        margin-top: 3px;
-        line-height: 1.45;
-      }
-
-      /* Form Rows */
-      .row {
-        display: flex;
-        gap: 10px;
-        align-items: center;
-        margin-bottom: 12px;
-        flex-wrap: wrap;
-      }
-
-      .row:last-child {
-        margin-bottom: 0;
-      }
-
-      label {
-        font-size: 12.5px;
-        color: var(--text-muted);
-        flex: 1;
-        min-width: 130px;
-        font-weight: 500;
-      }
-
-      /* Inputs & Selects */
-      select, input[type="text"], input[type="number"] {
-        background: var(--bg-input);
-        color: var(--text-main);
-        border: 1px solid var(--border-highlight);
-        border-radius: var(--radius-sm);
-        padding: 8px 12px;
-        font-size: 12.5px;
-        outline: none;
-        transition: border-color 0.16s ease, box-shadow 0.16s ease;
-      }
-
-      select:focus, input[type="text"]:focus, input[type="number"]:focus {
-        border-color: var(--primary);
-        box-shadow: 0 0 0 2px var(--primary-glow);
-      }
-
-      input[type="color"] {
-        width: 36px;
-        height: 28px;
-        border: 1px solid var(--border-highlight);
-        border-radius: 6px;
-        background: var(--bg-input);
-        cursor: pointer;
-        padding: 2px;
-      }
-
-      input[type="range"] {
-        -webkit-appearance: none;
-        appearance: none;
-        flex: 1.4;
-        height: 5px;
-        border-radius: 999px;
-        background: rgba(255, 255, 255, 0.10);
-        outline: none;
-        cursor: pointer;
-      }
-
-      input[type="range"]::-webkit-slider-thumb {
-        -webkit-appearance: none;
-        appearance: none;
-        width: 15px;
-        height: 15px;
-        border-radius: 50%;
-        background: var(--primary);
-        border: 2px solid #0d0f13;
-        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
-        cursor: pointer;
-        transition: transform 0.12s ease;
-      }
-
-      input[type="range"]::-webkit-slider-thumb:hover {
-        transform: scale(1.15);
-      }
-
-      /* Botones */
-      button {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 6px;
-        background: var(--bg-card-hover);
-        color: var(--text-main);
-        border: 1px solid var(--border-highlight);
-        border-radius: var(--radius-sm);
-        padding: 8px 14px;
-        font-size: 12.5px;
-        font-weight: 600;
-        cursor: pointer;
-        transition: all 0.15s ease;
-        user-select: none;
-      }
-
-      button svg {
-        width: 13.5px;
-        height: 13.5px;
-        stroke: currentColor;
-        stroke-width: 2;
-        fill: none;
-      }
-
-      button:hover:not(:disabled) {
-        background: #232834;
-        border-color: rgba(255, 255, 255, 0.22);
-      }
-
-      button:active:not(:disabled) {
-        transform: scale(0.98);
-      }
-
-      button.primary {
-        background: var(--primary);
-        color: var(--primary-text);
-        border-color: var(--primary);
-        font-weight: 700;
-      }
-
-      button.primary:hover:not(:disabled) {
-        background: var(--primary-hover);
-        border-color: var(--primary-hover);
-      }
-
-      button.danger {
-        background: rgba(248, 113, 113, 0.12);
-        color: #fca5a5;
-        border-color: rgba(248, 113, 113, 0.28);
-      }
-
-      button.danger:hover:not(:disabled) {
-        background: rgba(248, 113, 113, 0.22);
-        color: #fff;
-      }
-
-      button.secondary {
-        background: rgba(255, 255, 255, 0.03);
-        border-color: var(--border-color);
-        color: var(--text-muted);
-      }
-
-      button.secondary:hover:not(:disabled) {
-        background: rgba(255, 255, 255, 0.07);
-        color: var(--text-main);
-        border-color: var(--border-highlight);
-      }
-
-      button:disabled {
-        opacity: 0.38;
-        cursor: not-allowed;
-      }
-
-      /* Switches */
-      .switch-wrap {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        cursor: pointer;
-      }
-
-      .switch {
-        position: relative;
-        display: inline-block;
-        width: 38px;
-        height: 22px;
-      }
-
-      .switch input {
-        opacity: 0;
-        width: 0;
-        height: 0;
-      }
-
-      .slider {
-        position: absolute;
-        cursor: pointer;
-        top: 0; left: 0; right: 0; bottom: 0;
-        background-color: #383442;
-        transition: 0.25s;
-        border-radius: 34px;
-        border: 1px solid var(--border-color);
-      }
-
-      .slider:before {
-        position: absolute;
-        content: "";
-        height: 16px;
-        width: 16px;
-        left: 2px;
-        bottom: 2px;
-        background-color: #f5f2eb;
-        transition: 0.25s;
-        border-radius: 50%;
-      }
-
-      input:checked + .slider {
-        background-color: var(--primary);
-      }
-
-      input:checked + .slider:before {
-        transform: translateX(16px);
-      }
-
-      .hint {
-        font-size: 12px;
-        color: var(--text-dim);
-        line-height: 1.45;
-      }
-
-      /* Macro Surface Grid for Gestures & Animations */
-      .gestures-grid {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 9px;
-      }
-
-      @media (max-width: 520px) {
-        .gestures-grid {
-          grid-template-columns: repeat(2, 1fr);
-        }
-      }
-
-      .gesture-btn {
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        justify-content: center;
-        padding: 11px 13px;
-        min-height: 54px;
-        background: rgba(22, 20, 26, 0.75);
-        border: 1px solid var(--border-color);
-        border-radius: var(--radius-sm);
-        color: var(--text-muted);
-        cursor: pointer;
-        transition: all 0.16s ease;
-        text-align: left;
-        position: relative;
-        overflow: hidden;
-      }
-
-      .gesture-btn::before {
-        content: "";
-        position: absolute;
-        top: 0;
-        left: 0;
-        width: 3px;
-        height: 100%;
-        background: transparent;
-        transition: background 0.18s ease;
-      }
-
-      .gesture-btn:hover {
-        background: rgba(38, 35, 45, 0.95);
-        border-color: rgba(229, 154, 84, 0.38);
-        color: #fff;
-        transform: translateY(-1px);
-      }
-
-      .gesture-btn:hover::before {
-        background: var(--primary);
-      }
-
-      .gesture-btn:active {
-        background: rgba(229, 154, 84, 0.12);
-        border-color: var(--primary);
-      }
-
-      .gesture-btn .label {
-        font-size: 12.5px;
-        font-weight: 600;
-        color: var(--text-main);
-        letter-spacing: -0.01em;
-      }
-
-      .gesture-btn .tag {
-        font-size: 9.5px;
-        font-weight: 600;
-        text-transform: uppercase;
-        letter-spacing: 0.07em;
-        color: var(--text-dim);
-        margin-bottom: 2px;
-      }
-
-      .gesture-btn:hover .tag {
-        color: var(--primary);
-      }
-
-      /* Chat Container */
-      .chat-container {
-        display: flex;
-        flex-direction: column;
-        height: 530px;
-        background: var(--bg-card);
-        border: 1px solid var(--border-color);
-        border-radius: var(--radius-lg);
-        overflow: hidden;
-        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.22);
-      }
-
-      .chat-messages {
-        flex: 1;
-        padding: 16px;
-        overflow-y: auto;
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-      }
-
-      .chat-msg {
-        display: flex;
-        gap: 10px;
-        max-width: 85%;
-        animation: msgIn 0.16s ease-out;
-      }
-
-      @keyframes msgIn {
-        from { opacity: 0; transform: translateY(3px); }
-        to { opacity: 1; transform: translateY(0); }
-      }
-
-      .chat-msg.user {
-        align-self: flex-end;
-        flex-direction: row-reverse;
-      }
-
-      .chat-msg.sora {
-        align-self: flex-start;
-      }
-
-      .msg-avatar {
-        width: 26px;
-        height: 26px;
-        border-radius: 7px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        flex-shrink: 0;
-        font-size: 11px;
-        font-weight: 700;
-      }
-
-      .chat-msg.user .msg-avatar {
-        background: #252a36;
-        color: #e4e4e7;
-        border: 1px solid var(--border-highlight);
-      }
-
-      .chat-msg.sora .msg-avatar {
-        background: rgba(242, 158, 97, 0.16);
-        border: 1px solid rgba(242, 158, 97, 0.35);
-        color: var(--primary);
-      }
-
-      .msg-bubble {
-        padding: 10px 14px;
-        border-radius: 11px;
-        font-size: 13px;
-        line-height: 1.5;
-        word-break: break-word;
-      }
-
-      .chat-msg.user .msg-bubble {
-        background: #232834;
-        color: #ffffff;
-        border: 1px solid var(--border-highlight);
-        border-top-right-radius: 3px;
-      }
-
-      .chat-msg.sora .msg-bubble {
-        background: var(--bg-surface);
-        color: var(--text-main);
-        border: 1px solid var(--border-color);
-        border-top-left-radius: 3px;
-      }
-
-      .msg-time {
-        font-size: 10.5px;
-        color: var(--text-dim);
-        margin-top: 3px;
-        text-align: right;
-      }
-
-      .typing-indicator {
-        display: none;
-        align-items: center;
-        gap: 8px;
-        padding: 8px 16px;
-        font-size: 12px;
-        color: var(--primary);
-        background: rgba(242, 158, 97, 0.07);
-        border-top: 1px solid rgba(242, 158, 97, 0.16);
-      }
-
-      .typing-indicator.visible {
-        display: flex;
-      }
-
-      .typing-dots span {
-        display: inline-block;
-        width: 4px;
-        height: 4px;
-        border-radius: 50%;
-        background: var(--primary);
-        margin: 0 1px;
-        animation: typingDot 1.4s infinite;
-      }
-
-      .typing-dots span:nth-child(2) { animation-delay: 0.2s; }
-      .typing-dots span:nth-child(3) { animation-delay: 0.4s; }
-
-      @keyframes typingDot {
-        0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; }
-        40% { transform: scale(1.1); opacity: 1; }
-      }
-
-      /* Quick Action Chips */
-      .quick-chips {
-        display: flex;
-        gap: 6px;
-        padding: 8px 14px;
-        background: var(--bg-surface);
-        border-top: 1px solid var(--border-color);
-        overflow-x: auto;
-        white-space: nowrap;
-      }
-
-      .chip {
-        padding: 5px 11px;
-        border-radius: 999px;
-        background: var(--bg-card-hover);
-        border: 1px solid var(--border-color);
-        color: var(--text-muted);
-        font-size: 11.5px;
-        font-weight: 500;
-        cursor: pointer;
-        transition: all 0.14s ease;
-      }
-
-      .chip:hover {
-        background: rgba(242, 158, 97, 0.14);
-        border-color: var(--border-active);
-        color: var(--text-main);
-      }
-
-      /* Chat Input Bar */
-      .chat-input-bar {
-        display: flex;
-        gap: 8px;
-        padding: 12px 14px;
-        background: var(--bg-surface);
-        border-top: 1px solid var(--border-color);
-      }
-
-      #chatInput {
-        flex: 1;
-        padding: 9px 13px;
-        font-size: 13px;
-        border-radius: var(--radius-sm);
-        background: var(--bg-input);
-        border: 1px solid var(--border-highlight);
-        color: #fff;
-      }
-
-      #chatInput:focus {
-        border-color: var(--primary);
-        box-shadow: 0 0 0 2px var(--primary-glow);
-      }
-
-      /* Metric Bars (Companion) */
-      .stat-progress-bar {
-        width: 100%;
-        height: 6px;
-        background: var(--bg-input);
-        border-radius: 999px;
-        overflow: hidden;
-        border: 1px solid var(--border-color);
-        margin-top: 7px;
-      }
-
-      .stat-progress-fill {
-        height: 100%;
-        border-radius: 999px;
-        transition: width 0.35s ease;
-      }
-
-      .fill-affection {
-        background: linear-gradient(90deg, #f29e61, #f472b6);
-      }
-
-      .fill-energy {
-        background: linear-gradient(90deg, #34d399, #60a5fa);
-      }
-
-      .memories-container {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-        max-height: 140px;
-        overflow-y: auto;
-        padding: 4px 0;
-        margin-bottom: 11px;
-      }
-
-      .memory-tag {
-        background: var(--bg-card-hover);
-        border: 1px solid var(--border-color);
-        color: var(--text-muted);
-        padding: 5px 11px;
-        border-radius: var(--radius-sm);
-        font-size: 12px;
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-      }
-
-      /* Console Logs */
-      #logs {
-        background: var(--bg-input);
-        border: 1px solid var(--border-color);
-        border-radius: var(--radius-sm);
-        padding: 12px;
-        height: 230px;
-        overflow-y: auto;
-        font-family: var(--font-mono);
-        font-size: 11.5px;
-        color: #a1a1aa;
-        white-space: pre-wrap;
-        line-height: 1.5;
-      }
-    </style>
-  </head>
-  <body>
-    <header>
-      <div class="brand">
-        <div class="brand-icon">
-          <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
-            <path d="M2 17l10 5 10-5"></path>
-            <path d="M2 12l10 5 10-5"></path>
-          </svg>
-        </div>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sora — Tu Compañera de Escritorio</title>
+  <style>
+    :root {
+      --bg-main: #090d16;
+      --bg-sidebar: rgba(13, 18, 30, 0.88);
+      --bg-card: rgba(18, 25, 42, 0.78);
+      --bg-card-solid: #141c2e;
+      --bg-input: rgba(10, 15, 26, 0.82);
+      --bg-hover: rgba(129, 140, 248, 0.12);
+      --border-subtle: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(148, 163, 184, 0.28);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --primary: #f472b6;
+      --primary-hover: #ec4899;
+      --accent: #818cf8;
+      --success: #34d399;
+      --danger: #fb7185;
+      --warn: #fbbf24;
+      --radius-lg: 18px;
+      --radius-sm: 11px;
+      --shadow-card: 0 12px 32px rgba(2, 6, 23, 0.34);
+    }
+
+    html[data-theme="light"] {
+      --bg-main: #f4f7fb;
+      --bg-sidebar: rgba(255, 255, 255, 0.88);
+      --bg-card: rgba(255, 255, 255, 0.86);
+      --bg-card-solid: #ffffff;
+      --bg-input: #f8fafc;
+      --bg-hover: rgba(236, 72, 153, 0.08);
+      --border-subtle: rgba(15, 23, 42, 0.08);
+      --border-strong: rgba(15, 23, 42, 0.18);
+      --text-main: #0f172a;
+      --text-muted: #64748b;
+      --primary: #ec4899;
+      --primary-hover: #db2777;
+      --accent: #6366f1;
+      --success: #059669;
+      --danger: #e11d48;
+      --warn: #d97706;
+      --shadow-card: 0 10px 28px rgba(15, 23, 42, 0.06);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      overflow: hidden;
+      font-family: "Segoe UI Variable", "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+      color: var(--text-main);
+      background:
+        radial-gradient(circle at 12% 14%, rgba(244, 114, 182, 0.16), transparent 42%),
+        radial-gradient(circle at 88% 18%, rgba(129, 140, 248, 0.18), transparent 44%),
+        radial-gradient(circle at 75% 88%, rgba(52, 211, 153, 0.08), transparent 45%),
+        var(--bg-main);
+      user-select: none;
+    }
+
+    button, input, select, textarea {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    input[type="text"],
+    input[type="password"],
+    select,
+    textarea {
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 9px 12px;
+      font-size: 13px;
+      outline: none;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    input[type="text"]:focus,
+    input[type="password"]:focus,
+    select:focus,
+    textarea:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent);
+    }
+
+    input[type="range"] {
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+
+    input[type="color"] {
+      width: 34px;
+      height: 30px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      background: transparent;
+      padding: 2px;
+      cursor: pointer;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-card-solid);
+      color: var(--text-main);
+      padding: 8px 13px;
+      border-radius: var(--radius-sm);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+      white-space: nowrap;
+    }
+
+    .btn:hover:not(:disabled) {
+      border-color: var(--border-strong);
+      background: var(--bg-hover);
+      transform: translateY(-1px);
+    }
+
+    .btn:active:not(:disabled) {
+      transform: translateY(0);
+    }
+
+    .btn:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      border-color: transparent;
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      color: #ffffff;
+      box-shadow: 0 6px 18px color-mix(in srgb, var(--primary) 26%, transparent);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: linear-gradient(135deg, var(--primary-hover), var(--accent));
+      box-shadow: 0 8px 22px color-mix(in srgb, var(--primary) 36%, transparent);
+    }
+
+    .btn-danger {
+      color: var(--danger);
+      border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--danger) 14%, transparent);
+    }
+
+    .btn-sm {
+      padding: 6px 10px;
+      font-size: 12px;
+      border-radius: 9px;
+    }
+
+    /* Switch */
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 42px;
+      height: 24px;
+      flex-shrink: 0;
+    }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute;
+      inset: 0;
+      cursor: pointer;
+      background: var(--border-strong);
+      border-radius: 999px;
+      transition: background 0.2s ease;
+    }
+    .slider::before {
+      content: "";
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      left: 3px;
+      top: 3px;
+      border-radius: 50%;
+      background: #ffffff;
+      transition: transform 0.2s ease;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+    }
+    .switch input:checked + .slider {
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+    }
+    .switch input:checked + .slider::before {
+      transform: translateX(18px);
+    }
+
+    /* Scrollbars */
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb {
+      background: var(--border-strong);
+      border-radius: 999px;
+    }
+
+    /* ==================== 1. AUTH GATE ==================== */
+    .overlay-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background:
+        radial-gradient(circle at 20% 20%, rgba(244, 114, 182, 0.22), transparent 45%),
+        radial-gradient(circle at 80% 75%, rgba(129, 140, 248, 0.24), transparent 48%),
+        var(--bg-main);
+      backdrop-filter: blur(22px);
+      transition: opacity 0.35s ease, visibility 0.35s ease;
+    }
+    .overlay-screen.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .auth-card {
+      width: min(860px, 100%);
+      display: grid;
+      grid-template-columns: 1fr 1.15fr;
+      background: var(--bg-card);
+      border: 1px solid var(--border-strong);
+      border-radius: 26px;
+      overflow: hidden;
+      box-shadow: 0 28px 70px rgba(2, 6, 23, 0.55);
+      backdrop-filter: blur(24px);
+    }
+
+    .auth-showcase {
+      padding: 36px 32px;
+      background: linear-gradient(155deg, rgba(244, 114, 182, 0.16), rgba(129, 140, 248, 0.14) 55%, rgba(52, 211, 153, 0.08));
+      border-right: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 22px;
+    }
+
+    .sora-orb-mini {
+      width: 56px;
+      height: 56px;
+      border-radius: 18px;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 24px;
+      color: #fff;
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      box-shadow: 0 10px 28px color-mix(in srgb, var(--primary) 38%, transparent);
+      animation: floatSoft 4s ease-in-out infinite;
+    }
+
+    .auth-showcase h1 {
+      margin: 14px 0 8px;
+      font-size: 26px;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+    }
+    .auth-showcase p {
+      margin: 0;
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: var(--text-muted);
+    }
+
+    .feature-pills {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .feature-pill {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12.5px;
+      padding: 9px 12px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border-subtle);
+    }
+    .feature-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      flex-shrink: 0;
+    }
+
+    .auth-form-pane {
+      padding: 32px 34px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .auth-mode-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      padding: 4px;
+      border-radius: 12px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+    }
+    .auth-mode-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      padding: 8px 12px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .auth-mode-btn.active {
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      color: #ffffff;
+    }
+
+    .saved-profiles {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+    .profile-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 10px 5px 6px;
+      border-radius: 999px;
+      font-size: 12px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-input);
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .profile-chip:hover {
+      border-color: var(--primary);
+      background: var(--bg-hover);
+    }
+    .profile-chip-avatar {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+    }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .field-group label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .check-inline {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+    .check-inline input { accent-color: var(--primary); width: 15px; height: 15px; }
+
+    .auth-error {
+      display: none;
+      font-size: 12.5px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: color-mix(in srgb, var(--danger) 15%, transparent);
+      border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+      color: var(--danger);
+    }
+    .auth-error.show { display: block; }
+
+    .divider-or {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 11.5px;
+      color: var(--text-muted);
+      margin: 2px 0;
+    }
+    .divider-or::before, .divider-or::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--border-subtle);
+    }
+
+    /* ==================== 2. ANIMATED BOOT SPLASH ==================== */
+    #bootOverlay {
+      z-index: 80;
+    }
+    .boot-stage-card {
+      width: min(520px, 100%);
+      padding: 36px 34px 32px;
+      border-radius: 26px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 28px 75px rgba(2, 6, 23, 0.55);
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 18px;
+      backdrop-filter: blur(24px);
+    }
+
+    .boot-orb-wrap {
+      position: relative;
+      width: 128px;
+      height: 128px;
+      display: grid;
+      place-items: center;
+    }
+    .boot-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      border-top-color: var(--primary);
+      border-right-color: var(--accent);
+      animation: orbitSpin 2.4s linear infinite;
+    }
+    .boot-ring.inner {
+      inset: 12px;
+      border-top-color: var(--accent);
+      border-left-color: var(--success);
+      border-right-color: transparent;
+      animation: orbitReverse 3.2s linear infinite;
+    }
+    .boot-core {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      display: grid;
+      place-items: center;
+      color: #fff;
+      font-size: 28px;
+      font-weight: 800;
+      box-shadow: 0 0 36px color-mix(in srgb, var(--primary) 45%, transparent);
+      animation: pulseCore 2s ease-in-out infinite;
+    }
+
+    .boot-eq {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 22px;
+    }
+    .boot-eq span {
+      display: block;
+      width: 4px;
+      height: 8px;
+      border-radius: 999px;
+      background: linear-gradient(180deg, var(--primary), var(--accent));
+      animation: eqWave 1.1s ease-in-out infinite;
+    }
+    .boot-eq span:nth-child(2) { animation-delay: 0.12s; }
+    .boot-eq span:nth-child(3) { animation-delay: 0.24s; }
+    .boot-eq span:nth-child(4) { animation-delay: 0.36s; }
+    .boot-eq span:nth-child(5) { animation-delay: 0.48s; }
+    .boot-eq span:nth-child(6) { animation-delay: 0.6s; }
+
+    .boot-title {
+      margin: 0;
+      font-size: 21px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      line-height: 1.25;
+    }
+    .boot-sub {
+      margin: 6px 0 0;
+      font-size: 13px;
+      line-height: 1.4;
+      color: var(--text-muted);
+    }
+
+    .boot-steps {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 5px;
+    }
+    .boot-step {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border-subtle);
+      color: var(--text-muted);
+      background: var(--bg-input);
+      transition: all 0.25s ease;
+    }
+    .boot-step.active {
+      color: #ffffff;
+      border-color: transparent;
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      box-shadow: 0 4px 12px color-mix(in srgb, var(--primary) 30%, transparent);
+    }
+    .boot-step.done {
+      color: var(--success);
+      border-color: color-mix(in srgb, var(--success) 40%, transparent);
+      background: color-mix(in srgb, var(--success) 10%, transparent);
+    }
+
+    .boot-progress-box {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .boot-track {
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      overflow: hidden;
+    }
+    .boot-fill {
+      height: 100%;
+      width: 6%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--primary), var(--accent), var(--success));
+      background-size: 200% 100%;
+      animation: shimmerBar 2s linear infinite;
+      transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .boot-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .boot-error-actions {
+      display: none;
+      gap: 10px;
+      margin-top: 4px;
+    }
+    .boot-error-actions.show {
+      display: flex;
+    }
+
+    .boot-update-card {
+      width: 100%;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      text-align: left;
+      padding: 14px 16px;
+      border-radius: 15px;
+      background: color-mix(in srgb, var(--warn) 11%, var(--bg-input));
+      border: 1px solid color-mix(in srgb, var(--warn) 42%, transparent);
+    }
+    .boot-update-card.show {
+      display: flex;
+    }
+    .boot-update-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+    .boot-update-notes {
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--text-muted);
+      max-height: 76px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+    }
+    .boot-update-sha {
+      font-family: "Cascadia Mono", Consolas, monospace;
+      font-size: 11px;
+      color: var(--text-muted);
+      word-break: break-all;
+    }
+    .boot-update-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* ==================== 3. MAIN SIDEBAR WORKSPACE ==================== */
+    .app-shell {
+      display: grid;
+      grid-template-columns: 238px 1fr;
+      height: 100vh;
+      width: 100vw;
+    }
+
+    .sidebar {
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border-subtle);
+      backdrop-filter: blur(20px);
+      display: flex;
+      flex-direction: column;
+      padding: 16px 14px;
+      gap: 14px;
+      min-height: 0;
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 4px 4px 2px;
+    }
+    .brand-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-badge {
+      width: 36px;
+      height: 36px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      color: #fff;
+      font-weight: 800;
+      font-size: 17px;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 6px 16px color-mix(in srgb, var(--primary) 32%, transparent);
+    }
+    .brand-title {
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }
+    .brand-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-muted);
+    }
+    .status-pill .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--text-muted);
+    }
+    .status-pill.online {
+      color: var(--success);
+      border-color: color-mix(in srgb, var(--success) 38%, transparent);
+      background: color-mix(in srgb, var(--success) 10%, transparent);
+    }
+    .status-pill.online .dot {
+      background: var(--success);
+      box-shadow: 0 0 8px var(--success);
+    }
+
+    .engine-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px;
+      border-radius: 13px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+    }
+    .engine-bar .btn {
+      flex: 1;
+      padding: 6px 8px;
+      font-size: 12px;
+    }
+
+    .nav-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1;
+      overflow-y: auto;
+    }
+
+    .tab-btn {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 600;
+      text-align: left;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .tab-btn svg {
+      width: 17px;
+      height: 17px;
+      flex-shrink: 0;
+      opacity: 0.85;
+    }
+    .tab-btn:hover {
+      color: var(--text-main);
+      background: var(--bg-hover);
+    }
+    .tab-btn.active {
+      color: #ffffff;
+      background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 88%, #000), color-mix(in srgb, var(--accent) 88%, #000));
+      box-shadow: 0 6px 16px color-mix(in srgb, var(--primary) 24%, transparent);
+    }
+    .tab-btn.active svg { opacity: 1; }
+
+    .session-card {
+      padding: 11px;
+      border-radius: 15px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .session-head {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+    .session-avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 11px;
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      color: #fff;
+      font-size: 13px;
+      font-weight: 800;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .session-meta {
+      min-width: 0;
+      flex: 1;
+    }
+    .session-name {
+      font-size: 13px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .session-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .session-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    /* Main Content Workspace */
+    .workspace {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 12px 22px;
+      border-bottom: 1px solid var(--border-subtle);
+      background: var(--bg-sidebar);
+      backdrop-filter: blur(16px);
+    }
+    .topbar-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .persona-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+      background: color-mix(in srgb, var(--primary) 10%, transparent);
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .cam-pills {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      margin-left: auto;
+    }
+
+    .content-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 22px 26px;
+      min-height: 0;
+    }
+
+    .tab-content {
+      display: none;
+      flex-direction: column;
+      gap: 16px;
+      animation: fadeUp 0.2s ease;
+    }
+    .tab-content.active {
+      display: flex;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 18px;
+      box-shadow: var(--shadow-card);
+      backdrop-filter: blur(14px);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .card-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .card-desc {
+      margin: -6px 0 2px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .row > label {
+      font-size: 12.5px;
+      font-weight: 600;
+      min-width: 118px;
+      color: var(--text-muted);
+    }
+
+    /* Chat View */
+    .chat-layout {
+      display: flex;
+      flex-direction: column;
+      height: calc(100vh - 122px);
+      min-height: 440px;
+      gap: 12px;
+    }
+    .chat-box {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      border-radius: var(--radius-lg);
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      user-select: text;
+    }
+    .msg {
+      max-width: 82%;
+      padding: 10px 14px;
+      border-radius: 15px;
+      font-size: 13.5px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .msg.user {
+      align-self: flex-end;
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      color: #ffffff;
+      border-bottom-right-radius: 4px;
+    }
+    .msg.sora {
+      align-self: flex-start;
+      background: var(--bg-card-solid);
+      border: 1px solid var(--border-subtle);
+      border-bottom-left-radius: 4px;
+    }
+    .msg.sys {
+      align-self: center;
+      font-size: 12px;
+      color: var(--text-muted);
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      padding: 6px 12px;
+      border-radius: 999px;
+    }
+
+    .typing-bar {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--primary);
+      padding: 0 6px;
+    }
+    .typing-bar.active { display: flex; }
+
+    .chips-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+    .chip {
+      font-size: 12px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .chip:hover {
+      border-color: var(--primary);
+      background: var(--bg-hover);
+      transform: translateY(-1px);
+    }
+
+    .chat-composer {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px;
+      border-radius: var(--radius-lg);
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+    }
+    #chatInput {
+      flex: 1;
+      border: none;
+      background: transparent;
+      padding: 8px 10px;
+      font-size: 13.5px;
+    }
+    #chatInput:focus { box-shadow: none; }
+
+    /* Presets & Gestures */
+    .presets-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 9px;
+    }
+    .preset-card {
+      padding: 11px 12px;
+      border-radius: 13px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-input);
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      transition: all 0.16s ease;
+    }
+    .preset-card:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-hover);
+    }
+    .preset-card.active {
+      border-color: var(--primary);
+      background: color-mix(in srgb, var(--primary) 13%, var(--bg-input));
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 18%, transparent);
+    }
+    .preset-card strong { font-size: 13px; }
+    .preset-card span { font-size: 11.5px; color: var(--text-muted); }
+
+    .seg-bar {
+      display: inline-flex;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 11px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+    }
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .seg-btn.active {
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      color: #ffffff;
+    }
+
+    .gestures-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .gesture-btn {
+      padding: 10px;
+      border-radius: 12px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-input);
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 3px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .gesture-btn:hover {
+      border-color: var(--primary);
+      background: var(--bg-hover);
+      transform: translateY(-1px);
+    }
+    .gesture-btn .tag {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--primary);
+      font-weight: 700;
+    }
+    .gesture-btn .label {
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    /* Progress bars & Lists */
+    .meter-track {
+      height: 8px;
+      border-radius: 999px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      overflow: hidden;
+      flex: 1;
+    }
+    .meter-fill {
+      height: 100%;
+      width: 50%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--primary), var(--accent));
+      transition: width 0.25s ease;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-muted);
+    }
+
+    .list-box {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+
+    .hub-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .logs-box {
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 12px;
+      font-family: "Cascadia Mono", Consolas, monospace;
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: var(--text-muted);
+      height: 200px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      user-select: text;
+    }
+
+    .hint-box {
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: color-mix(in srgb, var(--accent) 12%, transparent);
+      border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+      font-size: 12.5px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    @keyframes floatSoft {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-5px); }
+    }
+    @keyframes orbitSpin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    @keyframes orbitReverse {
+      from { transform: rotate(360deg); }
+      to { transform: rotate(0deg); }
+    }
+    @keyframes pulseCore {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.07); }
+    }
+    @keyframes eqWave {
+      0%, 100% { height: 7px; opacity: 0.55; }
+      50% { height: 22px; opacity: 1; }
+    }
+    @keyframes shimmerBar {
+      0% { background-position: 0% 50%; }
+      100% { background-position: 200% 50%; }
+    }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ==================== 1. PANTALLA DE LOGIN / REGISTRO ==================== -->
+  <div id="authGate" class="overlay-screen">
+    <div class="auth-card">
+      <div class="auth-showcase">
         <div>
-          <h1 class="brand-title">SORA</h1>
-          <p class="brand-sub">Panel de Control de Escritorio</p>
+          <div class="sora-orb-mini">S</div>
+          <h1>Bienvenida de vuelta con Sora</h1>
+          <p>Tu compañera de escritorio con voz natural, avatar interactivo y personalidad viva que arranca automáticamente al entrar.</p>
+        </div>
+        <div class="feature-pills">
+          <div class="feature-pill"><span class="feature-dot"></span>Arranque automático silencioso sin consolas CMD</div>
+          <div class="feature-pill"><span class="feature-dot"></span>Tu perfil y memoria vinculados a tu sesión</div>
+          <div class="feature-pill"><span class="feature-dot"></span>Compatible con Sora Hub y avatares VRM / Live2D</div>
         </div>
       </div>
-      <div class="header-actions">
-        <span id="statusPill" class="status-pill">
-          <span class="status-dot"></span>
-          <span id="statusText">Detenido</span>
-        </span>
-        <button id="btnStart" class="primary" title="Iniciar servicio">
-          <svg viewBox="0 0 24 24" stroke="currentColor" fill="currentColor">
-            <polygon points="5 3 19 12 5 21 5 3"></polygon>
-          </svg>
-          Iniciar
+
+      <div class="auth-form-pane">
+        <div class="auth-mode-switch">
+          <button type="button" id="authModeLogin" class="auth-mode-btn active">Iniciar sesión</button>
+          <button type="button" id="authModeRegister" class="auth-mode-btn">Crear cuenta</button>
+        </div>
+
+        <div id="authSavedProfiles" class="saved-profiles"></div>
+
+        <form id="authForm" style="display:flex; flex-direction:column; gap:11px;">
+          <div id="authDisplayNameGroup" class="field-group" style="display:none;">
+            <label for="authDisplayNameInput">¿Cómo quieres que Sora te llame?</label>
+            <input id="authDisplayNameInput" type="text" placeholder="Ej. Alex, Yuzu..." autocomplete="name" />
+          </div>
+
+          <div class="field-group">
+            <label for="authUsernameInput">Usuario</label>
+            <input id="authUsernameInput" type="text" placeholder="tu_usuario" autocomplete="username" required />
+          </div>
+
+          <div class="field-group">
+            <label for="authPasswordInput">Contraseña</label>
+            <input id="authPasswordInput" type="password" placeholder="Mínimo 4 caracteres" autocomplete="current-password" required />
+          </div>
+
+          <label class="check-inline">
+            <input id="authRememberCheck" type="checkbox" checked />
+            <span>Recordar mi sesión al abrir Sora</span>
+          </label>
+
+          <div id="authErrorBanner" class="auth-error"></div>
+
+          <button type="submit" id="btnAuthSubmit" class="btn btn-primary" style="padding:10px 14px; font-size:13.5px;">
+            Entrar e iniciar a Sora
+          </button>
+        </form>
+
+        <div class="divider-or">o conecta tu cuenta en la nube</div>
+
+        <button type="button" id="btnAuthHubOAuth" class="btn" style="padding:9px 14px;">
+          Continuar con Sora Hub (OAuth)
         </button>
-        <button id="btnStop" class="danger" disabled title="Detener servicio">
-          <svg viewBox="0 0 24 24" stroke="currentColor" fill="currentColor">
-            <rect x="6" y="6" width="12" height="12"></rect>
-          </svg>
-          Detener
-        </button>
-      </div>
-    </header>
-
-    <!-- Navegación por Pestañas -->
-    <nav class="tabs">
-      <button class="tab-btn active" data-tab="tab-chat">
-        <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
-        Chat
-      </button>
-      <button class="tab-btn" data-tab="tab-avatar">
-        <svg viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
-        Avatar 3D
-      </button>
-      <button class="tab-btn" data-tab="tab-voice">
-        <svg viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>
-        Audio
-      </button>
-      <button class="tab-btn" data-tab="tab-waifu">
-        <svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
-        Compañera
-      </button>
-      <button class="tab-btn" data-tab="tab-system">
-        <svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
-        Sistema
-      </button>
-    </nav>
-
-    <!-- Barra Rápida de Cámara y Avatar (Siempre Accesible) -->
-    <div style="display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 16px; padding: 10px 14px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm);">
-      <div style="display: flex; gap: 8px; align-items: center; flex: 1.2;">
-        <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim); font-weight: 700;">Avatar:</span>
-        <select id="quickAvatarSelect" style="flex: 1; padding: 5px 8px; font-size: 12px; background: var(--bg-input); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 6px;">
-          <option value="">Cargando modelos...</option>
-        </select>
-      </div>
-      <div style="display: flex; gap: 5px; align-items: center;">
-        <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim); font-weight: 700; margin-right: 2px;">Cámara:</span>
-        <button id="btnQuickCamFull" class="secondary" style="padding: 5px 9px; font-size: 11px;" title="Cuerpo Completo (Suelo fijado al borde inferior)">Suelo</button>
-        <button id="btnQuickCamMedium" class="secondary" style="padding: 5px 9px; font-size: 11px;" title="Plano Medio (Busto / Conversación)">Busto</button>
-        <button id="btnQuickCamPortrait" class="secondary" style="padding: 5px 9px; font-size: 11px;" title="Primer Plano (Rostro y Expresiones)">Rostro</button>
-        <button id="btnQuickCamReset" class="secondary" style="padding: 5px 9px; font-size: 11px;" title="Restablecer encuadre y rotación">Centrar</button>
       </div>
     </div>
+  </div>
 
-    <!-- 1. PESTAÑA CHAT -->
-    <div id="tab-chat" class="tab-content active">
-      <div class="chat-container">
-        <div id="chatMessages" class="chat-messages">
-          <div class="chat-msg sora">
-            <div class="msg-avatar">S</div>
-            <div>
-              <div class="msg-bubble">
-                Sora está lista. Puedes escribir una instrucción o utilizar el atajo de voz Alt+S.
-              </div>
-              <div class="msg-time">Ahora</div>
-            </div>
-          </div>
-        </div>
+  <!-- ==================== 2. ANIMACIÓN DE CARGA DE ARRANQUE ==================== -->
+  <div id="bootOverlay" class="overlay-screen hidden">
+    <div class="boot-stage-card">
+      <div class="boot-orb-wrap">
+        <div class="boot-ring"></div>
+        <div class="boot-ring inner"></div>
+        <div class="boot-core">S</div>
+      </div>
 
-        <div id="typingIndicator" class="typing-indicator">
-          <div class="typing-dots">
-            <span></span><span></span><span></span>
-          </div>
-          <span id="typingStatusText">Procesando solicitud...</span>
-        </div>
+      <div class="boot-eq" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span><span></span>
+      </div>
 
-        <!-- Chips de órdenes rápidas -->
-        <div class="quick-chips">
-          <span class="chip" data-prompt="Crea un documento de Word en mi escritorio con un informe ejecutivo y una tabla.">Crear Word</span>
-          <span class="chip" data-prompt="Crea una hoja de cálculo en Excel con un presupuesto mensual y ábrela.">Crear Excel</span>
-          <span class="chip" data-prompt="¿Qué aplicaciones y ventanas tengo abiertas ahora mismo?">Ventanas Activas</span>
-          <span class="chip" data-prompt="Consulta el estado del sistema, consumo de RAM y puertos locales.">Diagnóstico PC</span>
-          <span class="chip" data-prompt="Abre YouTube y busca música lofi para concentrarse.">Música de fondo</span>
-          <span class="chip" data-prompt="¡Hola Sora! Salúdame con una animación alegre.">Saludar</span>
-        </div>
+      <div>
+        <h2 class="boot-title" id="bootGreetingText">Despertando a Sora...</h2>
+        <p class="boot-sub">Estamos preparando tu compañera y sus sentidos en segundo plano</p>
+      </div>
 
-        <!-- Barra de Entrada -->
-        <div class="chat-input-bar">
-          <input
-            id="chatInput"
-            type="text"
-            placeholder="Escribe una instrucción..."
-            autocomplete="off"
-          />
-          <button id="btnSendChat" class="primary">Enviar</button>
-          <button id="btnVoiceToggle" class="secondary" title="Pulsar Alt+S para hablar">
-            <svg viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>
-          </button>
-          <button id="btnClearChat" class="secondary" title="Limpiar historial">
-            <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
-          </button>
+      <span id="bootServerBadge" class="badge">Validando conexión con servidor Sora...</span>
+
+      <div class="boot-steps" id="bootStepsList">
+        <span class="boot-step active" data-step="server">1. Servidor</span>
+        <span class="boot-step" data-step="ollama">2. Ollama</span>
+        <span class="boot-step" data-step="ws">3. Enlace</span>
+        <span class="boot-step" data-step="tts">4. Voz</span>
+        <span class="boot-step" data-step="stt">5. Escucha</span>
+        <span class="boot-step" data-step="ready">6. Lista</span>
+      </div>
+
+      <div class="boot-progress-box">
+        <div class="boot-track">
+          <div id="bootProgressFill" class="boot-fill"></div>
         </div>
+        <div class="boot-meta">
+          <span id="bootStageText">Verificando versión y entorno local...</span>
+          <strong id="bootProgressPct">5%</strong>
+        </div>
+      </div>
+
+      <div id="bootUpdateCard" class="boot-update-card">
+        <div id="bootUpdateTitle" class="boot-update-title">Nueva versión disponible</div>
+        <div id="bootUpdateNotes" class="boot-update-notes"></div>
+        <div id="bootUpdateSha" class="boot-update-sha" style="display:none;"></div>
+        <div class="boot-update-actions">
+          <button type="button" id="btnBootDownloadUpdate" class="btn btn-primary btn-sm">Descargar</button>
+          <button type="button" id="btnBootSkipUpdate" class="btn btn-sm">Continuar con versión actual</button>
+        </div>
+      </div>
+
+      <div id="bootErrorActions" class="boot-error-actions">
+        <button type="button" id="btnBootRetry" class="btn btn-primary">Reintentar arranque</button>
+        <button type="button" id="btnBootSkipOverlay" class="btn">Entrar al panel sin esperar</button>
       </div>
     </div>
+  </div>
 
-    <!-- 2. PESTAÑA AVATAR 3D & GESTOS -->
-    <div id="tab-avatar" class="tab-content">
-      <!-- Secuencias FBX -->
-      <div class="card">
-        <div class="card-header">
-          <h2>Secuencias de Animación (.fbx)</h2>
-          <div class="card-subtitle">Retargeting en tiempo real sobre esqueleto humanoide VRM.</div>
-        </div>
-        <div class="gestures-grid">
-          <button class="gesture-btn" data-anim="breakdance uprock var 2">
-            <span class="tag">Danza</span>
-            <span class="label">Breakdance</span>
-          </button>
-          <button class="gesture-btn" data-anim="loser">
-            <span class="tag">Danza</span>
-            <span class="label">Baile</span>
-          </button>
-          <button class="gesture-btn" data-anim="female dynamic pose">
-            <span class="tag">Postura</span>
-            <span class="label">Pose Dinámica</span>
-          </button>
-          <button class="gesture-btn" data-anim="female laying pose">
-            <span class="tag">Postura</span>
-            <span class="label">Pose Suelo</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- Expresiones Faciales -->
-      <div class="card">
-        <div class="card-header">
-          <h2>Expresiones Faciales</h2>
-          <div class="card-subtitle">Modulación de blendshapes y microgestos oculares y labiales.</div>
-        </div>
-        <div class="gestures-grid">
-          <button class="gesture-btn" data-anim="tsundere">
-            <span class="tag">Gesto</span>
-            <span class="label">Tsundere</span>
-          </button>
-          <button class="gesture-btn" data-anim="tehepero">
-            <span class="tag">Gesto</span>
-            <span class="label">Tehepero</span>
-          </button>
-          <button class="gesture-btn" data-anim="smug">
-            <span class="tag">Gesto</span>
-            <span class="label">Pícara</span>
-          </button>
-          <button class="gesture-btn" data-anim="deredere">
-            <span class="tag">Gesto</span>
-            <span class="label">Afecto</span>
-          </button>
-          <button class="gesture-btn" data-anim="shock_anime">
-            <span class="tag">Gesto</span>
-            <span class="label">Sorpresa</span>
-          </button>
-          <button class="gesture-btn" data-anim="nya_cat">
-            <span class="tag">Gesto</span>
-            <span class="label">Felina</span>
-          </button>
-          <button class="gesture-btn" data-anim="llorar">
-            <span class="tag">Gesto</span>
-            <span class="label">Tristeza</span>
-          </button>
-          <button class="gesture-btn" data-anim="dormida">
-            <span class="tag">Gesto</span>
-            <span class="label">Reposo</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- Gestos Procedurales -->
-      <div class="card">
-        <div class="card-header">
-          <h2>Gestos Procedurales</h2>
-          <div class="card-subtitle">Cinemática física en tiempo real para interacción en vivo.</div>
-        </div>
-        <div class="gestures-grid">
-          <button class="gesture-btn" data-anim="saludo">
-            <span class="tag">Acción</span>
-            <span class="label">Saludar</span>
-          </button>
-          <button class="gesture-btn" data-anim="celebrando">
-            <span class="tag">Acción</span>
-            <span class="label">Celebrar</span>
-          </button>
-          <button class="gesture-btn" data-anim="pensando">
-            <span class="tag">Acción</span>
-            <span class="label">Pensar</span>
-          </button>
-          <button class="gesture-btn" data-anim="confundido">
-            <span class="tag">Acción</span>
-            <span class="label">Confusión</span>
-          </button>
-          <button class="gesture-btn" data-anim="timida">
-            <span class="tag">Acción</span>
-            <span class="label">Timidez</span>
-          </button>
-          <button class="gesture-btn" data-anim="explicando">
-            <span class="tag">Acción</span>
-            <span class="label">Explicar</span>
-          </button>
-          <button class="gesture-btn" data-anim="asentir">
-            <span class="tag">Acción</span>
-            <span class="label">Asentir</span>
-          </button>
-          <button class="gesture-btn" data-anim="negar">
-            <span class="tag">Acción</span>
-            <span class="label">Negar</span>
-          </button>
-          <button class="gesture-btn" data-anim="hablando">
-            <span class="tag">Acción</span>
-            <span class="label">Hablar</span>
-          </button>
-          <button class="gesture-btn" data-anim="estirarse">
-            <span class="tag">Acción</span>
-            <span class="label">Estirarse</span>
-          </button>
-          <button class="gesture-btn" data-anim="cosquillas">
-            <span class="tag">Acción</span>
-            <span class="label">Cosquillas</span>
-          </button>
-          <button class="gesture-btn" data-anim="falda_baja_confianza">
-            <span class="tag">Falda</span>
-            <span class="label">Rechazo</span>
-          </button>
-          <button class="gesture-btn" data-anim="falda_media_confianza">
-            <span class="tag">Falda</span>
-            <span class="label">Reserva</span>
-          </button>
-          <button class="gesture-btn" data-anim="falda_alta_confianza">
-            <span class="tag">Falda</span>
-            <span class="label">Confianza</span>
-          </button>
-          <button class="gesture-btn" data-anim="mareado">
-            <span class="tag">Acción</span>
-            <span class="label">Mareo</span>
-          </button>
-          <button class="gesture-btn" data-anim="bostezo">
-            <span class="tag">Acción</span>
-            <span class="label">Bostezo</span>
-          </button>
-          <button class="gesture-btn" data-anim="festejo_paz">
-            <span class="tag">Acción</span>
-            <span class="label">Victoria</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- Configuración del Modelo -->
-      <div class="card">
-        <div class="card-header">
-          <h2>Configuración del Modelo</h2>
-          <div class="card-subtitle">Importa carpetas o .zip (Live2D .model3.json, Unity .unitypackage, 2D), o selecciona .vrm / .fbx / .glb / .png.</div>
-        </div>
-        <div class="row">
-          <button id="btnImportFolder" class="primary">Importar Carpeta</button>
-          <button id="btnImportZip" class="secondary">Importar .ZIP</button>
-          <button id="btnImportUnity" class="secondary">Importar .unitypackage</button>
-          <button id="btnPickVrm" class="secondary">Seleccionar Archivo</button>
-          <button id="btnResetVrm" class="secondary">Avatar integrado</button>
-        </div>
-        <div class="row" style="margin-top: 2px;">
-          <button id="btnAutoFrame" class="secondary">Centrar encuadre</button>
-          <button id="btnTriggerWalk" class="secondary" title="Hacer que Sora dé un paseo (Tecla W)">Pasear (W)</button>
-          <button id="btnToggleHud" class="secondary" title="Alternar telemetría y métricas en pantalla (Tecla D)">Telemetría (D)</button>
-          <button id="btnInstallCubismCore" class="secondary" title="Necesario una sola vez para modelos Live2D (.moc3)">Cubism Core</button>
-        </div>
-        <div class="row" style="margin-top: 2px;">
-          <label style="display:flex; align-items:center; gap:6px; min-width:155px; cursor:pointer;" title="Arrastra brazos, manos, piernas, ropa o pelo en 3D. Si está activo, las extremidades conservan su pose.">
-            <input type="checkbox" id="chkKeepDollPose" style="width:auto; accent-color: var(--accent);" />
-            <span>Fijar Poses Doll</span>
-          </label>
-          <button id="btnResetDollPose" class="secondary" title="Devolver brazos y piernas a pose relajada (o doble clic sobre Sora)">Soltar Pose Doll</button>
-        </div>
-        <div class="row" style="margin-top: 4px; margin-bottom: 8px;">
-          <label style="min-width: 110px;">Modo de Cámara:</label>
-          <div style="display: flex; gap: 6px; flex: 1.5;">
-            <button id="btnCamFull" class="secondary" style="flex: 1; padding: 7px 8px; font-size: 11.5px;">Cuerpo Completo</button>
-            <button id="btnCamMedium" class="secondary" style="flex: 1; padding: 7px 8px; font-size: 11.5px;">VTuber (Busto)</button>
-            <button id="btnCamPortrait" class="secondary" style="flex: 1; padding: 7px 8px; font-size: 11.5px;">Retrato</button>
-          </div>
-        </div>
-        <div class="row">
-          <span id="vrmLabel" class="hint">Modelo activo: Avatar 3D integrado</span>
-        </div>
-        <div class="row">
-          <label for="scaleRange">Escala (<span id="scaleVal">1.00</span>x)</label>
-          <input id="scaleRange" type="range" min="0.35" max="1.35" step="0.05" value="1.0" />
-        </div>
-        <div class="row" style="margin-top: -6px; margin-bottom: 8px;">
-          <div class="btn-group" style="display: flex; gap: 6px; width: 100%;">
-            <button type="button" id="btnScaleMini" class="btn btn-secondary btn-sm" style="flex: 1; font-size: 11px; padding: 4px 6px;">Mini 0.45x</button>
-            <button type="button" id="btnScaleCompact" class="btn btn-secondary btn-sm" style="flex: 1; font-size: 11px; padding: 4px 6px;">Compacta 0.70x</button>
-            <button type="button" id="btnScaleNormal" class="btn btn-secondary btn-sm" style="flex: 1; font-size: 11px; padding: 4px 6px;">Normal 1.00x</button>
-          </div>
-        </div>
-        <div class="row">
-          <label for="offsetYRange">Posición vertical (<span id="offsetYVal">+0.00</span>m)</label>
-          <input id="offsetYRange" type="range" min="-0.25" max="0.25" step="0.01" value="0.0" />
-        </div>
-        <div class="row">
-          <label for="zoomRange">Zoom (<span id="zoomVal">1.00</span>x)</label>
-          <input id="zoomRange" type="range" min="0.80" max="1.35" step="0.02" value="1.0" />
-        </div>
-        <div class="row" style="border-top: 1px solid var(--border-color); padding-top: 12px;">
-          <label for="hairColor">Cabello:</label>
-          <input id="hairColor" type="color" value="#e59a54" />
-          <label for="eyeColor">Ojos:</label>
-          <input id="eyeColor" type="color" value="#b86e28" />
-          <label for="accentColor">Detalles:</label>
-          <input id="accentColor" type="color" value="#e07a5f" />
-        </div>
-      </div>
-    </div>
-
-    <!-- 3. PESTAÑA VOZ & AUDIO -->
-    <div id="tab-voice" class="tab-content">
-      <div class="card">
-        <div class="card-header">
-          <h2>Entrada de Micrófono</h2>
-          <div class="card-subtitle">Configuración de captura y palabra de activación.</div>
-        </div>
-        <div class="row">
-          <button id="btnMic" class="secondary" disabled>Silenciar Micrófono</button>
-          <label class="switch-wrap">
-            <div class="switch">
-              <input id="wakeWordCheck" type="checkbox" checked />
-              <span class="slider"></span>
-            </div>
-            <span>Palabra de activación ("Sora" o pulsar Alt+S)</span>
-          </label>
-        </div>
-        <div class="row">
-          <label class="switch-wrap">
-            <div class="switch">
-              <input id="headphonesCheck" type="checkbox" />
-              <span class="slider"></span>
-            </div>
-            <span>Modo Audífonos (permite interrumpir a Sora hablando)</span>
-          </label>
-        </div>
-        <div class="row">
-          <label class="switch-wrap">
-            <div class="switch">
-              <input id="autoHideCheck" type="checkbox" />
-              <span class="slider"></span>
-            </div>
-            <span>Ocultar avatar automáticamente en reposo</span>
-          </label>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <h2>Síntesis de Voz</h2>
-          <div class="card-subtitle">Motor de voz intercambiable con respaldo offline automático en Piper.</div>
-        </div>
-        <div class="row">
-          <label for="ttsEngineSelect">Motor de voz:</label>
-          <select id="ttsEngineSelect" style="flex: 1.5;">
-            <option value="piper">Piper TTS (100% Offline, ultra-rápido)</option>
-            <option value="edge">Edge-TTS (Nube gratis, español muy natural)</option>
-            <option value="kokoro">Kokoro-82M (Offline natural)</option>
-          </select>
-        </div>
-        <div class="row">
-          <label for="voiceSelect">Voz activa instalada:</label>
-          <select id="voiceSelect" style="flex: 1.5;">
-            <option value="es_MX-claude-high|0">Claude es_MX (natural)</option>
-            <option value="es_ES-davefx-medium|0">DaveFX es_ES (masculina)</option>
-          </select>
-          <button id="btnTestVoice" class="secondary">Probar</button>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <h2>Catálogo de Modelos de Voz</h2>
-          <div class="card-subtitle">Descarga directa de checkpoints desde Hugging Face.</div>
-        </div>
-        <div class="row">
-          <select id="hfCatalogSelect" style="flex: 1;"></select>
-          <button id="btnDownloadHf" class="primary">Descargar Seleccionada</button>
-        </div>
-        <div class="row">
-          <input
-            id="hfUrlInput"
-            type="text"
-            placeholder="O ingresa URL directa de Hugging Face (.onnx / audio)"
-            style="flex: 1;"
-          />
-          <button id="btnDownloadHfUrl" class="secondary">Descargar URL</button>
-        </div>
-        <div class="row">
-          <span id="hfStatus" class="hint">Modelos Piper en español u archivos de audio compatibles.</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- 4. PESTAÑA COMPAÑERA -->
-    <div id="tab-waifu" class="tab-content">
-      <div class="card">
-        <div class="card-header">
-          <h2>Estado del Vínculo</h2>
-          <div class="card-subtitle">Métricas de interacción y estado emocional.</div>
-        </div>
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
-          <p id="waifuAffectionLabel" style="font-size: 13.5px; color: var(--text-main); font-weight: 600;">Vínculo: Atenta</p>
-          <span id="waifuMoodBadge" class="status-pill online">Estado: Alegre</span>
-        </div>
-
-        <div style="margin-bottom: 16px;">
-          <div style="display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--text-muted);">
-            <span>Nivel de Vínculo</span>
-            <span id="waifuAffectionVal">50 / 100</span>
-          </div>
-          <div class="stat-progress-bar">
-            <div id="waifuAffectionFill" class="stat-progress-fill fill-affection" style="width: 50%;"></div>
-          </div>
-        </div>
-
-        <div>
-          <div style="display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--text-muted);">
-            <span>Nivel de Energía</span>
-            <span id="waifuEnergyVal">90 / 100</span>
-          </div>
-          <div class="stat-progress-bar">
-            <div id="waifuEnergyFill" class="stat-progress-fill fill-energy" style="width: 90%;"></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <h2>Interacciones Directas</h2>
-          <div class="card-subtitle">Acciones contextuales rápidas.</div>
-        </div>
-        <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px;">
-          <button id="btnHeadpatWaifu" class="secondary" style="padding: 11px 9px; flex-direction: column;">
-            <span style="font-weight: 600; font-size: 12.5px;">Acariciar</span>
-            <span style="font-size: 10px; color: var(--text-dim);">+2 Vínculo</span>
-          </button>
-          <button id="btnComplimentWaifu" class="secondary" style="padding: 11px 9px; flex-direction: column;">
-            <span style="font-weight: 600; font-size: 12.5px;">Conversar</span>
-            <span style="font-size: 10px; color: var(--text-dim);">+3 Vínculo</span>
-          </button>
-          <button id="btnCoffeeBreakWaifu" class="secondary" style="padding: 11px 9px; flex-direction: column;">
-            <span style="font-weight: 600; font-size: 12.5px;">Pausa</span>
-            <span style="font-size: 10px; color: var(--text-dim);">+2 Vínculo</span>
-          </button>
-          <button id="btnRelaxWaifu" class="secondary" style="padding: 11px 9px; flex-direction: column;">
-            <span style="font-weight: 600; font-size: 12.5px;">Descanso</span>
-            <span style="font-size: 10px; color: var(--text-dim);">Reposo</span>
-          </button>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <h2>Memoria Contextual</h2>
-          <div class="card-subtitle">Datos y preferencias registradas por el asistente.</div>
-        </div>
-        <div id="waifuMemoriesList" class="memories-container">
-          <div class="memory-tag">Sin registros todavía</div>
-        </div>
-        <div style="display: flex; gap: 9px;">
-          <input id="newMemoryInput" type="text" placeholder="Añadir nueva preferencia o nota..." style="flex: 1;" />
-          <button id="btnAddMemory" class="primary" style="padding: 0 16px;">Guardar</button>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <h2>Modo Asistente Continuo</h2>
-          <div class="card-subtitle">Micrófono abierto continuo para multitarea.</div>
-        </div>
-        <div class="row">
-          <label class="switch-wrap">
-            <div class="switch">
-              <input id="coworkerToggleCheck" type="checkbox" />
-              <span class="slider"></span>
-            </div>
-            <span>Mantener escucha activa mientras realiza tareas del sistema</span>
-          </label>
-        </div>
-      </div>
-    </div>
-
-    <!-- 5. PESTAÑA CONSOLA & SISTEMA -->
-    <div id="tab-system" class="tab-content">
-      <div class="card">
-        <div class="card-header">
-          <h2>Perfil del Equipo y Preferencias</h2>
-          <div id="hwSummaryText" class="card-subtitle">Detectando hardware del sistema...</div>
-        </div>
-        <div class="row">
-          <label for="cfgBrowser">Navegador preferido:</label>
-          <select id="cfgBrowser" style="flex: 1.5;">
-            <option value="auto">Automático (predeterminado de Windows)</option>
-            <option value="chrome">Google Chrome</option>
-            <option value="edge">Microsoft Edge</option>
-            <option value="opera gx">Opera GX</option>
-            <option value="opera">Opera</option>
-            <option value="brave">Brave</option>
-            <option value="firefox">Firefox</option>
-          </select>
-        </div>
-        <div class="row">
-          <label for="cfgOllamaModel">Modelo IA (Ollama):</label>
-          <input id="cfgOllamaModel" type="text" placeholder="qwen2.5:3b" style="flex: 1.5;" />
-        </div>
-        <div class="row">
-          <label for="cfgNumCtx">Ventana de contexto:</label>
-          <select id="cfgNumCtx" style="flex: 1.5;">
-            <option value="2048">2048 tokens (PC modesta)</option>
-            <option value="4096">4096 tokens (Recomendado)</option>
-            <option value="8192">8192 tokens (GPU 8+ GB)</option>
-          </select>
-        </div>
-        <div class="row" style="flex-wrap: wrap; gap: 12px; padding-top: 6px;">
-          <label class="switch-wrap">
-            <div class="switch"><input id="featTerminal" type="checkbox" checked /><span class="slider"></span></div>
-            <span>Terminal</span>
-          </label>
-          <label class="switch-wrap">
-            <div class="switch"><input id="featGui" type="checkbox" checked /><span class="slider"></span></div>
-            <span>Control GUI</span>
-          </label>
-          <label class="switch-wrap">
-            <div class="switch"><input id="featWeb" type="checkbox" checked /><span class="slider"></span></div>
-            <span>Agente Web</span>
-          </label>
-          <label class="switch-wrap">
-            <div class="switch"><input id="featVision" type="checkbox" checked /><span class="slider"></span></div>
-            <span>Visión</span>
-          </label>
-          <label class="switch-wrap">
-            <div class="switch"><input id="featDocs" type="checkbox" checked /><span class="slider"></span></div>
-            <span>Documentos</span>
-          </label>
-        </div>
-        <div class="row" style="justify-content: flex-end;">
-          <span id="cfgSaveHint" class="hint" style="margin-right: auto;">Se guarda en sora_settings.json</span>
-          <button id="btnSaveSettings" class="primary">Guardar Preferencias</button>
-        </div>
-      </div>
-
-      <div class="card">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+  <!-- ==================== 3. ESPACIO PRINCIPAL MODERNO ==================== -->
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand-row">
+        <div class="brand-left">
+          <div class="brand-badge">S</div>
           <div>
-            <h2>Registro de Eventos</h2>
-            <div class="card-subtitle">Registro en tiempo real del motor local.</div>
+            <div class="brand-title">Sora Studio</div>
+            <div class="brand-sub">Compañera AI Local</div>
           </div>
-          <button id="btnClearLogs" class="secondary" style="padding: 5px 12px; font-size: 11.5px;">Limpiar</button>
         </div>
-        <div id="logs">Listo. Presiona "Iniciar" para comenzar.</div>
+        <button type="button" id="btnToggleTheme" class="btn btn-sm" title="Cambiar tema claro/oscuro">Tema</button>
       </div>
-    </div>
 
-    <script src="control.js"></script>
-  </body>
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+        <div id="statusPill" class="status-pill">
+          <span class="dot"></span>
+          <span id="statusText">Iniciando...</span>
+        </div>
+      </div>
+
+      <div class="engine-bar">
+        <button type="button" id="btnStart" class="btn btn-primary btn-sm">Iniciar</button>
+        <button type="button" id="btnStop" class="btn btn-danger btn-sm" disabled>Detener</button>
+      </div>
+
+      <nav class="nav-list">
+        <button type="button" class="tab-btn active" data-tab="tab-chat">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          Chat &amp; Voz
+        </button>
+        <button type="button" class="tab-btn" data-tab="tab-waifu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+          Personalidad
+        </button>
+        <button type="button" class="tab-btn" data-tab="tab-avatar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>
+          Avatar &amp; Gestos
+        </button>
+        <button type="button" class="tab-btn" data-tab="tab-voice">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
+          Voz &amp; Audio
+        </button>
+        <button type="button" class="tab-btn" data-tab="tab-hub">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+          Sora Hub
+        </button>
+        <button type="button" class="tab-btn" data-tab="tab-system">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          Ajustes &amp; Logs
+        </button>
+      </nav>
+
+      <div class="session-card">
+        <div class="session-head">
+          <div id="sessionUserAvatar" class="session-avatar">S</div>
+          <div class="session-meta">
+            <div id="sessionUserName" class="session-name">Usuario</div>
+            <div id="sessionUserSub" class="session-sub">Sesión activa</div>
+          </div>
+        </div>
+        <div class="session-actions">
+          <button type="button" id="btnTogglePetWindow" class="btn btn-sm">Avatar</button>
+          <button type="button" id="btnAppLogout" class="btn btn-danger btn-sm">Salir</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="workspace">
+      <header class="topbar">
+        <div class="topbar-group">
+          <span>Avatar:</span>
+          <select id="quickAvatarSelect" style="min-width:170px; padding:6px 10px; font-size:12px;">
+            <option value="">Cargando modelos...</option>
+          </select>
+        </div>
+
+        <button type="button" id="btnQuickPersonaJump" class="persona-pill" title="Editar personalidad de Sora">
+          <span>Modo:</span>
+          <span id="quickPersonaLabel">Dulce (Cute)</span>
+        </button>
+
+        <div class="cam-pills">
+          <button type="button" id="btnQuickCamFull" class="btn btn-sm">Cuerpo</button>
+          <button type="button" id="btnQuickCamMedium" class="btn btn-sm">Medio</button>
+          <button type="button" id="btnQuickCamPortrait" class="btn btn-sm">Rostro</button>
+          <button type="button" id="btnQuickCamReset" class="btn btn-sm">Reset</button>
+        </div>
+      </header>
+
+      <div class="content-scroll">
+
+        <!-- ==================== TAB CHAT ==================== -->
+        <section id="tab-chat" class="tab-content active">
+          <div class="chat-layout">
+            <div id="chatMessages" class="chat-box">
+              <div class="msg sys">Sora se está conectando automáticamente. Puedes hablarle o escribir aquí abajo.</div>
+            </div>
+
+            <div id="typingIndicator" class="typing-bar">
+              <span id="typingStatusText">Sora está pensando...</span>
+            </div>
+
+            <div class="chips-bar">
+              <span class="chip" data-prompt="¡Hola! ¿Cómo estás hoy?">Saludar</span>
+              <span class="chip" data-prompt="Crea un documento de Word en mi escritorio con un informe corto y una tabla.">Crear Word</span>
+              <span class="chip" data-prompt="Crea una hoja de cálculo en Excel con un presupuesto mensual y ábrela.">Crear Excel</span>
+              <span class="chip" data-prompt="¿Qué aplicaciones tengo abiertas ahora mismo?">Ver ventanas</span>
+              <span class="chip" data-prompt="Abre YouTube y busca música lofi para concentrarse.">Música lofi</span>
+              <span class="chip" data-prompt="Revisa cuánta memoria RAM y CPU está usando mi PC.">Estado PC</span>
+            </div>
+
+            <div class="chat-composer">
+              <button type="button" id="btnVoiceToggle" class="btn btn-sm" title="Hablar por micrófono">Hablar</button>
+              <input id="chatInput" type="text" placeholder="Cuéntame qué hacemos o pídemelo..." autocomplete="off" />
+              <button type="button" id="btnClearChat" class="btn btn-sm" title="Limpiar historial">Limpiar</button>
+              <button type="button" id="btnSendChat" class="btn btn-primary btn-sm">Enviar</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB PERSONALIDAD ==================== -->
+        <section id="tab-waifu" class="tab-content">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Personalidad de Sora</h3>
+                <p class="card-desc">Elige un arquetipo o personaliza su nombre, carácter y forma de acompañarte en vivo.</p>
+              </div>
+              <span id="persSaveStatus" class="badge">Sincronizado</span>
+            </div>
+
+            <div id="persActivePackBanner" class="hint-box" style="display:none;">
+              <span id="persPackInfoText">Pack activo desde Sora Hub</span>
+            </div>
+
+            <div id="personalityPresetGrid" class="presets-grid">
+              <button type="button" class="preset-card active" data-preset="cute">
+                <strong>Dulce (Cute)</strong>
+                <span>Tierna, alegre y siempre animándote</span>
+              </button>
+              <button type="button" class="preset-card" data-preset="tsundere">
+                <strong>Tsundere</strong>
+                <span>Orgullosa y bromista, pero muy atenta</span>
+              </button>
+              <button type="button" class="preset-card" data-preset="mommy">
+                <strong>Protectora</strong>
+                <span>Serena, cálida y muy cuidadora</span>
+              </button>
+              <button type="button" class="preset-card" data-preset="sugar">
+                <strong>Mimada</strong>
+                <span>Súper cariñosa, pícara y cercana</span>
+              </button>
+              <button type="button" class="preset-card" data-preset="jarvis">
+                <strong>Asistente Pro</strong>
+                <span>Directa, precisa y sin rodeos</span>
+              </button>
+              <button type="button" class="preset-card" data-preset="custom">
+                <strong>Personalizada</strong>
+                <span>Define tu propio rol y carácter</span>
+              </button>
+            </div>
+
+            <div class="grid-2">
+              <div style="display:flex; flex-direction:column; gap:10px;">
+                <div class="row">
+                  <label for="persNameInput">Nombre:</label>
+                  <input id="persNameInput" type="text" value="Sora" placeholder="Sora, Miku, Jarvis..." style="flex: 1.5;" />
+                </div>
+                <div class="row">
+                  <label for="persTraitsInput">Rasgos clave:</label>
+                  <input id="persTraitsInput" type="text" placeholder="Ej. Alegre, curiosa, un poco bromista" style="flex: 1.5;" />
+                </div>
+                <div class="row">
+                  <label for="persLengthSelect">Extensión:</label>
+                  <select id="persLengthSelect" style="flex: 1.5;">
+                    <option value="corta">Corta (1-2 frases, voz ultrarrápida)</option>
+                    <option value="equilibrada" selected>Equilibrada (2-3 frases naturales)</option>
+                    <option value="detallada">Detallada (3-5 frases explicativas)</option>
+                  </select>
+                </div>
+                <div class="row">
+                  <label for="persExpressivenessRange">Expresividad:</label>
+                  <input id="persExpressivenessRange" type="range" min="0" max="1" step="0.05" value="0.85" style="flex:1;" />
+                  <span id="persExpressivenessVal" class="badge">85%</span>
+                </div>
+              </div>
+
+              <div style="display:flex; flex-direction:column; gap:10px;">
+                <div class="row">
+                  <label for="persPromptInput">Rol e instrucciones:</label>
+                  <textarea id="persPromptInput" rows="3" style="flex: 1.8;" placeholder="Describe quién es y cómo debe hablarte..."></textarea>
+                </div>
+                <div class="row">
+                  <label for="persScenarioInput">Escenario:</label>
+                  <textarea id="persScenarioInput" rows="2" style="flex: 1.8;" placeholder="Ej. Acompaña al usuario mientras programa..."></textarea>
+                </div>
+                <div class="row">
+                  <label for="persGreetingInput">Saludo inicial:</label>
+                  <input id="persGreetingInput" type="text" placeholder="Frase al saludarte o cambiar personalidad" style="flex: 1.8;" />
+                </div>
+              </div>
+            </div>
+
+            <div class="row" style="justify-content:space-between; border-top:1px solid var(--border-subtle); padding-top:12px;">
+              <div class="row" style="gap:18px;">
+                <label class="row" style="min-width:auto; gap:8px;">
+                  <span>Iniciativa propia</span>
+                  <div class="switch"><input id="persProactiveCheck" type="checkbox" checked /><span class="slider"></span></div>
+                </label>
+                <label class="row" style="min-width:auto; gap:8px;">
+                  <span>Reiniciar conversación</span>
+                  <div class="switch"><input id="persResetChatCheck" type="checkbox" checked /><span class="slider"></span></div>
+                </label>
+              </div>
+              <div class="row">
+                <button type="button" id="btnGreetPersonality" class="btn">Probar saludo</button>
+                <button type="button" id="btnApplyPersonality" class="btn btn-primary">Guardar y aplicar</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">Estado Emocional &amp; Vínculo</h3>
+                <span id="waifuMoodBadge" class="badge">alegre</span>
+              </div>
+
+              <div class="row">
+                <label>Vínculo (<span id="waifuAffectionLabel">Cercana</span>):</label>
+                <div class="meter-track"><div id="waifuAffectionFill" class="meter-fill"></div></div>
+                <span id="waifuAffectionVal" class="badge">50%</span>
+              </div>
+
+              <div class="row">
+                <label>Energía:</label>
+                <div class="meter-track"><div id="waifuEnergyFill" class="meter-fill" style="width:85%;"></div></div>
+                <span id="waifuEnergyVal" class="badge">85%</span>
+              </div>
+
+              <div class="row">
+                <label for="companionMoodSelect">Humor:</label>
+                <select id="companionMoodSelect" style="flex: 1.2;">
+                  <option value="alegre">Alegre</option>
+                  <option value="mimada">Mimada / Cariñosa</option>
+                  <option value="atenta">Atenta</option>
+                  <option value="timida">Tímida</option>
+                  <option value="molesta">Molesta (Tsundere)</option>
+                  <option value="triste">Triste</option>
+                </select>
+                <input id="companionAffectionRange" type="range" min="0" max="100" step="5" value="50" style="flex: 1;" title="Ajustar vínculo" />
+              </div>
+
+              <div class="row">
+                <button type="button" id="btnHeadpatWaifu" class="btn btn-sm">Acariciar</button>
+                <button type="button" id="btnComplimentWaifu" class="btn btn-sm">Elogiar</button>
+                <button type="button" id="btnCoffeeBreakWaifu" class="btn btn-sm">Tomar café</button>
+                <button type="button" id="btnRelaxWaifu" class="btn btn-sm">Descansar</button>
+              </div>
+
+              <div class="row" style="justify-content:space-between; border-top:1px solid var(--border-subtle); padding-top:8px;">
+                <span style="font-size:12.5px; color:var(--text-muted);">Modo Coworker silencioso (solo trabajo)</span>
+                <div class="switch"><input id="coworkerToggleCheck" type="checkbox" /><span class="slider"></span></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">Recuerdos sobre ti</h3>
+              </div>
+              <div id="waifuMemoriesList" class="list-box"></div>
+              <div class="row">
+                <input id="newMemoryInput" type="text" placeholder="Ej. Me gusta el café americano, programo en Python..." style="flex: 1;" />
+                <button type="button" id="btnAddMemory" class="btn btn-primary btn-sm">Guardar recuerdo</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB AVATAR ==================== -->
+        <section id="tab-avatar" class="tab-content">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">Modelo &amp; Encuadre</h3>
+                <span id="vrmLabel" class="badge">Por defecto</span>
+              </div>
+
+              <div class="row">
+                <button type="button" id="btnImportFolder" class="btn btn-sm">Carpeta</button>
+                <button type="button" id="btnImportZip" class="btn btn-sm">ZIP / Live2D</button>
+                <button type="button" id="btnImportUnity" class="btn btn-sm">UnityPackage</button>
+                <button type="button" id="btnPickVrm" class="btn btn-primary btn-sm">Elegir archivo</button>
+                <button type="button" id="btnResetVrm" class="btn btn-sm">Reiniciar</button>
+              </div>
+
+              <div class="row">
+                <button type="button" id="btnCamFull" class="btn btn-sm">Cuerpo completo</button>
+                <button type="button" id="btnCamMedium" class="btn btn-sm">Plano medio</button>
+                <button type="button" id="btnCamPortrait" class="btn btn-sm">Retrato</button>
+                <button type="button" id="btnAutoFrame" class="btn btn-sm">Auto-encuadre</button>
+              </div>
+
+              <div class="row">
+                <label for="scaleRange">Escala avatar:</label>
+                <input id="scaleRange" type="range" min="0.35" max="1.35" step="0.05" value="1.0" style="flex:1;" />
+                <span id="scaleVal" class="badge">1.00x</span>
+                <button type="button" id="btnScaleMini" class="btn btn-sm">Mini</button>
+                <button type="button" id="btnScaleCompact" class="btn btn-sm">Compacta</button>
+                <button type="button" id="btnScaleNormal" class="btn btn-sm">Normal</button>
+              </div>
+
+              <div class="row">
+                <label for="zoomRange">Zoom cámara:</label>
+                <input id="zoomRange" type="range" min="0.80" max="1.35" step="0.02" value="1.0" style="flex:1;" />
+                <span id="zoomVal" class="badge">1.00x</span>
+              </div>
+
+              <div class="row">
+                <label for="offsetYRange">Altura vertical:</label>
+                <input id="offsetYRange" type="range" min="-0.25" max="0.25" step="0.01" value="0.0" style="flex:1;" />
+                <span id="offsetYVal" class="badge">0.00</span>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">Estética, Física &amp; Live2D</h3>
+              </div>
+
+              <div class="row">
+                <button type="button" id="btnTriggerWalk" class="btn btn-sm">Caminar ahora</button>
+                <button type="button" id="btnToggleHud" class="btn btn-sm">Alternar HUD flotante</button>
+                <button type="button" id="btnInstallCubismCore" class="btn btn-sm">Instalar Cubism Core</button>
+                <button type="button" id="btnResetDollPose" class="btn btn-sm">Soltar pose muñeco</button>
+              </div>
+
+              <label class="check-inline">
+                <input type="checkbox" id="chkKeepDollPose" />
+                <span>Mantener pose manual estilo muñeco al arrastrar extremidades</span>
+              </label>
+
+              <div class="row" style="padding-top:6px; border-top:1px solid var(--border-subtle);">
+                <label>Colores del modelo:</label>
+                <div class="row" style="gap:12px;">
+                  <span style="font-size:12px;">Cabello <input id="hairColor" type="color" value="#e59a54" title="Cabello" /></span>
+                  <span style="font-size:12px;">Ojos <input id="eyeColor" type="color" value="#b86e28" title="Ojos" /></span>
+                  <span style="font-size:12px;">Detalles <input id="accentColor" type="color" value="#e07a5f" title="Detalles" /></span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Expresiones y Animaciones</h3>
+                <p class="card-desc">Prueba en tiempo real cualquier emoción, acción o baile sobre el modelo cargado.</p>
+              </div>
+              <div id="gestureCatBar" class="seg-bar">
+                <button type="button" class="seg-btn active" data-gcat="expr">Expresiones</button>
+                <button type="button" class="seg-btn" data-gcat="actions">Acciones</button>
+                <button type="button" class="seg-btn" data-gcat="dances">Danzas y Poses</button>
+              </div>
+            </div>
+
+            <div class="gestures-grid gcat-panel" data-gcat-panel="expr">
+              <button class="gesture-btn" data-anim="tsundere"><span class="tag">Gesto</span><span class="label">Tsundere</span></button>
+              <button class="gesture-btn" data-anim="tehepero"><span class="tag">Gesto</span><span class="label">Tehepero</span></button>
+              <button class="gesture-btn" data-anim="smug"><span class="tag">Gesto</span><span class="label">Pícara</span></button>
+              <button class="gesture-btn" data-anim="deredere"><span class="tag">Gesto</span><span class="label">Afecto</span></button>
+              <button class="gesture-btn" data-anim="shock_anime"><span class="tag">Gesto</span><span class="label">Sorpresa</span></button>
+              <button class="gesture-btn" data-anim="nya_cat"><span class="tag">Gesto</span><span class="label">Felina</span></button>
+              <button class="gesture-btn" data-anim="llorar"><span class="tag">Gesto</span><span class="label">Tristeza</span></button>
+              <button class="gesture-btn" data-anim="dormida"><span class="tag">Gesto</span><span class="label">Reposo</span></button>
+            </div>
+
+            <div class="gestures-grid gcat-panel" data-gcat-panel="actions" style="display: none;">
+              <button class="gesture-btn" data-anim="saludo"><span class="tag">Acción</span><span class="label">Saludar</span></button>
+              <button class="gesture-btn" data-anim="celebrando"><span class="tag">Acción</span><span class="label">Celebrar</span></button>
+              <button class="gesture-btn" data-anim="pensando"><span class="tag">Acción</span><span class="label">Pensar</span></button>
+              <button class="gesture-btn" data-anim="confundido"><span class="tag">Acción</span><span class="label">Confusión</span></button>
+              <button class="gesture-btn" data-anim="timida"><span class="tag">Acción</span><span class="label">Timidez</span></button>
+              <button class="gesture-btn" data-anim="explicando"><span class="tag">Acción</span><span class="label">Explicar</span></button>
+              <button class="gesture-btn" data-anim="asentir"><span class="tag">Acción</span><span class="label">Asentir</span></button>
+              <button class="gesture-btn" data-anim="negar"><span class="tag">Acción</span><span class="label">Negar</span></button>
+              <button class="gesture-btn" data-anim="hablando"><span class="tag">Acción</span><span class="label">Hablar</span></button>
+              <button class="gesture-btn" data-anim="estirarse"><span class="tag">Acción</span><span class="label">Estirarse</span></button>
+              <button class="gesture-btn" data-anim="cosquillas"><span class="tag">Acción</span><span class="label">Cosquillas</span></button>
+              <button class="gesture-btn" data-anim="festejo_paz"><span class="tag">Acción</span><span class="label">Victoria</span></button>
+            </div>
+
+            <div class="gestures-grid gcat-panel" data-gcat-panel="dances" style="display: none;">
+              <button class="gesture-btn" data-anim="breakdance uprock var 2"><span class="tag">Danza</span><span class="label">Breakdance</span></button>
+              <button class="gesture-btn" data-anim="loser"><span class="tag">Danza</span><span class="label">Baile</span></button>
+              <button class="gesture-btn" data-anim="female dynamic pose"><span class="tag">Postura</span><span class="label">Pose Dinámica</span></button>
+              <button class="gesture-btn" data-anim="female laying pose"><span class="tag">Postura</span><span class="label">Pose Suelo</span></button>
+              <button class="gesture-btn" data-anim="bostezo"><span class="tag">Postura</span><span class="label">Bostezo</span></button>
+              <button class="gesture-btn" data-anim="mareado"><span class="tag">Postura</span><span class="label">Mareo</span></button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB VOZ ==================== -->
+        <section id="tab-voice" class="tab-content">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">Escucha &amp; Micrófono</h3>
+                <button type="button" id="btnMic" class="btn btn-sm" disabled>Silenciar Micrófono</button>
+              </div>
+
+              <div class="row" style="justify-content:space-between;">
+                <span style="font-size:13px;">Activación por voz ("Hey Sora")</span>
+                <div class="switch"><input id="wakeWordCheck" type="checkbox" checked /><span class="slider"></span></div>
+              </div>
+              <div class="row" style="justify-content:space-between;">
+                <span style="font-size:13px;">Modo audífonos (no pausa al hablar)</span>
+                <div class="switch"><input id="headphonesCheck" type="checkbox" /><span class="slider"></span></div>
+              </div>
+              <div class="row" style="justify-content:space-between;">
+                <span style="font-size:13px;">Auto-ocultar avatar al estar en reposo</span>
+                <div class="switch"><input id="autoHideCheck" type="checkbox" /><span class="slider"></span></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">Motor de Voz (TTS)</h3>
+                <span id="ttsActiveBadge" class="badge">Edge-TTS</span>
+              </div>
+
+              <div class="row">
+                <label for="ttsEngineSelect">Motor activo:</label>
+                <select id="ttsEngineSelect" style="flex: 1.5;">
+                  <option value="edge">Edge-TTS (Femenina natural gratis · Recomendado)</option>
+                  <option value="kokoro">Kokoro-82M (100% Offline natural)</option>
+                  <option value="anime_local">Clonación Local RTX (/v1/audio/speech)</option>
+                  <option value="fish_audio">Fish Audio API (Personajes Anime)</option>
+                  <option value="piper">Piper TTS (Offline ultrarrápido)</option>
+                </select>
+                <button type="button" id="btnTestVoice" class="btn btn-primary btn-sm">Probar voz</button>
+              </div>
+
+              <div id="ttsBoxEdge" style="display:flex; flex-direction:column; gap:10px;">
+                <div class="row">
+                  <label for="edgeVoiceSelect">Voz Edge:</label>
+                  <select id="edgeVoiceSelect" style="flex: 1.5;">
+                    <option value="es-MX-DaliaNeural">Dalia (es-MX · Dulce anime)</option>
+                    <option value="es-MX-MarinaNeural">Marina (es-MX · Juvenil suave)</option>
+                    <option value="es-AR-ElenaNeural">Elena (es-AR · Expresiva)</option>
+                    <option value="es-CO-SalomeNeural">Salomé (es-CO · Cálida)</option>
+                    <option value="es-CL-CatalinaNeural">Catalina (es-CL · Clara)</option>
+                    <option value="es-ES-ElviraNeural">Elvira (es-ES · Natural)</option>
+                    <option value="es-VE-PaolaNeural">Paola (es-VE · Alegre)</option>
+                    <option value="ja-JP-NanamiNeural">Nanami (ja-JP · Anime japonés)</option>
+                  </select>
+                </div>
+                <div class="row">
+                  <label for="edgePitchRange">Tono (Pitch):</label>
+                  <input id="edgePitchRange" type="range" min="-20" max="35" step="1" value="8" style="flex:1;" />
+                  <span id="edgePitchVal" class="badge">+8Hz</span>
+                </div>
+              </div>
+
+              <div id="ttsBoxKokoro" style="display:none; flex-direction:column; gap:8px;">
+                <div class="row">
+                  <label for="kokoroVoiceSelect">Voz Kokoro:</label>
+                  <select id="kokoroVoiceSelect" style="flex: 1.5;">
+                    <option value="ef_dora">ef_dora (Español · Femenina natural)</option>
+                    <option value="af_heart">af_heart (Femenina dulce)</option>
+                    <option value="af_bella">af_bella (Femenina suave)</option>
+                    <option value="jf_alpha">jf_alpha (Japonés anime)</option>
+                    <option value="em_alex">em_alex (Español · Masculina)</option>
+                  </select>
+                </div>
+                <div id="kokoroStatusHint" style="font-size:12px; color:var(--text-muted);"></div>
+              </div>
+
+              <div id="ttsBoxAnimeLocal" style="display:none; flex-direction:column; gap:8px;">
+                <div class="row">
+                  <label for="animeTtsUrlInput">Endpoint:</label>
+                  <input id="animeTtsUrlInput" type="text" value="http://127.0.0.1:8000/v1/audio/speech" style="flex: 1.5;" />
+                </div>
+                <div class="row">
+                  <label for="animeTtsVoiceInput">Personaje / Ref:</label>
+                  <input id="animeTtsVoiceInput" type="text" value="megumin" style="flex: 1;" />
+                  <button type="button" id="btnImportRefAudio" class="btn btn-sm">Subir .wav</button>
+                </div>
+                <div id="animeRefHint" style="font-size:12px; color:var(--text-muted);"></div>
+              </div>
+
+              <div id="ttsBoxFish" style="display:none; flex-direction:column; gap:8px;">
+                <div class="row">
+                  <label for="fishApiKeyInput">API Key:</label>
+                  <input id="fishApiKeyInput" type="password" placeholder="API Key de fish.audio" style="flex: 1.5;" />
+                </div>
+                <div class="row">
+                  <label for="fishVoiceIdInput">Voice ID:</label>
+                  <input id="fishVoiceIdInput" type="text" placeholder="ID de voz en Fish Audio" style="flex: 1.5;" />
+                </div>
+                <div class="row">
+                  <label for="fishModelSelect">Modelo:</label>
+                  <select id="fishModelSelect" style="flex: 1.5;">
+                    <option value="s1">s1 (Estándar)</option>
+                    <option value="s3-pro-free">s3-pro-free (Anime expresivo)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div id="ttsBoxPiper" style="display:none; flex-direction:column; gap:8px;">
+                <div class="row">
+                  <label for="voiceSelect">Modelo Piper:</label>
+                  <select id="voiceSelect" style="flex: 1.5;">
+                    <option value="es_MX-claude-high|0">Claude es_MX (femenina natural)</option>
+                    <option value="es_ES-davefx-medium|0">DaveFX es_ES (masculina)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">Conversión de Timbre (RVC v2)</h3>
+                <div class="switch"><input type="checkbox" id="rvcEnabledCheck" /><span class="slider"></span></div>
+              </div>
+              <div class="row">
+                <label for="rvcModelSelect">Modelo RVC:</label>
+                <select id="rvcModelSelect" style="flex: 1.2;">
+                  <option value="">(Modelo activo del servidor RVC)</option>
+                </select>
+                <button type="button" id="btnImportRvcModel" class="btn btn-sm">Importar .pth</button>
+              </div>
+              <div class="row">
+                <label for="rvcApiUrlInput">Servidor RVC:</label>
+                <input id="rvcApiUrlInput" type="text" placeholder="Ej. http://127.0.0.1:7897/convert" style="flex: 1.5;" />
+              </div>
+              <div class="row">
+                <label for="rvcPitchRange">Semitonos:</label>
+                <input id="rvcPitchRange" type="range" min="-12" max="12" step="1" value="0" style="flex:1;" />
+                <span id="rvcPitchVal" class="badge">0 st</span>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">Descargar Voces desde Hugging Face</h3>
+              </div>
+              <div class="row">
+                <select id="hfCatalogSelect" style="flex: 1;"></select>
+                <button type="button" id="btnDownloadHf" class="btn btn-primary btn-sm">Descargar</button>
+              </div>
+              <div class="row">
+                <input id="hfUrlInput" type="text" placeholder="O pega URL de Hugging Face (.onnx / .pth / .wav)" style="flex: 1;" />
+                <button type="button" id="btnDownloadHfUrl" class="btn btn-sm">Instalar URL</button>
+              </div>
+              <div id="hfStatus" style="font-size:12px; color:var(--text-muted);"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB SORA HUB ==================== -->
+        <section id="tab-hub" class="tab-content">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title" id="hubUserTitle">Sora Hub</h3>
+                <p class="card-desc" id="hubUserSub">Conecta tu cuenta de Sora Hub para sincronizar personalidades y temas</p>
+              </div>
+              <div id="hubApiStatusPill" class="status-pill">
+                <span class="dot"></span>
+                <span id="hubApiStatusText">Comprobando...</span>
+              </div>
+            </div>
+
+            <div class="row">
+              <button type="button" id="btnHubLogin" class="btn btn-primary">Conectar cuenta</button>
+              <button type="button" id="btnHubSync" class="btn" disabled>Sincronizar biblioteca</button>
+              <button type="button" id="btnHubLogout" class="btn btn-danger" style="display:none;">Desconectar Hub</button>
+              <button type="button" id="btnHubOpenWeb" class="btn">Explorar web</button>
+              <button type="button" id="btnHubImportLocal" class="btn">Importar .json</button>
+              <button type="button" id="btnHubExportPersonality" class="btn">Exportar actual</button>
+            </div>
+
+            <div class="row" style="border-top:1px solid var(--border-subtle); padding-top:10px;">
+              <label for="cfgHubApiUrl">API URL:</label>
+              <input id="cfgHubApiUrl" type="text" value="http://127.0.0.1:8787" style="flex: 1.5;" />
+              <label for="cfgHubWebUrl">Web URL:</label>
+              <input id="cfgHubWebUrl" type="text" value="http://localhost:4321" style="flex: 1.5;" />
+              <button type="button" id="btnSaveHubUrls" class="btn btn-sm">Guardar URLs</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">Packs Instalados</h3>
+            </div>
+            <div id="hubInstalledList" class="list-box"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">Catálogo de Comunidad</h3>
+              <span id="hubCatalogSourceBadge" class="badge">Local</span>
+            </div>
+            <div class="row">
+              <input id="hubSearchInput" type="text" placeholder="Buscar tsundere, jarvis, tema..." style="flex: 1.4;" />
+              <select id="hubTypeFilter" style="flex: 1;">
+                <option value="">Todos los tipos</option>
+                <option value="sora_pack">Personalidades</option>
+                <option value="theme_pack">Temas visuales</option>
+                <option value="emote_timeline">Expresiones</option>
+              </select>
+              <button type="button" id="btnHubRefreshCatalog" class="btn btn-primary btn-sm">Buscar</button>
+            </div>
+            <div id="hubCatalogGrid" class="hub-grid"></div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB SISTEMA ==================== -->
+        <section id="tab-system" class="tab-content">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">Apariencia &amp; Hardware</h3>
+              </div>
+              <div class="row">
+                <button type="button" id="btnThemeLight" class="btn btn-sm">Brisa Clara</button>
+                <button type="button" id="btnThemeDark" class="btn btn-sm">Noche Estelar</button>
+                <button type="button" id="btnThemeReset" class="btn btn-sm">Restablecer</button>
+              </div>
+              <div id="hwSummaryText" style="font-size:12.5px; color:var(--text-muted); line-height:1.5;">Detectando GPU y RAM...</div>
+
+              <div class="row">
+                <label for="cfgBrowser">Navegador:</label>
+                <select id="cfgBrowser" style="flex: 1.5;">
+                  <option value="auto">Automático (Windows)</option>
+                  <option value="chrome">Google Chrome</option>
+                  <option value="edge">Microsoft Edge</option>
+                  <option value="opera gx">Opera GX</option>
+                  <option value="opera">Opera</option>
+                  <option value="brave">Brave</option>
+                  <option value="firefox">Firefox</option>
+                </select>
+              </div>
+
+              <div class="row">
+                <label for="cfgOllamaModel">Modelo Ollama:</label>
+                <input id="cfgOllamaModel" type="text" placeholder="qwen2.5:3b" style="flex: 1.5;" />
+              </div>
+
+              <div class="row">
+                <label for="cfgNumCtx">Contexto:</label>
+                <select id="cfgNumCtx" style="flex: 1.5;">
+                  <option value="2048">Ligera (2048 tokens)</option>
+                  <option value="4096">Equilibrada (4096 tokens · Recomendado)</option>
+                  <option value="8192">Amplia (8192 tokens · GPU 8+ GB)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">Capacidades del Agente</h3>
+              </div>
+              <div class="row" style="justify-content:space-between;">
+                <span style="font-size:13px;">Comandos de sistema y consola</span>
+                <div class="switch"><input id="featTerminal" type="checkbox" checked /><span class="slider"></span></div>
+              </div>
+              <div class="row" style="justify-content:space-between;">
+                <span style="font-size:13px;">Control de apps y mouse/teclado</span>
+                <div class="switch"><input id="featGui" type="checkbox" checked /><span class="slider"></span></div>
+              </div>
+              <div class="row" style="justify-content:space-between;">
+                <span style="font-size:13px;">Búsqueda web y navegador</span>
+                <div class="switch"><input id="featWeb" type="checkbox" checked /><span class="slider"></span></div>
+              </div>
+              <div class="row" style="justify-content:space-between;">
+                <span style="font-size:13px;">Visión de pantalla</span>
+                <div class="switch"><input id="featVision" type="checkbox" checked /><span class="slider"></span></div>
+              </div>
+              <div class="row" style="justify-content:space-between;">
+                <span style="font-size:13px;">Documentos Office (Word / Excel)</span>
+                <div class="switch"><input id="featDocs" type="checkbox" checked /><span class="slider"></span></div>
+              </div>
+              <div class="row" style="justify-content:space-between; padding-top:8px; border-top:1px solid var(--border-subtle);">
+                <span id="cfgSaveHint" style="font-size:12px; color:var(--text-muted);"></span>
+                <button type="button" id="btnSaveSettings" class="btn btn-primary btn-sm">Guardar ajustes</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">Registro Técnico</h3>
+              <button type="button" id="btnClearLogs" class="btn btn-sm">Limpiar logs</button>
+            </div>
+            <div id="logs" class="logs-box">Sora lista para iniciar.</div>
+          </div>
+        </section>
+
+      </div>
+    </main>
+  </div>
+
+  <script src="./control.js"></script>
+</body>
 </html>

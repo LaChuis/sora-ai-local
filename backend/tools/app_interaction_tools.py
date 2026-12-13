@@ -32,13 +32,14 @@ def enfocar_ventana(titulo_o_app: str) -> str:
                 from tools.local_tools import APP_ALIASES
                 for alias_k, paths in APP_ALIASES.items():
                     if alias_k == limpio or alias_k in limpio or limpio in alias_k:
+                        NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
                         for p in paths:
                             if os.path.exists(p):
-                                subprocess.Popen([p], shell=False)
+                                subprocess.Popen([p], shell=False, creationflags=NO_WINDOW)
                                 return f"La aplicación {alias_k} no estaba abierta, así que la acabo de iniciar."
                             resolved = shutil.which(p)
                             if resolved:
-                                subprocess.Popen([resolved], shell=False)
+                                subprocess.Popen([resolved], shell=False, creationflags=NO_WINDOW)
                                 return f"La aplicación {alias_k} no estaba abierta, así que la acabo de iniciar."
             except Exception:
                 pass
