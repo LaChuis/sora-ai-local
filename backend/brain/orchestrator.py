@@ -25,6 +25,10 @@ SpeakFn = Callable[[str], Awaitable[None]]
 _EMOTION_REGEX = re.compile(r"^\s*\[([a-zA-Z0-9_]+)\]\s*")
 
 _VALID_EMOTIONS: dict[str, str] = {
+    "happy": "celebrando",
+    "annoyed": "tsundere",
+    "shy": "timida",
+    "soft": "deredere",
     "alegre": "celebrando",
     "celebrando": "celebrando",
     "victoria": "celebrando",

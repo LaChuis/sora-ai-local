@@ -1,5 +1,5 @@
 """Módulo de conversión de timbre de voz en tiempo real (RVC v2).
-Convierte la señal PCM generada por Edge-TTS, Kokoro o Piper al timbre del personaje (.pth/.index):
+Convierte la señal PCM generada por Kokoro o Piper al timbre del personaje (.pth/.index):
 1. Modo Servidor HTTP RVC local (microservicio FastAPI, AllTalk RVC, Applio API) -> 0 conflictos en Python 3.12.
 2. Modo en memoria con `rvc_python` (CUDA en RTX 2060 ~1.5 GB VRAM o CPU) si está instalado.
 """

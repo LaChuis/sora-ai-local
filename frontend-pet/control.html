@@ -4,6 +4,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Sora — Tu Compañera de Escritorio</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./node_modules/three/build/three.module.js",
+        "three/addons/": "./node_modules/three/examples/jsm/",
+        "@pixiv/three-vrm": "./node_modules/@pixiv/three-vrm/lib/three-vrm.module.min.js",
+        "@pixiv/three-vrm-animation": "./node_modules/@pixiv/three-vrm-animation/lib/three-vrm-animation.module.min.js"
+      }
+    }
+  </script>
   <style>
     :root {
       --bg-main: #090d16;
@@ -616,6 +626,9 @@
       height: 100vh;
       width: 100vw;
     }
+    body:not(.workspace-active) .app-shell {
+      display: none;
+    }
 
     .sidebar {
       background: var(--bg-sidebar);
@@ -1188,6 +1201,212 @@
       from { opacity: 0; transform: translateY(6px); }
       to { opacity: 1; transform: translateY(0); }
     }
+
+    /* ==================== 4. SELECTOR DE SORAS, WIZARD Y FICHA ==================== */
+    .soras-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 14px;
+    }
+    .sora-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 18px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: border-color 0.18s ease, transform 0.16s ease;
+    }
+    .sora-card:hover {
+      border-color: var(--primary);
+      transform: translateY(-2px);
+    }
+    .sora-card-add {
+      border: 2px dashed var(--border-strong);
+      background: color-mix(in srgb, var(--primary) 6%, transparent);
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      min-height: 170px;
+      cursor: pointer;
+    }
+    .sora-empty-hero {
+      margin: 28px auto;
+      max-width: 440px;
+      padding: 36px 28px;
+      text-align: center;
+      border: 2px dashed var(--border-strong);
+      border-radius: 24px;
+      background: var(--bg-card);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+    .wizard-modal {
+      width: min(820px, 100%);
+      max-height: 92vh;
+      overflow-y: auto;
+      background: var(--bg-card-solid);
+      border: 1px solid var(--border-strong);
+      border-radius: 24px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55);
+    }
+    .wiz-steps-bar {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+    .wiz-step-pill {
+      padding: 7px 10px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 700;
+      text-align: center;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-muted);
+    }
+    .wiz-step-pill.active {
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      color: #fff;
+      border-color: transparent;
+    }
+    .wiz-step-pill.done {
+      color: var(--success);
+      border-color: color-mix(in srgb, var(--success) 45%, transparent);
+    }
+    .wiz-cards-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .wiz-card-opt {
+      padding: 10px;
+      border-radius: 12px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-input);
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .wiz-card-opt.active {
+      border-color: var(--primary);
+      background: color-mix(in srgb, var(--primary) 14%, var(--bg-input));
+    }
+    .wiz-preview-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      background: radial-gradient(circle at 50% 45%, rgba(244, 114, 182, 0.14), transparent 70%), var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      padding: 12px;
+    }
+    .chat-with-dossier {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+      height: calc(100vh - 122px);
+      min-height: 440px;
+    }
+    .chat-with-dossier.has-dossier {
+      grid-template-columns: minmax(0, 1.35fr) 290px;
+    }
+    .chat-with-dossier .chat-layout {
+      height: 100%;
+      min-height: 0;
+    }
+    .dossier-pane {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 14px;
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      overflow-y: auto;
+    }
+    .chat-with-dossier.has-dossier .dossier-pane {
+      display: flex;
+    }
+    .rule-item {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 9px;
+      border-radius: 10px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      font-size: 11.5px;
+      line-height: 1.4;
+    }
+    .birth-particles {
+      width: 140px;
+      height: 140px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(244, 114, 182, 0.85), rgba(129, 140, 248, 0.35) 55%, transparent 72%);
+      box-shadow: 0 0 60px rgba(244, 114, 182, 0.75), 0 0 110px rgba(129, 140, 248, 0.5);
+      animation: pulseCore 1.4s ease-in-out infinite;
+    }
+    .cust-module-card {
+      padding: 14px;
+      border-radius: 16px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .cust-module-card.is-locked {
+      opacity: 0.65;
+    }
+    .exp-list-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .exp-list-row input {
+      flex: 1;
+    }
+    .feature-locked {
+      opacity: 0.48 !important;
+      cursor: not-allowed !important;
+      pointer-events: none;
+    }
+    .arcade-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) 280px;
+      gap: 14px;
+      align-items: start;
+    }
+    .arcade-floating-widget {
+      position: fixed;
+      right: 24px;
+      bottom: 84px;
+      width: 310px;
+      z-index: 65;
+      background: var(--bg-card-solid);
+      border: 1px solid var(--border-strong);
+      border-radius: 18px;
+      padding: 12px;
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.45);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .arcade-floating-widget.hidden {
+      display: none;
+    }
   </style>
 </head>
 <body>
@@ -1309,6 +1528,32 @@
     </div>
   </div>
 
+  <!-- ==================== 2B. SELECTOR INICIAL PRE-BOT (DESDE CERO) ==================== -->
+  <div id="soraLauncherOverlay" class="overlay-screen hidden" style="z-index: 75;">
+    <div class="wizard-modal" style="max-width: 840px; min-height: 460px;">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title" style="font-size: 20px; margin:0;">Elige o crea tu Sora</h2>
+          <p class="card-desc" style="margin:4px 0 0;">Selecciona una compañera para iniciar el motor de voz e IA, o crea una nueva desde cero.</p>
+        </div>
+        <div class="row">
+          <span id="launcherUserBadge" class="badge">Sesión activa</span>
+          <button type="button" id="btnLauncherImportSora" class="btn btn-sm">Importar (.sora.json / .sorapack)</button>
+          <button type="button" id="btnLauncherLogout" class="btn btn-danger btn-sm">Cerrar sesión</button>
+        </div>
+      </div>
+
+      <div id="launcherEmptyHero" class="sora-empty-hero" style="display:none;">
+        <div class="sora-orb-mini">+</div>
+        <h3 style="margin:0;">Crea tu primer Sora</h3>
+        <p style="margin:0; font-size:13px; color:var(--text-muted);">El bot permanece apagado hasta que elijas modelo .vrm, voz y personalidad en 4 pasos.</p>
+        <button type="button" id="btnLauncherCreateFirst" class="btn btn-primary">+ Crear tu primer Sora</button>
+      </div>
+
+      <div id="launcherSorasGrid" class="soras-grid"></div>
+    </div>
+  </div>
+
   <!-- ==================== 3. ESPACIO PRINCIPAL MODERNO ==================== -->
   <div class="app-shell">
     <aside class="sidebar">
@@ -1336,27 +1581,35 @@
       </div>
 
       <nav class="nav-list">
-        <button type="button" class="tab-btn active" data-tab="tab-chat">
+        <button type="button" class="tab-btn" data-tab="tab-soras" data-flag="sections.mis_soras">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/></svg>
+          Mis Soras
+        </button>
+        <button type="button" class="tab-btn active" data-tab="tab-chat" data-flag="sections.chat_voz">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
           Chat &amp; Voz
         </button>
-        <button type="button" class="tab-btn" data-tab="tab-waifu">
+        <button type="button" class="tab-btn" data-tab="tab-waifu" data-flag="sections.personalidad">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
           Personalidad
         </button>
-        <button type="button" class="tab-btn" data-tab="tab-avatar">
+        <button type="button" class="tab-btn" data-tab="tab-avatar" data-flag="sections.avatar_gestos">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>
           Avatar &amp; Gestos
         </button>
-        <button type="button" class="tab-btn" data-tab="tab-voice">
+        <button type="button" class="tab-btn" data-tab="tab-voice" data-flag="sections.voz_audio">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
           Voz &amp; Audio
         </button>
-        <button type="button" class="tab-btn" data-tab="tab-hub">
+        <button type="button" class="tab-btn" data-tab="tab-games" data-flag="sections.minijuegos">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M6 12h4M8 10v4M15 11h.01M18 13h.01"/></svg>
+          Minijuegos
+        </button>
+        <button type="button" class="tab-btn" data-tab="tab-hub" data-flag="sections.sora_hub">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
           Sora Hub
         </button>
-        <button type="button" class="tab-btn" data-tab="tab-system">
+        <button type="button" class="tab-btn" data-tab="tab-system" data-flag="sections.ajustes_logs">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           Ajustes &amp; Logs
         </button>
@@ -1401,32 +1654,79 @@
 
       <div class="content-scroll">
 
+        <!-- ==================== TAB MIS SORAS ==================== -->
+        <section id="tab-soras" class="tab-content" data-flag="sections.mis_soras">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Tus Soras</h3>
+                <p class="card-desc">Cada Sora nace con su modelo .vrm, voz y personalidad configurable, y evoluciona orgánicamente al hablar contigo.</p>
+              </div>
+              <div class="row">
+                <button type="button" id="btnTabImportSora" class="btn btn-sm">Importar (.sora.json/.sorapack)</button>
+                <button type="button" id="btnOpenSoraWizard" class="btn btn-primary btn-sm">+ Crear Sora</button>
+              </div>
+            </div>
+            <div id="sorasEmptyState" class="sora-empty-hero" style="display:none;">
+              <div class="sora-orb-mini">+</div>
+              <h3 style="margin:0;">Crea tu primer Sora</h3>
+              <p style="margin:0; font-size:13px; color:var(--text-muted);">Elige sus Cards de personalidad, modelo 3D .vrm y voz offline o Fish Audio en 4 pasos.</p>
+              <button type="button" id="btnCreateFirstSora" class="btn btn-primary">+ Crear tu primer Sora</button>
+            </div>
+            <div id="sorasGrid" class="soras-grid"></div>
+          </div>
+        </section>
+
         <!-- ==================== TAB CHAT ==================== -->
-        <section id="tab-chat" class="tab-content active">
-          <div class="chat-layout">
-            <div id="chatMessages" class="chat-box">
-              <div class="msg sys">Sora se está conectando automáticamente. Puedes hablarle o escribir aquí abajo.</div>
+        <section id="tab-chat" class="tab-content active" data-flag="sections.chat_voz">
+          <div id="chatWithDossier" class="chat-with-dossier">
+            <div class="chat-layout">
+              <div id="chatMessages" class="chat-box">
+                <div class="msg sys">Sora se está conectando automáticamente. Puedes hablarle o escribir aquí abajo.</div>
+              </div>
+
+              <div id="typingIndicator" class="typing-bar">
+                <span id="typingStatusText">Sora está pensando...</span>
+              </div>
+
+              <div class="chips-bar">
+                <span class="chip" data-flag="quick_actions.saludar" data-prompt="¡Hola! ¿Cómo estás hoy?">Saludar</span>
+                <span class="chip" data-flag="quick_actions.crear_word" data-prompt="Crea un documento de Word en mi escritorio con un informe corto y una tabla.">Crear Word</span>
+                <span class="chip" data-flag="quick_actions.crear_excel" data-prompt="Crea una hoja de cálculo en Excel con un presupuesto mensual y ábrela.">Crear Excel</span>
+                <span class="chip" data-flag="quick_actions.ver_ventanas" data-prompt="¿Qué aplicaciones tengo abiertas ahora mismo?">Ver ventanas</span>
+                <span class="chip" data-flag="quick_actions.musica_lofi" data-prompt="Abre YouTube y busca música lofi para concentrarse.">Música lofi</span>
+                <span class="chip" data-flag="quick_actions.estado_pc" data-prompt="Revisa cuánta memoria RAM y CPU está usando mi PC.">Estado PC</span>
+                <button type="button" id="btnChatOpenFloatingArcade" class="btn btn-sm" data-flag="sections.minijuegos" style="margin-left:auto;">🎮 Minijuego rápido</button>
+              </div>
+
+              <div class="chat-composer">
+                <button type="button" id="btnVoiceToggle" class="btn btn-sm" title="Hablar por micrófono">Hablar</button>
+                <input id="chatInput" type="text" placeholder="Cuéntame qué hacemos o pídemelo..." autocomplete="off" />
+                <button type="button" id="btnClearChat" class="btn btn-sm" title="Limpiar historial">Limpiar</button>
+                <button type="button" id="btnSendChat" class="btn btn-primary btn-sm">Enviar</button>
+              </div>
             </div>
 
-            <div id="typingIndicator" class="typing-bar">
-              <span id="typingStatusText">Sora está pensando...</span>
-            </div>
-
-            <div class="chips-bar">
-              <span class="chip" data-prompt="¡Hola! ¿Cómo estás hoy?">Saludar</span>
-              <span class="chip" data-prompt="Crea un documento de Word en mi escritorio con un informe corto y una tabla.">Crear Word</span>
-              <span class="chip" data-prompt="Crea una hoja de cálculo en Excel con un presupuesto mensual y ábrela.">Crear Excel</span>
-              <span class="chip" data-prompt="¿Qué aplicaciones tengo abiertas ahora mismo?">Ver ventanas</span>
-              <span class="chip" data-prompt="Abre YouTube y busca música lofi para concentrarse.">Música lofi</span>
-              <span class="chip" data-prompt="Revisa cuánta memoria RAM y CPU está usando mi PC.">Estado PC</span>
-            </div>
-
-            <div class="chat-composer">
-              <button type="button" id="btnVoiceToggle" class="btn btn-sm" title="Hablar por micrófono">Hablar</button>
-              <input id="chatInput" type="text" placeholder="Cuéntame qué hacemos o pídemelo..." autocomplete="off" />
-              <button type="button" id="btnClearChat" class="btn btn-sm" title="Limpiar historial">Limpiar</button>
-              <button type="button" id="btnSendChat" class="btn btn-primary btn-sm">Enviar</button>
-            </div>
+            <aside id="soraChatDossier" class="dossier-pane">
+              <div class="card-header">
+                <strong id="dossierSoraName" style="font-size:14px;">Sora</strong>
+                <div class="row" style="gap:4px;">
+                  <span id="dossierLockBadge" class="badge" title="Estado de identidad">🔒 Sellado</span>
+                  <button type="button" id="btnDossierCustomize" class="btn btn-sm" style="padding:3px 7px; font-size:11px;">Personalizar</button>
+                  <button type="button" id="btnDossierExport" class="btn btn-sm" style="padding:3px 7px; font-size:11px;">Exportar</button>
+                  <button type="button" id="btnSwitchSoraFromChat" class="btn btn-sm" style="padding:3px 7px; font-size:11px;">Cambiar</button>
+                </div>
+              </div>
+              <div id="dossierLockedInfo" style="font-size:12px; color:var(--text-muted); line-height:1.5;"></div>
+              <div style="border-top:1px solid var(--border-subtle); padding-top:10px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                  <strong style="font-size:12.5px;">Lo que ha aprendido de ti</strong>
+                  <button type="button" id="btnResetSoraEvolution" class="btn btn-sm" style="padding:3px 7px; font-size:11px;">Reiniciar</button>
+                </div>
+                <div id="dossierAxesList" style="display:flex; flex-direction:column; gap:6px; margin-bottom:10px;"></div>
+                <div id="dossierRulesList" style="display:flex; flex-direction:column; gap:6px;"></div>
+              </div>
+            </aside>
           </div>
         </section>
 
@@ -1739,40 +2039,18 @@
             <div class="card">
               <div class="card-header">
                 <h3 class="card-title">Motor de Voz (TTS)</h3>
-                <span id="ttsActiveBadge" class="badge">Edge-TTS</span>
+                <span id="ttsActiveBadge" class="badge">Piper TTS</span>
               </div>
 
               <div class="row">
                 <label for="ttsEngineSelect">Motor activo:</label>
                 <select id="ttsEngineSelect" style="flex: 1.5;">
-                  <option value="edge">Edge-TTS (Femenina natural gratis · Recomendado)</option>
-                  <option value="kokoro">Kokoro-82M (100% Offline natural)</option>
+                  <option value="piper">Piper TTS (Offline comercial ultrarrápido)</option>
+                  <option value="kokoro">Kokoro-82M (Offline natural Apache 2.0)</option>
                   <option value="anime_local">Clonación Local RTX (/v1/audio/speech)</option>
-                  <option value="fish_audio">Fish Audio API (Personajes Anime)</option>
-                  <option value="piper">Piper TTS (Offline ultrarrápido)</option>
+                  <option value="fish_audio">Fish Audio API (BYOK)</option>
                 </select>
                 <button type="button" id="btnTestVoice" class="btn btn-primary btn-sm">Probar voz</button>
-              </div>
-
-              <div id="ttsBoxEdge" style="display:flex; flex-direction:column; gap:10px;">
-                <div class="row">
-                  <label for="edgeVoiceSelect">Voz Edge:</label>
-                  <select id="edgeVoiceSelect" style="flex: 1.5;">
-                    <option value="es-MX-DaliaNeural">Dalia (es-MX · Dulce anime)</option>
-                    <option value="es-MX-MarinaNeural">Marina (es-MX · Juvenil suave)</option>
-                    <option value="es-AR-ElenaNeural">Elena (es-AR · Expresiva)</option>
-                    <option value="es-CO-SalomeNeural">Salomé (es-CO · Cálida)</option>
-                    <option value="es-CL-CatalinaNeural">Catalina (es-CL · Clara)</option>
-                    <option value="es-ES-ElviraNeural">Elvira (es-ES · Natural)</option>
-                    <option value="es-VE-PaolaNeural">Paola (es-VE · Alegre)</option>
-                    <option value="ja-JP-NanamiNeural">Nanami (ja-JP · Anime japonés)</option>
-                  </select>
-                </div>
-                <div class="row">
-                  <label for="edgePitchRange">Tono (Pitch):</label>
-                  <input id="edgePitchRange" type="range" min="-20" max="35" step="1" value="8" style="flex:1;" />
-                  <span id="edgePitchVal" class="badge">+8Hz</span>
-                </div>
               </div>
 
               <div id="ttsBoxKokoro" style="display:none; flex-direction:column; gap:8px;">
@@ -1873,8 +2151,23 @@
           </div>
         </section>
 
+        <!-- ==================== TAB MINIJUEGOS (SORA ARCADE) ==================== -->
+        <section id="tab-games" class="tab-content" data-flag="sections.minijuegos">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Sora Arcade — Actividades</h3>
+                <p class="card-desc">Cada minijuego se abre en su propia ventana flotante con pantalla de carga y reacciones en vivo de Sora.</p>
+              </div>
+              <button type="button" id="btnArcadeRefreshScores" class="btn btn-sm">Actualizar marcador</button>
+            </div>
+            <div id="arcadeLobbyFeedback" style="font-size:12px; color:var(--text-muted);"></div>
+            <div id="arcadeGamesLobby" class="soras-grid"></div>
+          </div>
+        </section>
+
         <!-- ==================== TAB SORA HUB ==================== -->
-        <section id="tab-hub" class="tab-content">
+        <section id="tab-hub" class="tab-content" data-flag="sections.sora_hub">
           <div class="card">
             <div class="card-header">
               <div>
@@ -1959,8 +2252,13 @@
               </div>
 
               <div class="row">
-                <label for="cfgOllamaModel">Modelo Ollama:</label>
-                <input id="cfgOllamaModel" type="text" placeholder="qwen2.5:3b" style="flex: 1.5;" />
+                <label for="cfgOllamaModel">Modelo Chat / Habla (sin filtro):</label>
+                <input id="cfgOllamaModel" type="text" placeholder="huihui_ai/qwen2.5-abliterate:3b" style="flex: 1.5;" />
+              </div>
+
+              <div class="row">
+                <label for="cfgHeavyModel">Modelo Tareas / Código (seguro):</label>
+                <input id="cfgHeavyModel" type="text" placeholder="qwen3:4b" style="flex: 1.5;" />
               </div>
 
               <div class="row">
@@ -2017,6 +2315,621 @@
     </main>
   </div>
 
+  <!-- ==================== 5. ASISTENTE DE CREACIÓN DE SORA (4 PASOS) ==================== -->
+  <div id="soraWizardOverlay" class="overlay-screen hidden" style="z-index: 92;">
+    <div class="wizard-modal">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title" style="font-size:18px;">Crear nuevo Sora</h3>
+          <p class="card-desc" style="margin:2px 0 0;">Configura su identidad, modelo .vrm y voz antes del sello permanente.</p>
+        </div>
+        <button type="button" id="btnCloseSoraWizard" class="btn btn-sm">Cancelar</button>
+      </div>
+
+      <div class="wiz-steps-bar">
+        <div class="wiz-step-pill active" data-wiz-step="1">1. Identidad</div>
+        <div class="wiz-step-pill" data-wiz-step="2">2. Modelo .vrm</div>
+        <div class="wiz-step-pill" data-wiz-step="3">3. Voz y Tutorial</div>
+        <div class="wiz-step-pill" data-wiz-step="4">4. Revisión y Sello</div>
+      </div>
+
+      <!-- PASO 1 -->
+      <div id="wizPane1" class="wiz-pane" style="display:flex; flex-direction:column; gap:12px;">
+        <div class="row" style="justify-content:space-between;">
+          <div class="seg-bar" style="flex:1;">
+            <button type="button" id="wizPersTabCards" class="seg-btn active">Híbrido (Cards + Ajuste)</button>
+            <button type="button" id="wizPersTabCustom" class="seg-btn">Personalizada desde 0</button>
+          </div>
+          <button type="button" id="btnWizImportPersonaFile" class="btn btn-sm">Importar (.sora.json / .sorapack)</button>
+        </div>
+
+        <div class="grid-2">
+          <div class="field-group">
+            <label for="wizNameInput">Nombre del Sora</label>
+            <input id="wizNameInput" type="text" placeholder="Ej. Akane, Miku, Sora..." value="Sora" />
+          </div>
+          <div class="field-group">
+            <label for="wizNicknameInput">¿Cómo quieres que te llame?</label>
+            <input id="wizNicknameInput" type="text" placeholder="Ej. Leo, jefe, senpai..." value="tú" />
+          </div>
+        </div>
+
+        <div id="wizPersBoxCards" style="display:flex; flex-direction:column; gap:10px; max-height:365px; overflow-y:auto; padding-right:4px;">
+          <div class="field-group">
+            <label>Card de Arquetipo (pre-rellena rasgos y estilo)</label>
+            <div id="wizArchetypeGrid" class="wiz-cards-grid"></div>
+          </div>
+          <div class="field-group">
+            <label>Cards de Matiz (opcional, máximo 2)</label>
+            <div id="wizModifiersGrid" class="wiz-cards-grid"></div>
+          </div>
+          <div class="hint-box">
+            <span id="wizSamplePreview">Vista previa de frase...</span>
+          </div>
+
+          <details id="wizHybridSlidersPanel" open style="padding:10px 12px; border-radius:12px; background:var(--bg-input); border:1px solid var(--border-subtle);">
+            <summary style="cursor:pointer; font-size:12.5px; font-weight:700;">Ajuste fino de rasgos y personaje anime (opcional)</summary>
+            <div style="display:flex; flex-direction:column; gap:10px; margin-top:10px;">
+              <div class="grid-2">
+                <div class="field-group">
+                  <label for="wizHybRole">Rol / relación contigo</label>
+                  <input id="wizHybRole" type="text" placeholder="Ej. Compañera de estudio, rival..." />
+                </div>
+                <div class="field-group">
+                  <label for="wizHybRespLen">Extensión al hablar</label>
+                  <select id="wizHybRespLen">
+                    <option value="concise" selected>Concisa (1-2 frases, voz rápida)</option>
+                    <option value="normal">Normal (2-3 frases)</option>
+                    <option value="expressive">Expresiva (2-4 frases)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="grid-2">
+                <div class="field-group">
+                  <label for="wizHybAffection">Cariño (<span id="wizHybAffectionVal">50</span>)</label>
+                  <input id="wizHybAffection" type="range" min="0" max="100" value="50" />
+                </div>
+                <div class="field-group">
+                  <label for="wizHybTeasing">Broma / Teasing (<span id="wizHybTeasingVal">50</span>)</label>
+                  <input id="wizHybTeasing" type="range" min="0" max="100" value="50" />
+                </div>
+                <div class="field-group">
+                  <label for="wizHybSarcasm">Sarcasmo (<span id="wizHybSarcasmVal">50</span>)</label>
+                  <input id="wizHybSarcasm" type="range" min="0" max="100" value="50" />
+                </div>
+                <div class="field-group">
+                  <label for="wizHybPatience">Paciencia (<span id="wizHybPatienceVal">50</span>)</label>
+                  <input id="wizHybPatience" type="range" min="0" max="100" value="50" />
+                </div>
+                <div class="field-group">
+                  <label for="wizHybBoldness">Audacia (<span id="wizHybBoldnessVal">50</span>)</label>
+                  <input id="wizHybBoldness" type="range" min="0" max="100" value="50" />
+                </div>
+                <div class="field-group">
+                  <label for="wizHybLore">Lore compartido (1 línea)</label>
+                  <input id="wizHybLore" type="text" placeholder="Ej. Te desvela programando contigo." />
+                </div>
+              </div>
+
+              <div class="row" style="border-top:1px solid var(--border-subtle); padding-top:8px;">
+                <input id="wizBpAiIdea" type="text" placeholder="Describe tu personaje anime (ej. tsundere hacker amante del café)..." style="flex:1;" />
+                <button type="button" id="btnWizAutocompletePersona" class="btn btn-primary btn-sm">Autocompletar con IA</button>
+              </div>
+              <div class="field-group">
+                <label for="wizBpEssence">Esencia del personaje (blueprint)</label>
+                <textarea id="wizBpEssence" rows="2" placeholder="Personalidad anime, energía y trasfondo corto..."></textarea>
+              </div>
+              <div class="grid-2">
+                <div class="field-group">
+                  <label for="wizBpCatchphrases">Muletillas (separadas por coma)</label>
+                  <input id="wizBpCatchphrases" type="text" placeholder="Ej. oye, ni te creas, baka" />
+                </div>
+                <div class="field-group" style="justify-content:flex-end;">
+                  <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:12px;">
+                    <input id="wizBpAllowRoleplay" type="checkbox" /> Permitir acciones de rol (*gestos*)
+                  </label>
+                </div>
+              </div>
+              <div class="grid-2">
+                <div class="field-group">
+                  <label for="wizBpTrigHappy">Disparador [happy]</label>
+                  <input id="wizBpTrigHappy" type="text" placeholder="Cuándo mostrar alegría..." />
+                </div>
+                <div class="field-group">
+                  <label for="wizBpTrigAnnoyed">Disparador [annoyed]</label>
+                  <input id="wizBpTrigAnnoyed" type="text" placeholder="Cuándo irritarse..." />
+                </div>
+                <div class="field-group">
+                  <label for="wizBpTrigShy">Disparador [shy]</label>
+                  <input id="wizBpTrigShy" type="text" placeholder="Cuándo apenarse..." />
+                </div>
+                <div class="field-group">
+                  <label for="wizBpTrigSmug">Disparador [smug]</label>
+                  <input id="wizBpTrigSmug" type="text" placeholder="Cuándo presumir o bromear..." />
+                </div>
+              </div>
+              <div class="field-group">
+                <label for="wizBpTrigSoft">Disparador [soft]</label>
+                <input id="wizBpTrigSoft" type="text" placeholder="Cuándo hablar suave/cálida..." />
+              </div>
+              <div class="grid-2">
+                <div class="field-group">
+                  <label for="wizBpExUser">Ejemplo (Tú dices)</label>
+                  <input id="wizBpExUser" type="text" placeholder="¿Qué opinas de mi código?" />
+                </div>
+                <div class="field-group">
+                  <label for="wizBpExBot">Ejemplo (Responde con [tag])</label>
+                  <input id="wizBpExBot" type="text" placeholder="[smug] Podría ser peor... ven que lo arreglamos." />
+                </div>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <div id="wizPersBoxCustom" style="display:none; flex-direction:column; gap:10px; max-height:360px; overflow-y:auto; padding-right:4px;">
+          <div class="grid-2">
+            <div class="field-group">
+              <label for="wizCustomRole">Rol / relación contigo</label>
+              <input id="wizCustomRole" type="text" placeholder="Ej. Mejor amiga burlona, rival competitiva, novia celosa..." value="Compañera directa y cercana" />
+            </div>
+            <div class="field-group">
+              <label for="wizCustomStyle">Estilo al hablar</label>
+              <input id="wizCustomStyle" type="text" placeholder="Ej. Callejero, sarcástico, tierno, seco, tipo anime..." value="Directo, natural y con chispa" />
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field-group">
+              <label for="wizCustomEdginess">Nivel de descaro / insultos consentidos</label>
+              <select id="wizCustomEdginess">
+                <option value="soft">Suave (sin groserías ni insultos)</option>
+                <option value="spicy" selected>Picante (burlas ligeras y apodos)</option>
+                <option value="roast">Roast pesado (humor ácido y regaños)</option>
+                <option value="unfiltered">Sin filtro total (groserías e insultos si se los pides)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="wizCustomEnergy">Energía y ritmo</label>
+              <select id="wizCustomEnergy">
+                <option value="calm">Tranquila y pausada</option>
+                <option value="balanced" selected>Equilibrada</option>
+                <option value="hyper">Hiperactiva y expresiva</option>
+                <option value="impatient">Impaciente y cortante</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field-group">
+              <label for="wizCustomAffection">Cariño / apego (<span id="wizCustomAffectionVal">60</span>)</label>
+              <input id="wizCustomAffection" type="range" min="0" max="100" value="60" />
+            </div>
+            <div class="field-group">
+              <label for="wizCustomTeasing">Broma / Teasing (<span id="wizCustomTeasingVal">50</span>)</label>
+              <input id="wizCustomTeasing" type="range" min="0" max="100" value="50" />
+            </div>
+            <div class="field-group">
+              <label for="wizCustomSarcasm">Sarcasmo (<span id="wizCustomSarcasmVal">50</span>)</label>
+              <input id="wizCustomSarcasm" type="range" min="0" max="100" value="50" />
+            </div>
+            <div class="field-group">
+              <label for="wizCustomPatience">Paciencia (<span id="wizCustomPatienceVal">50</span>)</label>
+              <input id="wizCustomPatience" type="range" min="0" max="100" value="50" />
+            </div>
+            <div class="field-group">
+              <label for="wizCustomBoldness">Audacia / descaro (<span id="wizCustomBoldnessVal">65</span>)</label>
+              <input id="wizCustomBoldness" type="range" min="0" max="100" value="65" />
+            </div>
+            <div class="field-group">
+              <label for="wizCustomRespLen">Extensión al hablar</label>
+              <select id="wizCustomRespLen">
+                <option value="concise" selected>Concisa (1-2 frases)</option>
+                <option value="normal">Normal (2-3 frases)</option>
+                <option value="expressive">Expresiva (2-4 frases)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field-group">
+            <label for="wizCustomBackstory">Historia / trasfondo del personaje</label>
+            <textarea id="wizCustomBackstory" rows="2" placeholder="Quién es, cómo te conoció, qué le gusta o qué actitud tiene contigo..."></textarea>
+          </div>
+          <div class="field-group">
+            <label for="wizCustomCatchphrases">Muletillas o frases típicas</label>
+            <input id="wizCustomCatchphrases" type="text" placeholder="Ej. 'qué onda', 'obvio', 'ni en sueños', 'baka'..." />
+          </div>
+          <div class="grid-2">
+            <div class="field-group">
+              <label for="wizCustomDoRules">Cómo debe actuar (1 regla por línea)</label>
+              <textarea id="wizCustomDoRules" rows="2" placeholder="Ej. Bromea cuando me equivoco&#10;Insúltame de broma si te lo pido"></textarea>
+            </div>
+            <div class="field-group">
+              <label for="wizCustomDontRules">Qué debe evitar (opcional)</label>
+              <textarea id="wizCustomDontRules" rows="2" placeholder="Ej. No seas cursi&#10;No des respuestas largas"></textarea>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field-group">
+              <label for="wizCustomExUser">Ejemplo — Tú dices:</label>
+              <input id="wizCustomExUser" type="text" placeholder="Ej. ¿Quién eres tú?" />
+            </div>
+            <div class="field-group">
+              <label for="wizCustomExBot">Ejemplo — Ella responde:</label>
+              <input id="wizCustomExBot" type="text" placeholder="Ej. Soy tu compañera favorita, ¿ya se te olvidó?" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- PASO 2 -->
+      <div id="wizPane2" class="wiz-pane" style="display:none; flex-direction:column; gap:12px;">
+        <div class="row">
+          <label for="wizVrmSelect">Avatares disponibles:</label>
+          <select id="wizVrmSelect" style="flex:1;"></select>
+        </div>
+        <div class="row">
+          <button type="button" id="btnWizImportFolder" class="btn btn-sm">Carpeta</button>
+          <button type="button" id="btnWizImportZip" class="btn btn-sm">ZIP / Live2D</button>
+          <button type="button" id="btnWizImportUnity" class="btn btn-sm">UnityPackage</button>
+          <button type="button" id="btnWizPickVrm" class="btn btn-primary btn-sm">Elegir archivo (.vrm/.glb/.fbx/.model3.json)</button>
+        </div>
+        <div class="wiz-preview-wrap">
+          <canvas id="wizardVrmCanvas" width="260" height="280" style="display:none;"></canvas>
+          <canvas id="wizard2dCanvas" width="260" height="280" style="display:none;"></canvas>
+          <canvas id="wizardLive2dCanvas" width="260" height="280" style="display:none;"></canvas>
+          <div id="wizModelPreviewNote" style="font-size:12px; color:var(--text-muted); text-align:center;">Selecciona o importa un modelo para previsualizar.</div>
+          <div class="row">
+            <button type="button" class="btn btn-sm wiz-expr-btn" data-expr="saludo">Saludar</button>
+            <button type="button" class="btn btn-sm wiz-expr-btn" data-expr="happy">Feliz</button>
+            <button type="button" class="btn btn-sm wiz-expr-btn" data-expr="angry">Enojada</button>
+            <button type="button" class="btn btn-sm wiz-expr-btn" data-expr="shy">Apenada</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- PASO 3 -->
+      <div id="wizPane3" class="wiz-pane" style="display:none; flex-direction:column; gap:12px;">
+        <div class="seg-bar">
+          <button type="button" id="wizVoiceTabLocal" class="seg-btn active">Local (Offline)</button>
+          <button type="button" id="wizVoiceTabFish" class="seg-btn">Voz Personalizada (Fish Audio)</button>
+        </div>
+
+        <div id="wizVoiceBoxLocal" style="display:flex; flex-direction:column; gap:10px;">
+          <div class="row">
+            <label for="wizLocalVoiceSelect">Voz local:</label>
+            <select id="wizLocalVoiceSelect" style="flex:1;"></select>
+            <button type="button" id="btnWizTestLocalVoice" class="btn btn-primary btn-sm">Probar voz</button>
+          </div>
+        </div>
+
+        <div id="wizVoiceBoxFish" style="display:none; flex-direction:column; gap:10px;">
+          <details style="padding:10px 12px; border-radius:12px; background:var(--bg-input); border:1px solid var(--border-subtle);">
+            <summary style="cursor:pointer; font-size:12.5px; font-weight:700;">Mini-tutorial Fish Audio en 3 pasos</summary>
+            <ol style="margin:8px 0 6px; padding-left:18px; font-size:12px; color:var(--text-muted); line-height:1.55;">
+              <li>Elige o clona una voz en Fish Audio y copia su <strong>Reference ID</strong>.</li>
+              <li>Genera tu <strong>API Key</strong> en tu cuenta (se guarda solo en ajustes globales).</li>
+              <li>Pega ambos datos abajo y pulsa <strong>Probar voz ahora</strong> antes de avanzar.</li>
+            </ol>
+            <button type="button" id="btnWizOpenFishDocs" class="btn btn-sm">Abrir Fish Audio</button>
+          </details>
+          <div class="row">
+            <label for="wizFishRefInput">Reference ID:</label>
+            <input id="wizFishRefInput" type="text" placeholder="Ej. ef1d3957caf2433db755f6cd9990e778" style="flex:1;" />
+          </div>
+          <div class="row">
+            <label for="wizFishKeyInput">API Key global:</label>
+            <input id="wizFishKeyInput" type="password" placeholder="API Key de fish.audio" style="flex:1;" />
+          </div>
+          <div class="row">
+            <button type="button" id="btnWizTestFishVoice" class="btn btn-primary btn-sm">Probar voz ahora</button>
+            <span id="wizFishTestStatus" class="badge">Prueba obligatoria pendiente</span>
+          </div>
+        </div>
+
+        <div class="row" style="border-top:1px solid var(--border-subtle); padding-top:10px;">
+          <label for="wizFallbackVoiceSelect">Voz local de respaldo:</label>
+          <select id="wizFallbackVoiceSelect" style="flex:1;"></select>
+        </div>
+        <div id="wizVoiceFeedback" style="font-size:12px; color:var(--text-muted);"></div>
+      </div>
+
+      <!-- PASO 4 -->
+      <div id="wizPane4" class="wiz-pane" style="display:none; flex-direction:column; gap:12px;">
+        <div class="grid-2">
+          <div id="wizSummaryBox" class="card" style="box-shadow:none;"></div>
+          <div style="display:flex; flex-direction:column; gap:10px; justify-content:center; align-items:center;">
+            <button type="button" id="btnWizFullPreview" class="btn">Vista previa completa</button>
+            <button type="button" id="btnWizSealSora" class="btn btn-primary" style="padding:10px 18px; font-size:14px;">Dar vida</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="wizErrorBanner" class="auth-error"></div>
+
+      <div class="row" style="justify-content:space-between; border-top:1px solid var(--border-subtle); padding-top:10px;">
+        <button type="button" id="btnWizPrev" class="btn">Atrás</button>
+        <button type="button" id="btnWizNext" class="btn btn-primary">Siguiente</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL CONFIRMACIÓN NACIMIENTO / SELLO -->
+  <div id="soraSealConfirmModal" class="overlay-screen hidden" style="z-index: 95;">
+    <div class="boot-stage-card" style="max-width:460px;">
+      <h3 class="boot-title">¿Dar vida a tu Sora?</h3>
+      <p style="margin:0; font-size:13px; color:var(--text-muted); line-height:1.5;">
+        Nacerá como borrador operable para que pruebes su primer saludo y puedas seguir afinándola en <strong>Sigamos personalizando</strong> antes del sello definitivo.
+      </p>
+      <label style="display:flex; align-items:center; justify-content:center; gap:7px; font-size:12px; color:var(--text-muted); cursor:pointer;">
+        <input id="chkSealImmediately" type="checkbox" /> Sellar identidad permanente de inmediato
+      </label>
+      <div class="row" style="justify-content:center; width:100%;">
+        <button type="button" id="btnSealReview" class="btn">Revisar de nuevo</button>
+        <button type="button" id="btnSealConfirm" class="btn btn-primary">Confirmar y dar vida</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ANIMACIÓN DE NACIMIENTO Y SALUDO POST-NACIMIENTO -->
+  <div id="soraBirthOverlay" class="overlay-screen hidden" style="z-index: 96;">
+    <div class="boot-stage-card" style="max-width:460px;">
+      <div class="birth-particles"></div>
+      <h2 id="birthTitle" class="boot-title">Invocando a tu Sora...</h2>
+      <p id="birthSubtitle" class="boot-sub">Creando Core DNA, modelo y preparando su primer saludo...</p>
+      <div id="birthGreetingBox" class="hint-box" style="display:none; text-align:left; font-size:13px; line-height:1.5;"></div>
+      <div id="birthActionsRow" class="row" style="display:none; justify-content:center; width:100%; margin-top:4px;">
+        <button type="button" id="btnBirthCustomize" class="btn">Sigamos personalizando</button>
+        <button type="button" id="btnBirthStartTalking" class="btn btn-primary">Empezar a hablar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MENÚ MODULAR: SIGAMOS PERSONALIZANDO -->
+  <div id="soraCustomizerOverlay" class="overlay-screen hidden" style="z-index: 93;">
+    <div class="wizard-modal" style="max-width:900px;">
+      <div class="card-header">
+        <div>
+          <h3 id="custTitle" class="card-title" style="font-size:18px;">Sigamos personalizando</h3>
+          <p class="card-desc" style="margin:2px 0 0;">Ajusta personaje, vínculo, tu perfil global (Sobre ti) y estilo de voz antes de sellar definitivamente.</p>
+        </div>
+        <div class="row">
+          <span id="custLockBadge" class="badge">Borrador editable</span>
+          <button type="button" id="btnCustCloneDraft" class="btn btn-sm" style="display:none;">Clonar borrador editable</button>
+          <button type="button" id="btnCloseCustomizer" class="btn btn-sm">Cerrar</button>
+        </div>
+      </div>
+
+      <div class="grid-2" style="align-items:start;">
+        <!-- (a) Modo Personaje / Anime -->
+        <div id="custCardPersona" class="cust-module-card">
+          <strong style="font-size:13.5px;">a) Modo Personaje / Anime</strong>
+          <div class="row">
+            <input id="custAiIdea" type="text" placeholder="Idea anime para autocompletar..." style="flex:1;" />
+            <button type="button" id="btnCustAutocomplete" class="btn btn-primary btn-sm">Autocompletar IA</button>
+          </div>
+          <div class="field-group">
+            <label for="custEssence">Esencia del personaje</label>
+            <textarea id="custEssence" rows="2"></textarea>
+          </div>
+          <div class="field-group">
+            <label for="custCatchphrases">Muletillas (coma)</label>
+            <input id="custCatchphrases" type="text" />
+          </div>
+          <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
+            <input id="custAllowRoleplay" type="checkbox" /> Permitir acciones de rol (*gestos*)
+          </label>
+          <div class="grid-2">
+            <input id="custTrigHappy" type="text" placeholder="Disparador [happy]" />
+            <input id="custTrigAnnoyed" type="text" placeholder="Disparador [annoyed]" />
+            <input id="custTrigShy" type="text" placeholder="Disparador [shy]" />
+            <input id="custTrigSmug" type="text" placeholder="Disparador [smug]" />
+          </div>
+          <input id="custTrigSoft" type="text" placeholder="Disparador [soft]" />
+        </div>
+
+        <!-- (b) Vínculo y Dinámica -->
+        <div id="custCardBond" class="cust-module-card">
+          <strong style="font-size:13.5px;">b) Vínculo y Dinámica</strong>
+          <div class="grid-2">
+            <div class="field-group">
+              <label for="custNickname">Tu apodo</label>
+              <input id="custNickname" type="text" />
+            </div>
+            <div class="field-group">
+              <label for="custRelRole">Rol / vínculo</label>
+              <input id="custRelRole" type="text" />
+            </div>
+          </div>
+          <div class="field-group">
+            <label for="custSharedLore">Lore compartido (1 línea)</label>
+            <input id="custSharedLore" type="text" />
+          </div>
+          <div class="grid-2">
+            <div class="field-group">
+              <label for="custAxAffection">Cariño (<span id="custAxAffectionVal">50</span>)</label>
+              <input id="custAxAffection" type="range" min="0" max="100" value="50" />
+            </div>
+            <div class="field-group">
+              <label for="custAxTeasing">Broma / Teasing (<span id="custAxTeasingVal">50</span>)</label>
+              <input id="custAxTeasing" type="range" min="0" max="100" value="50" />
+            </div>
+            <div class="field-group">
+              <label for="custAxSarcasm">Sarcasmo (<span id="custAxSarcasmVal">50</span>)</label>
+              <input id="custAxSarcasm" type="range" min="0" max="100" value="50" />
+            </div>
+            <div class="field-group">
+              <label for="custAxPatience">Paciencia (<span id="custAxPatienceVal">50</span>)</label>
+              <input id="custAxPatience" type="range" min="0" max="100" value="50" />
+            </div>
+            <div class="field-group">
+              <label for="custAxBoldness">Audacia (<span id="custAxBoldnessVal">50</span>)</label>
+              <input id="custAxBoldness" type="range" min="0" max="100" value="50" />
+            </div>
+            <div class="field-group">
+              <label for="custEdginess">Tono / filtro</label>
+              <select id="custEdginess">
+                <option value="soft">Suave</option>
+                <option value="spicy">Picante</option>
+                <option value="roast">Roast</option>
+                <option value="unfiltered">Sin filtro total</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- (c) Sobre ti (Perfil Global + User Facts) -->
+        <div id="custCardUser" class="cust-module-card">
+          <strong style="font-size:13.5px;">c) Sobre ti (Perfil global mutable)</strong>
+          <div class="grid-2">
+            <div class="field-group">
+              <label for="custUserPronouns">Pronombres</label>
+              <select id="custUserPronouns">
+                <option value="el">Él</option>
+                <option value="ella">Ella</option>
+                <option value="elle">Elle</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="custUserRoutine">Rutina diaria</label>
+              <input id="custUserRoutine" type="text" placeholder="Ej. Programo de noche, estudio de mañana" />
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field-group">
+              <label for="custUserInterests">Intereses (coma)</label>
+              <input id="custUserInterests" type="text" placeholder="anime, programación, gaming..." />
+            </div>
+            <div class="field-group">
+              <label for="custUserAvoid">Temas a evitar (coma)</label>
+              <input id="custUserAvoid" type="text" placeholder="spoilers, política..." />
+            </div>
+          </div>
+          <div class="row">
+            <input id="custNewFactInput" type="text" maxlength="80" placeholder="Nuevo hecho tuyo (máx. 80 chars)..." style="flex:1;" />
+            <button type="button" id="btnCustAddFact" class="btn btn-sm">Agregar hecho</button>
+          </div>
+          <div id="custUserFactsList" style="display:flex; flex-direction:column; gap:5px; max-height:140px; overflow-y:auto;"></div>
+        </div>
+
+        <!-- (d) Estilo de Respuesta y Voz -->
+        <div id="custCardVoice" class="cust-module-card">
+          <strong style="font-size:13.5px;">d) Estilo de Respuesta y Voz</strong>
+          <div class="field-group">
+            <label for="custResponseLength">Longitud habitual de respuesta</label>
+            <select id="custResponseLength">
+              <option value="concise">Concisa (1-2 frases)</option>
+              <option value="normal">Normal (2-3 frases)</option>
+              <option value="expressive">Expresiva (2-4 frases)</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="custVoiceSelect">Voz principal</label>
+            <div class="row">
+              <select id="custVoiceSelect" style="flex:1;"></select>
+              <button type="button" id="btnCustTestVoice" class="btn btn-sm">Probar</button>
+            </div>
+          </div>
+          <div class="field-group">
+            <label for="custFishRefInput">O Fish Audio Reference ID (deja vacío para usar la local de arriba)</label>
+            <input id="custFishRefInput" type="text" placeholder="Reference ID opcional de Fish Audio" />
+          </div>
+          <div class="field-group">
+            <label for="custFallbackVoiceSelect">Voz local de respaldo</label>
+            <select id="custFallbackVoiceSelect"></select>
+          </div>
+        </div>
+      </div>
+
+      <div id="custErrorBanner" class="auth-error"></div>
+      <div class="row" style="justify-content:space-between; border-top:1px solid var(--border-subtle); padding-top:10px;">
+        <button type="button" id="btnCustExport" class="btn btn-sm">Exportar personalidad</button>
+        <div class="row">
+          <button type="button" id="btnCustSeal" class="btn btn-danger btn-sm">Sellar identidad definitiva</button>
+          <button type="button" id="btnCustSave" class="btn btn-primary">Guardar cambios</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL DE AUDITORÍA DE EXPORTACIÓN -->
+  <div id="soraExportModal" class="overlay-screen hidden" style="z-index: 97;">
+    <div class="wizard-modal" style="max-width:720px;">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title" style="font-size:18px;">Auditoría de Privacidad y Exportación</h3>
+          <p class="card-desc" style="margin:2px 0 0;">Revisa y edita lo que se compartirá. Jamás se incluyen chats, API keys, rutas ni tus datos privados.</p>
+        </div>
+        <button type="button" id="btnCloseExportModal" class="btn btn-sm">Cerrar</button>
+      </div>
+      <div class="row" style="justify-content:space-between;">
+        <div class="row">
+          <label for="expFormatSelect">Formato:</label>
+          <select id="expFormatSelect">
+            <option value="sora.json">Solo personalidad (.sora.json)</option>
+            <option value="sorapack">Paquete completo con modelo (.sorapack)</option>
+          </select>
+        </div>
+        <span id="expPrivacyStatus" class="badge">Preparando auditoría...</span>
+      </div>
+      <div class="field-group">
+        <label for="expEssence">Esencia limpia</label>
+        <textarea id="expEssence" rows="2"></textarea>
+      </div>
+      <div class="field-group">
+        <label for="expSharedLore">Contexto compartido limpio</label>
+        <input id="expSharedLore" type="text" />
+      </div>
+      <div class="field-group">
+        <label>Reglas aprendidas destiladas (editable)</label>
+        <div id="expRulesList" style="display:flex; flex-direction:column; gap:6px; max-height:130px; overflow-y:auto;"></div>
+      </div>
+      <div class="field-group">
+        <label>Ejemplos few-shot destilados (editable)</label>
+        <div id="expFewShotList" style="display:flex; flex-direction:column; gap:6px; max-height:130px; overflow-y:auto;"></div>
+      </div>
+      <div id="expErrorBanner" class="auth-error"></div>
+      <div class="row" style="justify-content:space-between; border-top:1px solid var(--border-subtle); padding-top:10px;">
+        <button type="button" id="btnExpRefresh" class="btn btn-sm">Re-destilar privacidad</button>
+        <button type="button" id="btnExpSaveSigned" class="btn btn-primary">Firmar y Guardar archivo</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL DE VISTA PREVIA DE IMPORTACIÓN -->
+  <div id="soraImportModal" class="overlay-screen hidden" style="z-index: 98;">
+    <div class="wizard-modal" style="max-width:560px;">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title" style="font-size:18px;">Importar Sora verificado</h3>
+          <p class="card-desc" style="margin:2px 0 0;">Firma criptográfica y estructura validadas antes de crear tu Sora.</p>
+        </div>
+        <button type="button" id="btnCloseImportModal" class="btn btn-sm">Cancelar</button>
+      </div>
+      <div id="impErrorBanner" class="auth-error"></div>
+      <div id="impContentBox" style="display:flex; flex-direction:column; gap:10px;">
+        <div class="grid-2">
+          <div class="field-group">
+            <label for="impNameInput">Nombre del Sora</label>
+            <input id="impNameInput" type="text" />
+          </div>
+          <div class="field-group">
+            <label for="impNickInput">Tu apodo (reemplaza {{user}})</label>
+            <input id="impNickInput" type="text" value="tú" />
+          </div>
+        </div>
+        <div id="impVoiceInfo" class="hint-box"></div>
+        <div id="impVrmWrap" class="field-group" style="display:none;">
+          <label for="impVrmSelect">Elige un modelo local para este .sora.json</label>
+          <select id="impVrmSelect"></select>
+        </div>
+        <div id="impSummary" class="card" style="box-shadow:none; font-size:12.5px; white-space:pre-line;"></div>
+      </div>
+      <div class="row" style="justify-content:flex-end;">
+        <button type="button" id="btnImpConfirm" class="btn btn-primary">Confirmar e importar</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./node_modules/pixi.js/dist/browser/pixi.min.js"></script>
+  <script src="./games/arcade.js"></script>
   <script src="./control.js"></script>
+  <script type="module" src="./vrm_preview.js"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-"""Pruebas unitarias para los drivers TTS Anime (/v1/audio/speech), Edge pitch y filtro RVC v2 HTTP."""
+"""Pruebas unitarias para los drivers TTS Anime (/v1/audio/speech), Fish Audio y filtro RVC v2 HTTP."""
 
 from __future__ import annotations
 
@@ -18,7 +18,6 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from audio.rvc_processor import VoiceTimbreConverter
-from audio.tts_drivers.edge_driver import format_edge_pitch, format_edge_rate
 from audio.tts_drivers.openai_speech_driver import FishAudioDriver, OpenAISpeechDriver
 
 
@@ -90,12 +89,6 @@ class TestAnimeVoicePipeline(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls.server.shutdown()
         cls.server.server_close()
-
-    def test_edge_pitch_and_rate_formatting(self) -> None:
-        self.assertEqual(format_edge_pitch(8), "+8Hz")
-        self.assertEqual(format_edge_pitch(-5), "-5Hz")
-        self.assertEqual(format_edge_pitch("+12Hz"), "+12Hz")
-        self.assertEqual(format_edge_rate(5), "+5%")
 
     def test_openai_speech_driver_decodes_to_24k_pcm(self) -> None:
         drv = OpenAISpeechDriver(

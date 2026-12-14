@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -74,9 +75,12 @@ class ArchitectBrain:
                 {"role": "user", "content": prompt},
             ],
         }
+        if "qwen3" in self.cfg.local_model.lower():
+            payload["think"] = False
         resp = await self._client.post(url, json=payload)
         resp.raise_for_status()
-        return (resp.json().get("message", {}).get("content") or "").strip()
+        raw = resp.json().get("message", {}).get("content") or ""
+        return re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()
 
     async def _run_external_api(self, prompt: str, api_key: str) -> str:
         url = f"{self.cfg.api_base_url.rstrip('/')}/chat/completions"

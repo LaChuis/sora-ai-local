@@ -1,8 +1,9 @@
-"""Módulo Voz: síntesis local ultrarrápida con Piper TTS y envío de nivel para Lip-Sync 3D."""
+"""Módulo Voz: síntesis local ultrarrápida con Piper TTS / Kokoro / Fish Audio y Lip-Sync 3D."""
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import io
 import logging
 import re
@@ -17,7 +18,6 @@ import pyaudio
 
 from audio.rvc_processor import VoiceTimbreConverter
 from audio.tts_drivers.base import TTSDriver
-from audio.tts_drivers.edge_driver import EdgeTTSDriver
 from audio.tts_drivers.kokoro_driver import KokoroDriver
 from audio.tts_drivers.openai_speech_driver import FishAudioDriver, OpenAISpeechDriver
 from audio.tts_drivers.piper_driver import PiperDriver
@@ -102,23 +102,12 @@ class PiperTTSEngine:
     def load(self) -> None:
         # Piper siempre se carga como respaldo offline garantizado
         self._piper.load()
-        self._driver = self._select_driver(getattr(self.cfg, "engine", "edge"))
+        self._driver = self._select_driver(getattr(self.cfg, "engine", "piper"))
         self._rvc.load()
 
     def _select_driver(self, engine_name: str) -> TTSDriver:
         eng = (engine_name or "piper").strip().lower()
-        if eng == "edge":
-            try:
-                drv = EdgeTTSDriver(
-                    voice=getattr(self.cfg, "edge_voice", "es-MX-DaliaNeural"),
-                    rate=getattr(self.cfg, "edge_rate_pct", 5),
-                    pitch=getattr(self.cfg, "edge_pitch_hz", 8),
-                )
-                drv.load()
-                return drv
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("Edge-TTS no disponible (%s); usando respaldo Piper.", exc)
-        elif eng == "kokoro":
+        if eng == "kokoro":
             try:
                 drv = KokoroDriver(
                     models_dir=MODELS_DIR / "kokoro",
@@ -154,12 +143,9 @@ class PiperTTSEngine:
         return self._piper
 
     def configure_hot(self, updates: dict[str, object]) -> dict[str, object]:
-        """Actualiza motor, voces (Edge/Kokoro/Anime Local/Fish) y filtro RVC v2 en vivo sin reiniciar."""
+        """Actualiza motor, voces (Kokoro/Piper/Anime Local/Fish) y filtro RVC v2 en vivo sin reiniciar."""
         allowed = {
             "engine",
-            "edge_voice",
-            "edge_pitch_hz",
-            "edge_rate_pct",
             "kokoro_voice",
             "anime_tts_url",
             "anime_tts_voice",
@@ -178,7 +164,7 @@ class PiperTTSEngine:
         for k, v in updates.items():
             if k not in allowed or v is None:
                 continue
-            if k in ("edge_pitch_hz", "edge_rate_pct", "rvc_pitch"):
+            if k == "rvc_pitch":
                 clean_updates[k] = int(float(str(v)))
             elif k == "rvc_enabled":
                 clean_updates[k] = bool(v)
@@ -258,6 +244,105 @@ class PiperTTSEngine:
             pcm, sw, ch, rate = self._rvc.convert_pcm(pcm, sample_rate=rate, channels=ch, sampwidth=sw)
         return pcm, sw, ch, rate
 
+    @staticmethod
+    def pcm_to_wav_base64(pcm: bytes, sampwidth: int, channels: int, rate: int) -> str:
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wf:
+            wf.setnchannels(channels)
+            wf.setsampwidth(sampwidth)
+            wf.setframerate(rate)
+            wf.writeframes(pcm)
+        return base64.b64encode(buf.getvalue()).decode("ascii")
+
+    def _build_ephemeral_driver(
+        self,
+        provider: str,
+        voice_id: str,
+        fish_api_key: str = "",
+    ) -> TTSDriver:
+        prov = (provider or "piper").strip().lower()
+        vid = (voice_id or "").strip()
+        if prov == "kokoro":
+            drv = KokoroDriver(models_dir=MODELS_DIR / "kokoro", voice=vid or self.cfg.kokoro_voice)
+            drv.load()
+            return drv
+        if prov == "fish_audio":
+            key = (fish_api_key or self.cfg.fish_api_key or "").strip()
+            drv = FishAudioDriver(
+                reference_id=vid,
+                api_key=key,
+                model=getattr(self.cfg, "fish_model", "s3-pro-free"),
+            )
+            drv.load()
+            return drv
+        if prov == "anime_tts":
+            drv = OpenAISpeechDriver(
+                base_url=getattr(self.cfg, "anime_tts_url", "http://127.0.0.1:8020/v1"),
+                api_key=getattr(self.cfg, "anime_tts_api_key", ""),
+                model=getattr(self.cfg, "anime_tts_model", "tts-1"),
+                voice=vid or getattr(self.cfg, "anime_tts_voice", "default"),
+            )
+            drv.load()
+            return drv
+        parts = (vid or "es_MX-claude-high|0").split("|", maxsplit=1)
+        vname = parts[0].strip()
+        pitch = float(parts[1]) if len(parts) > 1 else 0.0
+        target_onnx = PIPER_MODELS_DIR / f"{vname}.onnx"
+        if not target_onnx.exists():
+            installed = sorted(PIPER_MODELS_DIR.glob("*.onnx"))
+            if installed:
+                target_onnx = installed[0]
+        drv = PiperDriver(
+            model_path=target_onnx,
+            config_path=target_onnx.with_suffix(".onnx.json"),
+            speaker_id=self.cfg.speaker_id,
+            pitch_semitones=pitch,
+        )
+        drv.load()
+        return drv
+
+    def synthesize_with_profile(
+        self,
+        text: str,
+        *,
+        provider: str,
+        voice_id: str,
+        fallback_provider: str = "piper",
+        fallback_voice_id: str = "es_MX-claude-high|0",
+        fish_api_key: str = "",
+        allow_fallback: bool = True,
+        apply_rvc_on_fallback: bool = True,
+    ) -> tuple[bytes, int, int, int, bool, str]:
+        """Sintetiza usando un perfil de voz con fallback offline automático opcional."""
+        try:
+            drv = self._build_ephemeral_driver(provider, voice_id, fish_api_key=fish_api_key)
+            pcm, sw, ch, rate = drv.synthesize_pcm_sync(text)
+            if apply_rvc_on_fallback and provider in ("piper", "kokoro") and self._rvc.is_active:
+                try:
+                    pcm, sw, ch, rate = self._rvc.convert_pcm(pcm, sample_rate=rate, channels=ch, sampwidth=sw)
+                except Exception:
+                    pass
+            return pcm, sw, ch, rate, False, provider
+        except Exception as exc:
+            if not allow_fallback:
+                raise
+            logger.warning("Fallo en voz %s (%s); aplicando respaldo local %s.", provider, exc, fallback_provider)
+            try:
+                fb = self._build_ephemeral_driver(fallback_provider, fallback_voice_id)
+                pcm, sw, ch, rate = fb.synthesize_pcm_sync(text)
+                used_prov = fallback_provider
+            except Exception:
+                if self._piper._voice is None:
+                    self._piper.load()
+                pcm, sw, ch, rate = self._piper.synthesize_pcm_sync(text)
+                used_prov = "piper"
+            if apply_rvc_on_fallback and self._rvc.is_active:
+                try:
+                    pcm, sw, ch, rate = self._rvc.convert_pcm(pcm, sample_rate=rate, channels=ch, sampwidth=sw)
+                except Exception:
+                    pass
+            return pcm, sw, ch, rate, True, used_prov
+
     def _play_pcm_sync(self, pcm: bytes, sampwidth: int, channels: int, rate: int) -> None:
         pa = pyaudio.PyAudio()
         last_emit = 0.0
@@ -326,7 +411,7 @@ class PiperTTSEngine:
         audio_queue: asyncio.Queue[tuple[bytes, int, int, int] | None] = asyncio.Queue(maxsize=5)
         collected: list[str] = []
 
-        sentence_regex = re.compile(r"([.!?;\n~]+[\s]+|,\s+)")
+        sentence_regex = re.compile(r"([.!?;\n~]+(?:\s+|$)|,\s+)")
 
         async def producer() -> None:
             buffer = ""
@@ -337,7 +422,10 @@ class PiperTTSEngine:
                 async for chunk in token_or_sentence_stream:
                     if self._interrupted:
                         break
-                    buffer += chunk
+                    if chunk:
+                        if buffer and not buffer[-1].isspace() and not chunk[0].isspace():
+                            buffer += " "
+                        buffer += chunk
                     while True:
                         if self._interrupted:
                             break

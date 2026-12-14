@@ -1601,9 +1601,67 @@ function applyTestAnimation(animName) {
   }
 }
 
+async function playBirthGreeting({ visualState = "saludo", texto = "", audioBase64 = "" } = {}) {
+  showSora();
+  backendState = visualState || "saludo";
+  if (texto) showDialog(texto, 7500);
+  updateStateUI();
+
+  if (audioBase64) {
+    try {
+      const bin = atob(audioBase64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx();
+      const buffer = await ctx.decodeAudioData(bytes.buffer);
+      const source = ctx.createBufferSource();
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      source.buffer = buffer;
+      source.connect(analyser);
+      analyser.connect(ctx.destination);
+
+      const dataArr = new Uint8Array(analyser.frequencyBinCount);
+      let rafId = 0;
+      const pump = () => {
+        analyser.getByteTimeDomainData(dataArr);
+        let sum = 0;
+        for (let i = 0; i < dataArr.length; i++) {
+          const v = (dataArr[i] - 128) / 128;
+          sum += v * v;
+        }
+        targetLevel = Math.min(1, Math.sqrt(sum / dataArr.length) * 4.5);
+        rafId = requestAnimationFrame(pump);
+      };
+      source.onended = () => {
+        cancelAnimationFrame(rafId);
+        targetLevel = 0;
+        backendState = "idle";
+        updateStateUI();
+        ctx.close().catch(() => {});
+      };
+      pump();
+      source.start(0);
+      return;
+    } catch (err) {
+      console.warn("No se pudo reproducir saludo base64:", err);
+    }
+  }
+  setTimeout(() => {
+    targetLevel = 0;
+    backendState = "idle";
+    updateStateUI();
+  }, 3200);
+}
+
 window.petAPI.onWsCommand((payload) => {
   if (payload?.accion === "test_animacion") {
     applyTestAnimation(payload.animacion);
+    return;
+  }
+  if (payload?.accion === "sora_birth_greeting") {
+    playBirthGreeting(payload);
     return;
   }
   if (activeWs && activeWs.readyState === WebSocket.OPEN) {
@@ -2624,51 +2682,27 @@ async function bootstrapInitialAvatar() {
     const rt = await window.petAPI?.getRuntimeConfig?.();
     if (rt && rt.wsUrl) WS_URL = rt.wsUrl;
   } catch {}
-  buildFallback3DAvatar();
   connectWebSocket();
   updateStateUI();
-  showSora();
   requestAnimationFrame(animate);
 
   try {
     const rawSaved = localStorage.getItem("sora_style_v2");
     const saved = rawSaved ? JSON.parse(rawSaved) : {};
 
-    // Clampeo y sanitización estricta para permitir escala mini (0.35x) y evitar encuadres rotos
     style.scale = Math.min(1.35, Math.max(0.35, typeof saved.scale === "number" ? saved.scale : 1.0));
     style.zoom = Math.min(1.35, Math.max(0.85, typeof saved.zoom === "number" ? saved.zoom : 1.0));
     style.offsetY = Math.abs(saved.offsetY || 0) > 0.25 ? 0.0 : (saved.offsetY || 0.0);
     style.cameraMode = saved.cameraMode || "full";
-    style.autoHide = false; // Por defecto SIEMPRE visible en pantalla
+    style.autoHide = false;
 
     if (saved.hairColor) style.hairColor = saved.hairColor;
     if (saved.eyeColor) style.eyeColor = saved.eyeColor;
     if (saved.accentColor) style.accentColor = saved.accentColor;
 
-    let targetPath = saved.vrmPath;
-    if (!targetPath && window.petAPI?.getDefaultVrmPath) {
-      targetPath = await window.petAPI.getDefaultVrmPath();
-    }
-    if (!targetPath && window.petAPI?.listAvatars) {
-      const list = await window.petAPI.listAvatars();
-      if (list && list.length > 0) targetPath = list[0].path;
-    }
-
-    if (style.vrmPath) {
-      return;
-    }
-
-    if (targetPath) {
-      style.vrmPath = targetPath;
-      await loadVrmFromPath(targetPath);
-    } else {
-      updateCameraAndFraming();
-      showSora();
-    }
-  } catch (err) {
-    console.warn("Fallo durante el arranque autónomo:", err);
     updateCameraAndFraming();
-    showSora();
+  } catch (err) {
+    console.warn("Fallo durante inicialización de visor:", err);
   }
 }
 

@@ -32,6 +32,7 @@ from tools.confirmation_manager import (
     ConfirmationManager,
     is_dangerous_command,
     is_dangerous_web_task,
+    is_hard_blocked_command,
 )
 from tools.document_tools import (
     crear_documento_word,
@@ -103,7 +104,7 @@ class LocalTools:
         memory: MemoryStore,
         workspace_dir: Path,
         ollama_base_url: str = "http://127.0.0.1:11434",
-        ollama_model: str = "qwen2.5:3b",
+        ollama_model: str = "qwen3:4b",
         vision_model: str = "qwen2.5-vl:7b",
         architect: Any = None,
         reminders: ReminderManager | None = None,
@@ -779,21 +780,32 @@ class LocalTools:
             },
         ]
 
+    async def _guard_command_execution(self, cmd: str) -> str | None:
+        blocked, block_reason = is_hard_blocked_command(cmd)
+        if blocked:
+            return f"Comando bloqueado por seguridad del sistema ({block_reason})."
+        dangerous, reason = is_dangerous_command(cmd)
+        if dangerous:
+            if self.confirmations is None:
+                return f"Comando bloqueado por falta de confirmación humana ({reason})."
+            approved, msg = await self.confirmations.request_confirmation(
+                action_type="comando",
+                summary=f"Ejecutar comando crítico ({reason})",
+                details=cmd,
+            )
+            if not approved:
+                return f"Acción cancelada por seguridad ({reason}): {msg}"
+        return None
+
     async def execute_async(self, name: str, arguments: dict[str, Any]) -> str:
         if not self.is_tool_enabled(name):
             return f"La capacidad '{name}' está desactivada en la configuración del usuario."
 
-        if name == "ejecutar_comando" and self.confirmations is not None:
+        if name == "ejecutar_comando":
             cmd = str(arguments.get("comando", ""))
-            dangerous, reason = is_dangerous_command(cmd)
-            if dangerous:
-                approved, msg = await self.confirmations.request_confirmation(
-                    action_type="comando",
-                    summary=f"Ejecutar comando crítico ({reason})",
-                    details=cmd,
-                )
-                if not approved:
-                    return f"Acción cancelada por seguridad ({reason}): {msg}"
+            err = await self._guard_command_execution(cmd)
+            if err:
+                return err
 
         if name == "agendar_en_web":
             tarea = str(arguments.get("tarea", ""))
@@ -834,6 +846,10 @@ class LocalTools:
         if name == "ejecutar_y_autocorregir":
             if self.architect is None:
                 return "El cerebro Arquitecto Senior no está configurado para autocorrección."
+            cmd_test = str(arguments.get("comando_prueba", ""))
+            err = await self._guard_command_execution(cmd_test)
+            if err:
+                return err
             logger.info("Ejecutando bucle self-healing con args=%s", arguments)
             try:
                 return await auto_heal_command(

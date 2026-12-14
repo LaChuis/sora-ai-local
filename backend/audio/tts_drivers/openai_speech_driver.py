@@ -118,6 +118,16 @@ class FishAudioDriver:
         self.endpoint_url = (endpoint_url or "https://api.fish.audio/v1/tts").strip()
         self.model = (model or "s1").strip()
         self.timeout_seconds = timeout_seconds
+        self._client: httpx.Client | None = None
+
+    def _get_client(self) -> httpx.Client:
+        if self._client is None or self._client.is_closed:
+            is_local = any(h in self.endpoint_url for h in ("127.0.0.1", "localhost"))
+            self._client = httpx.Client(
+                timeout=httpx.Timeout(self.timeout_seconds),
+                trust_env=not is_local,
+            )
+        return self._client
 
     def load(self) -> None:
         is_cloud = "api.fish.audio" in self.endpoint_url.lower()
@@ -142,13 +152,12 @@ class FishAudioDriver:
             "text": text,
             "format": "mp3",
             "mp3_bitrate": 128,
-            "latency": "balanced",
+            "latency": "normal",
+            "prosody": {"speed": 1.06},
         }
         if self.reference_id:
             payload["reference_id"] = self.reference_id
 
-        is_local = any(h in self.endpoint_url for h in ("127.0.0.1", "localhost"))
-        with httpx.Client(timeout=httpx.Timeout(self.timeout_seconds), trust_env=not is_local) as client:
-            resp = client.post(self.endpoint_url, json=payload, headers=headers)
-            resp.raise_for_status()
-            return decode_audio_bytes_to_pcm24k(resp.content, hint_format="mp3")
+        resp = self._get_client().post(self.endpoint_url, json=payload, headers=headers)
+        resp.raise_for_status()
+        return decode_audio_bytes_to_pcm24k(resp.content, hint_format="mp3")

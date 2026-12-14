@@ -1,1 +1,1 @@
-"""Drivers intercambiables de síntesis de voz (Piper, Edge-TTS, Kokoro)."""
+"""Drivers intercambiables de síntesis de voz (Piper, Kokoro, OpenAI/Fish)."""

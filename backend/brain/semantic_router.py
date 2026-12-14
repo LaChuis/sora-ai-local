@@ -115,6 +115,8 @@ class SemanticRouter:
                 {"role": "user", "content": user_text},
             ],
         }
+        if "qwen3" in self.model.lower():
+            payload["think"] = False
 
         try:
             resp = await self._client.post("/api/chat", json=payload)

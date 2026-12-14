@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import multiprocessing
+import os
 import re
 from typing import Any
 
@@ -12,15 +13,19 @@ from audio.chime import ensure_wake_chime_wav
 from audio.stt import SpeechToTextListener
 from audio.tts import PiperTTSEngine
 from brain.architect_client import ArchitectBrain
+from brain.evolution_worker import EvolutionWorker
 from brain.ollama_client import OllamaClient, OllamaError
 from brain.orchestrator import CognitiveOrchestrator
 from brain.semantic_router import SemanticRouter
+from brain.sora_prompt_assembler import TAG_TO_VISUAL_STATE, assemble_sora_messages, strip_emotion_tag
 from brain.vram_manager import unload_all_models
 from config import BASE_DIR, config
 from core.win_hardening import attach_self_to_kill_on_close_job
 from memory.memory_store import MemoryStore
 from memory.reminder_manager import ReminderManager
+from memory.sora_store import SoraStore, resolve_user_data_dir
 from os_adapters.audio_ducking import AudioDucker
+from server.http_api import create_sora_api_app, start_uvicorn_task
 from server.ws_server import PetWebSocketServer
 from tools.confirmation_manager import ConfirmationManager
 from tools.local_tools import LocalTools
@@ -67,6 +72,27 @@ async def run_assistant() -> None:
     loop = asyncio.get_running_loop()
 
     memory = MemoryStore(config.memory.memory_dir)
+    sora_store = SoraStore(resolve_user_data_dir(config.memory.memory_dir))
+    active_sora_id: str | None = None
+
+    def provide_sora_messages(user_text: str) -> tuple[list[dict[str, str]], dict[str, Any]] | None:
+        if not active_sora_id:
+            return None
+        sora = sora_store.get_sora(active_sora_id)
+        if sora is None:
+            return None
+        history = sora_store.get_recent_messages(active_sora_id, limit=12)
+        msgs = assemble_sora_messages(
+            sora,
+            sora.get("evolution"),
+            history,
+            user_text,
+            max_history_messages=config.ollama.max_history_messages,
+            user_profile=sora_store.get_user_profile(),
+            user_facts=sora_store.list_user_facts(limit=10),
+        )
+        return msgs, sora["core_dna"].get("llm_params", {})
+
     reminders = ReminderManager(config.memory.memory_dir)
     confirmations = ConfirmationManager(default_timeout=30.0)
     architect = ArchitectBrain(
@@ -98,6 +124,7 @@ async def run_assistant() -> None:
         tool_executor=tools.execute_async,
         system_prompt_provider=memory.build_system_prompt,
         tool_schema_provider=tools.get_schemas,
+        sora_messages_provider=provide_sora_messages,
     )
     router = SemanticRouter(
         base_url=config.ollama.base_url,
@@ -161,9 +188,11 @@ async def run_assistant() -> None:
             recuerdos=memory.companion.memories,
         )
 
+    last_text_turn: tuple[str, float] = ("", 0.0)
+
     async def on_client_command(data: dict[str, Any]) -> None:
         nonlocal wake_word_enabled, awaiting_command, speech_started_in_window
-        nonlocal mic_muted, restore_mute_after_turn, gaming_mode, coworker_continuous_mic
+        nonlocal mic_muted, restore_mute_after_turn, gaming_mode, coworker_continuous_mic, last_text_turn
         action = data.get("accion")
         if action == "activar":
             # Toggle Alt+S: Si ya está en modo continuo, lo apaga; si está apagado, lo abre permanentemente
@@ -254,9 +283,19 @@ async def run_assistant() -> None:
             else:
                 logger.info("Modo Gaming desactivado.")
                 await ws_server.broadcast_state("idle")
+        elif action == "activar_sora":
+            sid = str(data.get("sora_id", "")).strip()
+            if sid:
+                await activate_sora_session(sid)
         elif action in ("enviar_texto", "chat"):
             raw_text = str(data.get("texto", "")).strip()
             if raw_text:
+                import time as _time
+                now_ts = _time.monotonic()
+                if raw_text == last_text_turn[0] and (now_ts - last_text_turn[1]) < 0.85:
+                    logger.info("Texto duplicado inmediato ignorado: %s", raw_text)
+                    return
+                last_text_turn = (raw_text, now_ts)
                 logger.info("Texto recibido desde interfaz: %s", raw_text)
                 await ws_server.broadcast_state("chat_usuario", texto=raw_text)
                 handled, _approved = confirmations.try_resolve_from_text(raw_text)
@@ -379,8 +418,60 @@ async def run_assistant() -> None:
     async def on_stream_emotion_tag(raw_tag: str) -> None:
         from brain.orchestrator import _VALID_EMOTIONS
 
-        visual = _VALID_EMOTIONS.get(raw_tag.strip().lower(), "hablando")
+        key = raw_tag.strip().lower()
+        visual = TAG_TO_VISUAL_STATE.get(key) or _VALID_EMOTIONS.get(key, "hablando")
+        await ws_server.broadcast_extra(emotion_tag=f"[{key}]")
         await publish_state(visual, None)
+
+    async def on_sora_evolved(sid: str, evolution: dict[str, Any]) -> None:
+        if sid == active_sora_id:
+            await ws_server.broadcast_extra(sora_evolution=evolution, sora_id=sid)
+
+    evolution_worker = EvolutionWorker(
+        store=sora_store,
+        ollama_base_url=config.ollama.base_url,
+        model=config.ollama.model,
+        num_ctx=config.ollama.num_ctx,
+        keep_alive=config.ollama.keep_alive,
+        on_evolved=on_sora_evolved,
+    )
+
+    async def activate_sora_session(sid: str) -> None:
+        nonlocal active_sora_id
+        sora = sora_store.get_sora(sid)
+        if sora is None:
+            return
+        active_sora_id = sid
+        fast_brain._history.clear()
+        v_updates: dict[str, object] = {"engine": sora["voice_provider"]}
+        if sora["voice_provider"] == "piper":
+            v_updates["voice"] = sora["voice_id"]
+        elif sora["voice_provider"] == "kokoro":
+            v_updates["kokoro_voice"] = sora["voice_id"]
+        elif sora["voice_provider"] == "fish_audio":
+            v_updates["fish_voice_id"] = sora["voice_id"]
+            if sora["fallback_voice_provider"] == "piper":
+                v_updates["voice"] = sora["fallback_voice_id"]
+        await asyncio.to_thread(tts.configure_hot, v_updates)
+        await ws_server.broadcast_extra(sora_activated=sora)
+
+    async def on_sora_deleted(sid: str) -> None:
+        nonlocal active_sora_id
+        if active_sora_id == sid:
+            active_sora_id = None
+            fast_brain._history.clear()
+
+    sora_api_app = create_sora_api_app(
+        sora_store,
+        tts,
+        ollama_base_url=config.ollama.base_url,
+        ollama_model=config.ollama.model,
+        num_ctx=config.ollama.num_ctx,
+        on_activate=activate_sora_session,
+        on_deleted=on_sora_deleted,
+    )
+    api_server: Any = None
+    api_task: asyncio.Task[None] | None = None
 
     async def process_user_turn(user_text: str, source: str = "voz") -> str:
         nonlocal awaiting_command, speech_started_in_window, mic_muted, restore_mute_after_turn, coworker_continuous_mic
@@ -390,10 +481,10 @@ async def run_assistant() -> None:
             await ws_server.broadcast_state("pensando", user_message=user_text)
             ducker.duck()
 
-            # Si NO estamos en modo compañero continuo, pausamos el mic temporalmente durante el turno
             if stt is not None and not coworker_continuous_mic:
                 stt.set_microphone(False)
 
+            turn_sora_id = active_sora_id
             reply_result = ""
             try:
                 reply_result = await orchestrator.handle_turn(
@@ -405,17 +496,22 @@ async def run_assistant() -> None:
                     ),
                     play_wav=tts.play_wav_file,
                 )
-                # Notificar respuesta completa para los clientes de chat
                 await ws_server.broadcast_state("chat_respuesta", texto=reply_result)
+                if turn_sora_id:
+                    tag, clean = strip_emotion_tag(reply_result)
+                    sora_store.append_chat_message(turn_sora_id, "user", user_text)
+                    sora_store.append_chat_message(turn_sora_id, "assistant", clean, emotion_tag=tag)
+                    sora_store.touch_last_active(turn_sora_id)
+                    evolution_worker.notify_turn(turn_sora_id, user_text)
             except OllamaError as exc:
                 logger.error("Fallo del cerebro local: %s", exc)
                 reply_result = "No pude comunicarme bien con el modelo local de Ollama."
-                await ws_server.broadcast_state("confundido", texto=reply_result)
+                await ws_server.broadcast_state("confundido", texto=reply_result, es_error=True)
                 await asyncio.sleep(2.0)
             except Exception as exc:  # noqa: BLE001
                 logger.exception("Error procesando turno del usuario")
                 reply_result = f"Ocurrió un error inesperado: {exc}"
-                await ws_server.broadcast_state("confundido", texto=reply_result)
+                await ws_server.broadcast_state("confundido", texto=reply_result, es_error=True)
             finally:
                 ducker.restore()
                 cancel_awaiting_timer()
@@ -582,12 +678,17 @@ async def run_assistant() -> None:
     try:
         _report_boot_stage("ws", 28, "Abriendo canal neuronal WebSocket...")
         await ws_server.start()
+        api_port = int(os.environ.get("SORA_API_PORT", "8766"))
+        api_server, api_task = start_uvicorn_task(sora_api_app, host=config.ws.host, port=api_port)
         _report_boot_stage("ollama", 45, "Verificando modelo local de lenguaje...")
         await ws_server.broadcast_extra(boot_stage="ollama", boot_progress=45, boot_message="Verificando modelo local de lenguaje...")
         await fast_brain.health_check()
         _report_boot_stage("tts", 65, "Cargando motor de voz de Sora...")
         await ws_server.broadcast_extra(boot_stage="tts", boot_progress=65, boot_message="Cargando motor de voz de Sora...")
         await asyncio.to_thread(tts.load)
+        initial_sora_id = os.environ.get("SORA_ACTIVE_ID", "").strip()
+        if initial_sora_id:
+            await activate_sora_session(initial_sora_id)
         # Pre-generar muletillas de voz en segundo plano para latencia 0 en tareas pesadas
         asyncio.create_task(asyncio.to_thread(orchestrator.filler_manager.ensure_fillers, tts))
         _report_boot_stage("stt", 85, "Calibrando escucha y reconocimiento de voz...")
@@ -674,6 +775,11 @@ async def run_assistant() -> None:
             reminder_task.cancel()
             await asyncio.gather(reminder_task, return_exceptions=True)
         stt.shutdown()
+        if api_server is not None:
+            api_server.should_exit = True
+        if api_task is not None:
+            await asyncio.gather(api_task, return_exceptions=True)
+        await evolution_worker.close()
         await orchestrator.close()
         await ws_server.stop()
 

@@ -67,7 +67,7 @@ class KokoroDriver:
         models_dir: Path,
         voice: str = "ef_dora",
         lang: str = "es",
-        speed: float = 1.0,
+        speed: float = 1.08,
         auto_download: bool = False,
     ) -> None:
         self.models_dir = models_dir

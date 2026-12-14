@@ -43,9 +43,9 @@ class HardwareSummaryConfig:
 @dataclass(frozen=True)
 class OllamaConfig:
     base_url: str = os.environ.get("OLLAMA_BASE_URL", str(_OL.get("base_url", "http://127.0.0.1:11434")))
-    router_model: str = os.environ.get("SORA_ROUTER_MODEL", str(_OL.get("router_model", "qwen2.5:3b")))
-    model: str = os.environ.get("SORA_FAST_MODEL", str(_OL.get("model", "qwen2.5:3b")))
-    heavy_model: str = os.environ.get("SORA_HEAVY_MODEL", str(_OL.get("heavy_model", "qwen2.5:3b")))
+    router_model: str = os.environ.get("SORA_ROUTER_MODEL", str(_OL.get("router_model", "qwen3:4b")))
+    model: str = os.environ.get("SORA_FAST_MODEL", str(_OL.get("model", "qwen3:4b")))
+    heavy_model: str = os.environ.get("SORA_HEAVY_MODEL", str(_OL.get("heavy_model", "qwen3:4b")))
     vision_model: str = os.environ.get("SORA_VISION_MODEL", str(_OL.get("vision_model", "qwen2.5-vl:7b")))
     timeout_seconds: float = float(_OL.get("timeout_seconds", 180.0))
     keep_alive: str = os.environ.get("OLLAMA_KEEP_ALIVE", str(_OL.get("keep_alive", "5m")))
@@ -61,7 +61,7 @@ class OllamaConfig:
 @dataclass(frozen=True)
 class ArchitectConfig:
     mode: str = os.environ.get("ARCHITECT_MODE", str(_AR.get("mode", "local_ollama")))
-    local_model: str = os.environ.get("ARCHITECT_LOCAL_MODEL", str(_AR.get("local_model", "qwen2.5:3b")))
+    local_model: str = os.environ.get("ARCHITECT_LOCAL_MODEL", str(_AR.get("local_model", "qwen3:4b")))
     keep_alive: str = str(_AR.get("keep_alive", "5m"))
     api_base_url: str = os.environ.get("ARCHITECT_API_URL", str(_AR.get("api_base_url", "https://api.deepseek.com/v1")))
     api_model: str = os.environ.get("ARCHITECT_API_MODEL", str(_AR.get("api_model", "deepseek-reasoner")))
@@ -99,12 +99,11 @@ _VOICE_PITCH = float(_VOICE_PARTS[1]) if len(_VOICE_PARTS) > 1 else 0.0
 
 @dataclass(frozen=True)
 class TTSConfig:
-    engine: str = os.environ.get("TTS_ENGINE", str(_TT.get("engine", "edge")))
+    engine: str = (
+        lambda e: "piper" if e == "edge" else e
+    )(os.environ.get("TTS_ENGINE", str(_TT.get("engine", "piper"))).strip().lower())
     model_path: Path = PIPER_MODELS_DIR / f"{_VOICE_NAME}.onnx"
     config_path: Path = PIPER_MODELS_DIR / f"{_VOICE_NAME}.onnx.json"
-    edge_voice: str = os.environ.get("EDGE_TTS_VOICE", str(_TT.get("edge_voice", "es-MX-DaliaNeural")))
-    edge_pitch_hz: int = int(_TT.get("edge_pitch_hz", 8))
-    edge_rate_pct: int = int(_TT.get("edge_rate_pct", 5))
     kokoro_voice: str = os.environ.get("KOKORO_VOICE", str(_TT.get("kokoro_voice", "ef_dora")))
     anime_tts_url: str = os.environ.get(
         "ANIME_TTS_URL", str(_TT.get("anime_tts_url", "http://127.0.0.1:8000/v1/audio/speech"))
@@ -126,7 +125,7 @@ class TTSConfig:
     rvc_api_url: str = os.environ.get("RVC_API_URL", str(_TT.get("rvc_api_url", "")))
     speaker_id: int | None = None
     pitch_semitones: float = _VOICE_PITCH
-    first_chunk_min_chars: int = int(_TT.get("first_chunk_min_chars", 10))
+    first_chunk_min_chars: int = int(_TT.get("first_chunk_min_chars", 8))
     next_chunk_min_chars: int = int(_TT.get("next_chunk_min_chars", 20))
     audio_ducking: bool = bool(_TT.get("audio_ducking", True))
 

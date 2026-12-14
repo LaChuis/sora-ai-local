@@ -796,6 +796,8 @@ const ALLOWED_UPDATE_HOSTS = new Set([
   "github.com",
   "objects.githubusercontent.com",
   "release-assets.githubusercontent.com",
+  "fish.audio",
+  "docs.fish.audio",
 ]);
 
 function validateExternalUpdateUrl(rawUrl) {

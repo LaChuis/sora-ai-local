@@ -70,11 +70,8 @@ def build_default_settings(base_dir: Path) -> dict[str, Any]:
             "headphones_mode": False,
         },
         "tts": {
-            "engine": "edge",  # "edge" | "kokoro" | "anime_local" | "fish_audio" | "piper"
+            "engine": "piper",  # "piper" | "kokoro" | "anime_local" | "fish_audio"
             "voice": "es_MX-claude-high|0",
-            "edge_voice": "es-MX-DaliaNeural",
-            "edge_pitch_hz": 8,
-            "edge_rate_pct": 5,
             "kokoro_voice": "ef_dora",
             "anime_tts_url": "http://127.0.0.1:8000/v1/audio/speech",
             "anime_tts_voice": "megumin",
@@ -88,7 +85,7 @@ def build_default_settings(base_dir: Path) -> dict[str, Any]:
             "rvc_index": "",
             "rvc_pitch": 0,
             "rvc_api_url": "",
-            "first_chunk_min_chars": 10,
+            "first_chunk_min_chars": 8,
             "next_chunk_min_chars": 20,
             "audio_ducking": True,
         },

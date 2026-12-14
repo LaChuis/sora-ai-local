@@ -20,7 +20,9 @@ const SETTINGS_PATH = path.join(PROJECT_ROOT, "sora_settings.json");
 
 let petWindow = null;
 let controlWindow = null;
+let arcadeWindow = null;
 let backendProc = null;
+let apiStandaloneProc = null;
 let ollamaProc = null;
 let currentStyle = null;
 let dropAnimInterval = null;
@@ -495,6 +497,85 @@ function isAllowedIpcSender(event) {
   return false;
 }
 
+function checkApiServerUp() {
+  const port = process.env.SORA_API_PORT || "8766";
+  return new Promise((resolve) => {
+    const req = http.get(`http://127.0.0.1:${port}/soras`, { timeout: 900 }, (res) => {
+      res.resume();
+      resolve(res.statusCode === 200);
+    });
+    req.on("error", () => resolve(false));
+    req.on("timeout", () => {
+      req.destroy();
+      resolve(false);
+    });
+  });
+}
+
+async function stopApiStandalone() {
+  if (apiStandaloneProc && apiStandaloneProc.pid && !apiStandaloneProc.killed) {
+    try {
+      apiStandaloneProc.stdin?.end();
+    } catch {}
+    try {
+      spawnHidden("C:\\Windows\\System32\\taskkill.exe", ["/F", "/T", "/PID", String(apiStandaloneProc.pid)], {
+        stdio: "ignore",
+      });
+    } catch {}
+    apiStandaloneProc = null;
+    await new Promise((r) => setTimeout(r, 180));
+  }
+}
+
+let apiStandaloneStartPromise = null;
+
+async function startApiStandalone() {
+  if (await checkApiServerUp()) return true;
+  if (backendProc && !backendProc.killed) return false;
+  if (apiStandaloneStartPromise) return apiStandaloneStartPromise;
+
+  apiStandaloneStartPromise = (async () => {
+    const pythonExe = getVenvPython();
+    const apiPy = path.join(PROJECT_ROOT, "backend", "server", "api_standalone.py");
+    if (pythonExe === "python" || !fs.existsSync(pythonExe) || !fs.existsSync(apiPy)) {
+      return false;
+    }
+
+    if (!apiStandaloneProc || apiStandaloneProc.killed) {
+      apiStandaloneProc = spawnHidden(pythonExe, ["-u", apiPy], {
+        cwd: PROJECT_ROOT,
+        stdio: ["pipe", "pipe", "pipe"],
+        env: {
+          PYTHONUNBUFFERED: "1",
+          PYTHONIOENCODING: "utf-8",
+          PYTHONUTF8: "1",
+          ANONYMIZED_TELEMETRY: "false",
+          NO_PROXY: "127.0.0.1,localhost,::1",
+          SORA_USER_DATA_DIR: app.getPath("userData"),
+          SORA_API_PORT: "8766",
+        },
+      });
+      apiStandaloneProc.stdout?.on("data", () => {});
+      apiStandaloneProc.stderr?.on("data", (d) => sendLog(String(d).trim()));
+      apiStandaloneProc.on("close", () => {
+        apiStandaloneProc = null;
+      });
+    }
+
+    for (let i = 0; i < 120; i++) {
+      if (await checkApiServerUp()) return true;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    return false;
+  })();
+
+  try {
+    return await apiStandaloneStartPromise;
+  } finally {
+    apiStandaloneStartPromise = null;
+  }
+}
+
 function stopBackend() {
   if (backendProc && backendProc.pid && !backendProc.killed) {
     try {
@@ -512,6 +593,7 @@ function stopBackend() {
 }
 
 async function startBackend(opts) {
+  await stopApiStandalone();
   const cfg = getRuntimeConfig();
   const isWsUp = await checkWsServerUp();
   if (backendProc || isWsUp) {
@@ -527,6 +609,7 @@ async function startBackend(opts) {
 
   const voice = typeof opts === "string" ? opts : opts?.voice || cfg.defaultVoice;
   const wakeWordEnabled = typeof opts === "object" && opts?.wakeWordEnabled === false ? "0" : "1";
+  const soraId = typeof opts === "object" && opts?.soraId ? String(opts.soraId) : "";
 
   sendBootProgress("ollama", 8, "Preparando entorno local de Sora...");
   const ok = await ensureOllama();
@@ -558,6 +641,9 @@ async function startBackend(opts) {
       PYTHONUTF8: "1",
       ANONYMIZED_TELEMETRY: "false",
       NO_PROXY: "127.0.0.1,localhost,::1",
+      SORA_USER_DATA_DIR: app.getPath("userData"),
+      SORA_API_PORT: "8766",
+      SORA_ACTIVE_ID: soraId,
     },
   });
 
@@ -639,6 +725,10 @@ function createControlWindow() {
   });
   controlWindow.on("closed", () => {
     controlWindow = null;
+    if (arcadeWindow && !arcadeWindow.isDestroyed()) {
+      arcadeWindow.close();
+      arcadeWindow = null;
+    }
     stopBackend();
     if (petWindow && !petWindow.isDestroyed()) petWindow.close();
   });
@@ -678,19 +768,7 @@ function createPetWindow() {
   });
 
   petWindow.webContents.on("did-finish-load", async () => {
-    if (currentStyle) {
-      petWindow.webContents.send("pet-style-updated", currentStyle);
-    } else {
-      const avatars = scanVrmFiles(path.resolve(PROJECT_ROOT, "avatars"));
-      const defaultVrm = avatars.length > 0 ? avatars[0].path : "";
-      currentStyle = {
-        vrmPath: defaultVrm,
-        cameraMode: "full",
-        scale: 1.0,
-        offsetY: 0.0,
-        zoom: 1.0,
-        autoHide: false,
-      };
+    if (currentStyle?.vrmPath) {
       petWindow.webContents.send("pet-style-updated", currentStyle);
     }
   });
@@ -724,6 +802,7 @@ if (!gotSingleInstanceLock) {
 app.whenReady().then(() => {
   createPetWindow();
   createControlWindow();
+  startApiStandalone().catch(() => {});
 
   globalShortcut.register("Alt+S", () => {
     if (petAllowedVisible && petWindow && !petWindow.isDestroyed()) {
@@ -1548,6 +1627,206 @@ app.whenReady().then(() => {
     return { ok: true };
   });
 
+  ipcMain.handle("pick-vrm-only", async (event) => {
+    if (!isAllowedIpcSender(event)) return { ok: false, error: "No autorizado" };
+    const res = await dialog.showOpenDialog(controlWindow, {
+      title: "Selecciona un modelo 3D (.vrm)",
+      filters: [{ name: "Modelo VRM", extensions: ["vrm"] }],
+      properties: ["openFile"],
+    });
+    if (res.canceled || !res.filePaths.length) return { canceled: true };
+    const picked = res.filePaths[0];
+    if (path.extname(picked).toLowerCase() !== ".vrm") {
+      return { ok: false, error: "Solo se permiten archivos .vrm." };
+    }
+    return { ok: true, path: picked };
+  });
+
+  ipcMain.handle("soras-api", async (event, req = {}) => {
+    if (!isAllowedIpcSender(event)) {
+      return { ok: false, status: 403, error: "Remitente IPC no autorizado." };
+    }
+    const method = String(req.method || "GET").toUpperCase();
+    const ep = String(req.path || "/soras").startsWith("/") ? String(req.path) : `/${req.path}`;
+    const apiPort = process.env.SORA_API_PORT || "8766";
+    const url = `http://127.0.0.1:${apiPort}${ep}`;
+    try {
+      const fetchOpts = {
+        method,
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+      };
+      if (req.body !== undefined && method !== "GET" && method !== "DELETE") {
+        fetchOpts.body = JSON.stringify(req.body);
+      }
+      const res = await electronNet.fetch(url, fetchOpts);
+      const text = await res.text();
+      let data = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        data = { raw: text };
+      }
+      return { ok: res.ok, status: res.status, data, error: res.ok ? null : data.error || `HTTP ${res.status}` };
+    } catch (err) {
+      return { ok: false, status: 0, data: {}, error: err?.message || "Backend Sora no disponible" };
+    }
+  });
+
+  ipcMain.handle("pick-sora-import-file", async (event) => {
+    if (!isAllowedIpcSender(event)) return { ok: false, error: "Remitente IPC no autorizado." };
+    const res = await dialog.showOpenDialog(controlWindow, {
+      title: "Importar personalidad o paquete Sora (.sora.json / .sorapack)",
+      filters: [{ name: "Archivos Sora", extensions: ["json", "sorapack"] }],
+      properties: ["openFile"],
+    });
+    if (res.canceled || !res.filePaths.length) return { canceled: true };
+    return { ok: true, filePath: res.filePaths[0] };
+  });
+
+  ipcMain.handle("save-sora-export-file", async (event, opts = {}) => {
+    if (!isAllowedIpcSender(event)) return { ok: false, error: "Remitente IPC no autorizado." };
+    const fmt = opts.format === "sorapack" ? "sorapack" : "sora.json";
+    const defaultName = String(opts.defaultFilename || (fmt === "sorapack" ? "sora.sorapack" : "sora.sora.json"));
+    const res = await dialog.showSaveDialog(controlWindow, {
+      title: fmt === "sorapack" ? "Guardar paquete .sorapack firmado" : "Guardar personalidad .sora.json firmada",
+      defaultPath: path.join(app.getPath("documents"), defaultName),
+      filters: [
+        fmt === "sorapack"
+          ? { name: "Sora Pack (.sorapack)", extensions: ["sorapack"] }
+          : { name: "Sora Persona (.sora.json)", extensions: ["json"] },
+      ],
+    });
+    if (res.canceled || !res.filePath) return { canceled: true };
+
+    const apiPort = process.env.SORA_API_PORT || "8766";
+    const soraId = encodeURIComponent(String(opts.soraId || ""));
+    try {
+      const resp = await electronNet.fetch(`http://127.0.0.1:${apiPort}/soras/${soraId}/export-sign`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          format: fmt,
+          payload: opts.payload,
+          audit_edits: opts.audit_edits || {},
+          output_path: res.filePath,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data?.ok) {
+        return { ok: false, error: data?.error || `HTTP ${resp.status}` };
+      }
+      return { ok: true, filePath: res.filePath, data };
+    } catch (err) {
+      return { ok: false, error: err?.message || "Error al firmar exportación" };
+    }
+  });
+
+  ipcMain.handle("open-arcade-window", async (event, opts = {}) => {
+    if (!isAllowedIpcSender(event)) return { ok: false, error: "Remitente IPC no autorizado." };
+    const gameId = String(opts.gameId || "minesweeper").trim().toLowerCase();
+    const soraId = String(opts.soraId || "").trim();
+    const soraName = String(opts.soraName || "Sora").trim();
+    const theme = opts.theme === "light" ? "light" : "dark";
+    const apiPort = process.env.SORA_API_PORT || "8766";
+
+    try {
+      const resp = await electronNet.fetch(`http://127.0.0.1:${apiPort}/system/flags`);
+      if (resp.ok) {
+        const flags = await resp.json();
+        if (!flags?.sections?.minijuegos) {
+          return { ok: false, code: "FEATURE_DISABLED", error: "Sección Minijuegos desactivada." };
+        }
+        if (!flags?.games?.[gameId]) {
+          return { ok: false, code: "FEATURE_DISABLED", error: `Juego '${gameId}' desactivado.` };
+        }
+      }
+    } catch {
+      // Si standalone no responde aún, arcade.html volverá a comprobar al cargar
+    }
+
+    const launchPayload = { gameId, soraId, soraName, theme };
+    if (arcadeWindow && !arcadeWindow.isDestroyed()) {
+      arcadeWindow.show();
+      arcadeWindow.focus();
+      arcadeWindow.webContents.send("arcade-launch", launchPayload);
+      return { ok: true, reused: true };
+    }
+
+    arcadeWindow = new BrowserWindow({
+      width: 560,
+      height: 650,
+      minWidth: 460,
+      minHeight: 520,
+      frame: false,
+      resizable: true,
+      alwaysOnTop: false,
+      title: "Sora Arcade",
+      backgroundColor: "#0b0e17",
+      webPreferences: {
+        preload: path.join(__dirname, "preload.js"),
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+    arcadeWindow.loadFile(path.join(__dirname, "arcade.html"), {
+      query: { gameId, soraId, soraName, theme },
+    });
+    arcadeWindow.on("closed", () => {
+      arcadeWindow = null;
+    });
+    return { ok: true, reused: false };
+  });
+
+  ipcMain.handle("arcade-window-action", (event, action) => {
+    if (!isAllowedIpcSender(event)) return { ok: false };
+    if (!arcadeWindow || arcadeWindow.isDestroyed()) return { ok: false };
+    if (action === "close") {
+      arcadeWindow.close();
+      return { ok: true };
+    }
+    if (action === "minimize") {
+      arcadeWindow.minimize();
+      return { ok: true };
+    }
+    if (action === "toggle-pin") {
+      const nextPin = !arcadeWindow.isAlwaysOnTop();
+      arcadeWindow.setAlwaysOnTop(nextPin, "floating");
+      return { ok: true, pinned: nextPin };
+    }
+    return { ok: false };
+  });
+
+  ipcMain.on("arcade-visual-state", (event, data = {}) => {
+    if (!isAllowedIpcSender(event)) return;
+    if (petWindow && !petWindow.isDestroyed() && data?.estado) {
+      petWindow.webContents.send("ws-send", {
+        accion: "estado_visual",
+        estado: String(data.estado),
+      });
+    }
+  });
+
+  ipcMain.handle("trigger-pet-birth", (event, payload = {}) => {
+    if (!isAllowedIpcSender(event)) return { ok: false };
+    petAllowedVisible = true;
+    if (payload.vrmPath) {
+      currentStyle = { ...(currentStyle || {}), vrmPath: payload.vrmPath };
+    }
+    if (petWindow && !petWindow.isDestroyed()) {
+      petWindow.showInactive();
+      if (payload.vrmPath) {
+        petWindow.webContents.send("pet-style-updated", { vrmPath: payload.vrmPath });
+      }
+      petWindow.webContents.send("ws-send", {
+        accion: "sora_birth_greeting",
+        visualState: payload.visualState || "saludo",
+        texto: payload.texto || "",
+        audioBase64: payload.audioBase64 || "",
+      });
+    }
+    return { ok: true };
+  });
+
   ipcMain.handle("auth-get-session", () => {
     return authStore.getSessionSnapshot();
   });
@@ -1569,9 +1848,27 @@ app.whenReady().then(() => {
     return authStore.loginWithHubUser(hubRes.user, remember);
   });
 
-  ipcMain.handle("auth-logout", () => {
+  ipcMain.handle("sora-ensure-standalone-api", async (event) => {
+    if (!isAllowedIpcSender(event)) return { ok: false };
+    const ok = await startApiStandalone();
+    return { ok };
+  });
+
+  ipcMain.handle("sora-switch-launcher", async (event) => {
+    if (!isAllowedIpcSender(event)) return { ok: false };
     petAllowedVisible = false;
     stopBackend();
+    if (petWindow && !petWindow.isDestroyed()) {
+      petWindow.hide();
+    }
+    const ok = await startApiStandalone();
+    return { ok };
+  });
+
+  ipcMain.handle("auth-logout", async () => {
+    petAllowedVisible = false;
+    stopBackend();
+    await stopApiStandalone();
     if (petWindow && !petWindow.isDestroyed()) {
       petWindow.hide();
     }
@@ -1594,9 +1891,11 @@ app.whenReady().then(() => {
 app.on("before-quit", () => {
   globalShortcut.unregisterAll();
   stopBackend();
+  stopApiStandalone();
 });
 
 app.on("window-all-closed", () => {
   stopBackend();
+  stopApiStandalone();
   if (process.platform !== "darwin") app.quit();
 });

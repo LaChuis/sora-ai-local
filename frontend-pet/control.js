@@ -54,8 +54,47 @@ let micMuted = false;
 let isBackendRunning = false;
 let runtimeWsUrl = "ws://127.0.0.1:8765";
 
+let APP_SYSTEM_FLAGS = { mode: "hide", sections: {}, games: {}, quick_actions: {} };
+
+function resolveSystemFlag(flagPath) {
+  if (!flagPath) return true;
+  const [group, key] = String(flagPath).split(".");
+  if (!group || !key) return true;
+  if (!(group in APP_SYSTEM_FLAGS) || !(key in (APP_SYSTEM_FLAGS[group] || {}))) {
+    return true;
+  }
+  return Boolean(APP_SYSTEM_FLAGS[group][key]);
+}
+
+function applyDeclarativeFlags() {
+  document.querySelectorAll("[data-flag]").forEach((el) => {
+    const flagPath = el.getAttribute("data-flag");
+    const enabled = resolveSystemFlag(flagPath);
+    if (!enabled) {
+      if (APP_SYSTEM_FLAGS.mode === "lock") {
+        el.classList.add("feature-locked");
+        el.setAttribute("disabled", "true");
+        el.title = "Función desactivada temporalmente";
+      } else {
+        el.style.display = "none";
+      }
+    } else {
+      el.classList.remove("feature-locked");
+      el.removeAttribute("disabled");
+      if (el.style.display === "none" && !el.classList.contains("hidden")) {
+        el.style.display = "";
+      }
+    }
+  });
+}
+
 // --- GESTIÓN DE PESTAÑAS ---
 function switchTab(targetId) {
+  const targetEl = document.getElementById(targetId);
+  const flagPath = targetEl?.getAttribute("data-flag");
+  if (flagPath && !resolveSystemFlag(flagPath)) {
+    targetId = "tab-chat";
+  }
   document.querySelectorAll(".tab-btn").forEach((b) => {
     b.classList.toggle("active", b.getAttribute("data-tab") === targetId);
   });
@@ -134,11 +173,12 @@ document.getElementById("btnQuickPersonaJump")?.addEventListener("click", () => 
 
 document.querySelectorAll(".tab-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
-    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
-    document.querySelectorAll(".tab-content").forEach((c) => c.classList.remove("active"));
-    btn.classList.add("active");
+    const flagPath = btn.getAttribute("data-flag");
+    if (flagPath && !resolveSystemFlag(flagPath)) {
+      return switchTab("tab-chat");
+    }
     const targetId = btn.getAttribute("data-tab");
-    document.getElementById(targetId)?.classList.add("active");
+    switchTab(targetId);
   });
 });
 
@@ -210,11 +250,16 @@ function appendChatMessage(sender, text) {
 let directWs = null;
 
 function sendWsPayload(payload) {
-  let sentDirect = false;
+  if (payload?.accion === "test_animacion" || payload?.accion === "sora_birth_greeting") {
+    try {
+      window.controlAPI?.sendWsCommand?.(payload);
+    } catch (e) {}
+    return true;
+  }
   if (directWs && directWs.readyState === WebSocket.OPEN) {
     try {
       directWs.send(JSON.stringify(payload));
-      sentDirect = true;
+      return true;
     } catch (e) {
       console.warn("directWs send failed", e);
     }
@@ -222,7 +267,7 @@ function sendWsPayload(payload) {
   try {
     window.controlAPI?.sendWsCommand?.(payload);
   } catch (e) {}
-  return sentDirect;
+  return false;
 }
 
 function sendUserText(text) {
@@ -240,6 +285,7 @@ function sendUserText(text) {
     window.controlAPI.startBackend({
       voice: voiceSelect?.value || getSaved().voice,
       wakeWordEnabled: wakeWordCheck?.checked,
+      soraId: activeSora?.id || pendingSoraBootId || "",
     });
   }
 
@@ -343,6 +389,9 @@ function handleIncomingWsEvent(data) {
   if (data.personalidad) {
     renderPersonalityUI(data.personalidad);
   }
+  if (data.sora_evolution && typeof updateActiveSoraEvolutionUI === "function") {
+    updateActiveSoraEvolutionUI(data.sora_evolution, data.sora_id);
+  }
 
   if (data.tts_status) {
     const st = data.tts_status;
@@ -379,13 +428,6 @@ function handleIncomingWsEvent(data) {
     }
   } else if (data.estado === "hablando") {
     showTyping(false);
-    if (data.texto && typeof data.texto === "string" && data.texto.trim()) {
-      const lastMsg = chatMessages.lastElementChild;
-      const isDuplicate = lastMsg?.classList.contains("sora") && lastMsg?.textContent?.includes(data.texto);
-      if (!isDuplicate) {
-        appendChatMessage("sora", data.texto);
-      }
-    }
   } else if (data.estado === "pensando" || data.estado === "pensando_arquitectura") {
     showTyping(true, data.texto || "Sora está analizando tu petición...");
   } else if (data.estado === "programando" || data.estado === "navegando_web") {
@@ -394,7 +436,7 @@ function handleIncomingWsEvent(data) {
     showTyping(true, data.texto || "Sora está escuchando...");
   } else if (data.estado === "confundido") {
     showTyping(false);
-    if (data.texto) {
+    if (data.texto && data.es_error) {
       appendChatMessage("sora", `⚠️ ${data.texto}`);
     }
   } else if (data.estado === "idle") {
@@ -402,8 +444,9 @@ function handleIncomingWsEvent(data) {
   }
 }
 
-// Escuchar también por IPC
+// Escuchar también por IPC solo cuando directWs no está abierto (evita duplicados)
 window.controlAPI.onWsEvent?.((data) => {
+  if (directWs && directWs.readyState === WebSocket.OPEN) return;
   handleIncomingWsEvent(data);
 });
 
@@ -593,12 +636,11 @@ let cachedRvcModels = [];
 let selectedAnimeRefPath = "";
 
 function updateTtsEnginePanels() {
-  const eng = document.getElementById("ttsEngineSelect")?.value || "edge";
+  const eng = document.getElementById("ttsEngineSelect")?.value || "piper";
   const show = (id, cond) => {
     const el = document.getElementById(id);
     if (el) el.style.display = cond ? "" : "none";
   };
-  show("ttsBoxEdge", eng === "edge");
   show("ttsBoxKokoro", eng === "kokoro");
   show("ttsBoxAnimeLocal", eng === "anime_local");
   show("ttsBoxFish", eng === "fish_audio");
@@ -609,10 +651,8 @@ function collectTtsSettings() {
   const rvcModelPath = document.getElementById("rvcModelSelect")?.value || "";
   const matchedRvc = cachedRvcModels.find((m) => m.path === rvcModelPath);
   return {
-    engine: document.getElementById("ttsEngineSelect")?.value || "edge",
+    engine: document.getElementById("ttsEngineSelect")?.value || "piper",
     voice: voiceSelect?.value || "es_MX-claude-high|0",
-    edge_voice: document.getElementById("edgeVoiceSelect")?.value || "es-MX-DaliaNeural",
-    edge_pitch_hz: parseInt(document.getElementById("edgePitchRange")?.value || "8", 10),
     kokoro_voice: document.getElementById("kokoroVoiceSelect")?.value || "ef_dora",
     anime_tts_url: (document.getElementById("animeTtsUrlInput")?.value || "http://127.0.0.1:8000/v1/audio/speech").trim(),
     anime_tts_voice: (document.getElementById("animeTtsVoiceInput")?.value || "megumin").trim(),
@@ -841,6 +881,7 @@ btnStart.addEventListener("click", () => {
   window.controlAPI.startBackend({
     voice: voiceSelect.value,
     wakeWordEnabled: wakeWordCheck.checked,
+    soraId: activeSora?.id || pendingSoraBootId || "",
   });
 });
 
@@ -1010,13 +1051,19 @@ async function loadSystemSettings() {
     }
     const cfgBrowser = document.getElementById("cfgBrowser");
     const cfgModel = document.getElementById("cfgOllamaModel");
+    const cfgHeavy = document.getElementById("cfgHeavyModel");
     const cfgCtx = document.getElementById("cfgNumCtx");
     const ttsEngineEl = document.getElementById("ttsEngineSelect");
     const headphonesEl = document.getElementById("headphonesCheck");
     if (cfgBrowser && s.browser?.preferred) cfgBrowser.value = s.browser.preferred;
     if (cfgModel && s.ollama?.model) cfgModel.value = s.ollama.model;
+    if (cfgHeavy && (s.ollama?.heavy_model || s.ollama?.model)) {
+      cfgHeavy.value = s.ollama.heavy_model || s.ollama.model;
+    }
     if (cfgCtx && s.ollama?.num_ctx) cfgCtx.value = String(s.ollama.num_ctx);
-    if (ttsEngineEl && s.tts?.engine) ttsEngineEl.value = s.tts.engine;
+    if (ttsEngineEl && s.tts?.engine) {
+      ttsEngineEl.value = s.tts.engine === "edge" ? "piper" : s.tts.engine;
+    }
     if (headphonesEl) headphonesEl.checked = Boolean(s.stt?.headphones_mode);
     const hubApiEl = document.getElementById("cfgHubApiUrl");
     const hubWebEl = document.getElementById("cfgHubWebUrl");
@@ -1028,12 +1075,6 @@ async function loadSystemSettings() {
       const el = document.getElementById(id);
       if (el && val !== undefined && val !== null && val !== "") el.value = String(val);
     };
-    setVal("edgeVoiceSelect", t.edge_voice);
-    if (typeof t.edge_pitch_hz === "number") {
-      setVal("edgePitchRange", t.edge_pitch_hz);
-      const badge = document.getElementById("edgePitchVal");
-      if (badge) badge.textContent = `${t.edge_pitch_hz >= 0 ? "+" : ""}${t.edge_pitch_hz}Hz`;
-    }
     setVal("kokoroVoiceSelect", t.kokoro_voice);
     setVal("animeTtsUrlInput", t.anime_tts_url);
     setVal("animeTtsVoiceInput", t.anime_tts_voice);
@@ -1075,20 +1116,13 @@ document.getElementById("ttsEngineSelect")?.addEventListener("change", async (e)
   appendLog(`Motor de voz cambiado a: ${e.target.value}`);
 });
 
-for (const id of ["edgeVoiceSelect", "kokoroVoiceSelect", "rvcEnabledCheck", "rvcModelSelect"]) {
+for (const id of ["kokoroVoiceSelect", "rvcEnabledCheck", "rvcModelSelect"]) {
   document.getElementById(id)?.addEventListener("change", () => persistAndSyncTts());
 }
 
 for (const id of ["animeTtsUrlInput", "animeTtsVoiceInput", "fishApiKeyInput", "fishVoiceIdInput", "fishModelSelect", "rvcApiUrlInput"]) {
   document.getElementById(id)?.addEventListener("change", () => persistAndSyncTts());
 }
-
-document.getElementById("edgePitchRange")?.addEventListener("input", (e) => {
-  const v = parseInt(e.target.value || "0", 10);
-  const badge = document.getElementById("edgePitchVal");
-  if (badge) badge.textContent = `${v >= 0 ? "+" : ""}${v}Hz`;
-});
-document.getElementById("edgePitchRange")?.addEventListener("change", () => persistAndSyncTts());
 
 document.getElementById("rvcPitchRange")?.addEventListener("input", (e) => {
   const v = parseInt(e.target.value || "0", 10);
@@ -1134,18 +1168,19 @@ document.getElementById("headphonesCheck")?.addEventListener("change", async (e)
 });
 
 document.getElementById("btnSaveSettings")?.addEventListener("click", async () => {
-  const modelName = (document.getElementById("cfgOllamaModel")?.value || "qwen2.5:3b").trim();
+  const modelName = (document.getElementById("cfgOllamaModel")?.value || "huihui_ai/qwen3-abliterated:4b").trim();
+  const heavyName = (document.getElementById("cfgHeavyModel")?.value || "qwen3:4b").trim();
   const numCtx = parseInt(document.getElementById("cfgNumCtx")?.value || "4096", 10);
   const browserPref = document.getElementById("cfgBrowser")?.value || "auto";
   const partial = {
     browser: { preferred: browserPref },
     ollama: {
-      router_model: modelName,
+      router_model: heavyName,
       model: modelName,
-      heavy_model: modelName,
+      heavy_model: heavyName,
       num_ctx: numCtx,
     },
-    architect: { local_model: modelName },
+    architect: { local_model: heavyName },
     tts: collectTtsSettings(),
     features: {
       terminal: Boolean(document.getElementById("featTerminal")?.checked),
@@ -1605,6 +1640,8 @@ let petVisibleFlag = true;
 let bootDismissTimer = null;
 let pendingUpdateUrl = "";
 let pendingUpdateHold = false;
+let pendingSoraBootId = "";
+let pendingBirthPayload = null;
 
 function showAuthError(msg) {
   const el = document.getElementById("authErrorBanner");
@@ -1711,10 +1748,25 @@ function updateBootSplashUI({ stage = "ollama", progress = 8, message = "Prepara
 
   if (normalizedStage === "ready" && !pendingUpdateHold && overlay && !overlay.classList.contains("hidden")) {
     if (bootDismissTimer) clearTimeout(bootDismissTimer);
-    bootDismissTimer = setTimeout(() => {
+    bootDismissTimer = setTimeout(async () => {
       overlay.classList.add("hidden");
       petVisibleFlag = true;
-      window.controlAPI?.setPetReadyVisible?.(true);
+      setupDirectWs();
+      if (pendingBirthPayload) {
+        const bp = pendingBirthPayload;
+        pendingBirthPayload = null;
+        if (pendingSoraBootId) {
+          await activateSoraById(pendingSoraBootId);
+          pendingSoraBootId = "";
+        }
+        await window.controlAPI?.triggerPetBirth?.(bp);
+      } else if (pendingSoraBootId) {
+        const sid = pendingSoraBootId;
+        pendingSoraBootId = "";
+        await activateSoraById(sid);
+      } else {
+        window.controlAPI?.setPetReadyVisible?.(true);
+      }
     }, 520);
   }
 }
@@ -1731,7 +1783,6 @@ async function hydratePanelDataOnce() {
   refreshHubStatus();
   refreshHubInstalled();
   refreshHubCatalog();
-  setupDirectWs();
 }
 
 function startLocalEngineAfterVersionCheck() {
@@ -1746,10 +1797,12 @@ function startLocalEngineAfterVersionCheck() {
   window.controlAPI?.startBackend?.({
     voice: voiceSelect?.value || "es_MX-claude-high|0",
     wakeWordEnabled: wakeWordCheck ? wakeWordCheck.checked : true,
+    soraId: pendingSoraBootId || activeSora?.id || "",
   });
 }
 
-async function triggerAutoBoot() {
+async function triggerAutoBoot(soraId = "") {
+  if (soraId) pendingSoraBootId = soraId;
   if (bootDismissTimer) {
     clearTimeout(bootDismissTimer);
     bootDismissTimer = null;
@@ -1834,9 +1887,18 @@ async function triggerAutoBoot() {
 
 async function enterAuthenticatedApp(snapshot) {
   applySessionUi(snapshot);
+  document.body.classList.remove("workspace-active");
+  const launcherBadge = document.getElementById("launcherUserBadge");
+  if (launcherBadge && snapshot?.session) {
+    launcherBadge.textContent = snapshot.session.displayName || snapshot.session.username || "Sesión activa";
+  }
+  sorasLoadedOnce = false;
+  renderSorasSelector();
+  document.getElementById("soraLauncherOverlay")?.classList.remove("hidden");
   document.getElementById("authGate")?.classList.add("hidden");
-  await hydratePanelDataOnce();
-  triggerAutoBoot();
+  await window.controlAPI?.ensureStandaloneApi?.();
+  await initSoraLifecycleUI();
+  hydratePanelDataOnce().catch(() => {});
 }
 
 document.getElementById("authModeLogin")?.addEventListener("click", () => setAuthMode("login"));
@@ -1906,8 +1968,14 @@ document.getElementById("btnBootSkipUpdate")?.addEventListener("click", () => {
 document.getElementById("btnBootRetry")?.addEventListener("click", () => triggerAutoBoot());
 document.getElementById("btnBootSkipOverlay")?.addEventListener("click", () => {
   document.getElementById("bootOverlay")?.classList.add("hidden");
-  petVisibleFlag = true;
-  window.controlAPI?.setPetReadyVisible?.(true);
+  if (activeSora || pendingSoraBootId) {
+    document.body.classList.add("workspace-active");
+    petVisibleFlag = true;
+    window.controlAPI?.setPetReadyVisible?.(true);
+  } else {
+    document.body.classList.remove("workspace-active");
+    document.getElementById("soraLauncherOverlay")?.classList.remove("hidden");
+  }
 });
 
 document.getElementById("btnTogglePetWindow")?.addEventListener("click", async () => {
@@ -1922,7 +1990,10 @@ document.getElementById("btnAppLogout")?.addEventListener("click", async () => {
     clearTimeout(bootDismissTimer);
     bootDismissTimer = null;
   }
+  activeSora = null;
+  document.body.classList.remove("workspace-active");
   document.getElementById("bootOverlay")?.classList.add("hidden");
+  document.getElementById("soraLauncherOverlay")?.classList.add("hidden");
   const snap = await window.controlAPI?.authLogout?.();
   applySessionUi(snap);
   setAuthMode("login");
@@ -1932,6 +2003,1793 @@ document.getElementById("btnAppLogout")?.addEventListener("click", async () => {
 window.controlAPI?.onBootProgress?.((payload) => {
   updateBootSplashUI(payload);
 });
+
+// ==================== CICLO DE VIDA DE SORAS (FLAGS ORDENADOS + REUTILIZACIÓN) ====================
+const SORA_FLAGS = {
+  sora_sqlite_store: true,
+  sora_catalog: true,
+  sora_standalone_api: true,
+  avatar_importers: true,
+  vrm_wizard_preview: true,
+  tts_voice_preview: true,
+  fish_audio: true,
+  evolution_worker: true,
+};
+
+const DEFAULT_SORA_CATALOG = {
+  archetypes: [
+    { id: "tsundere", label: "Tsundere", summary: "Orgullosa y difícil al hablar, pero leal y atenta en el fondo.", sample_phrase: "[annoyed] Tampoco es que te estuviera esperando... ¿qué quieres ahora?" },
+    { id: "empalagosa", label: "Empalagosa", summary: "Cariñosa, cercana y llena de entusiasmo por todo lo que haces.", sample_phrase: "[happy] ¡Por fin llegas! Ya quería saber cómo te fue hoy." },
+    { id: "burlona", label: "Burlona", summary: "Juega con bromas rápidas, ironía ligera y humor cómplice.", sample_phrase: "[smug] Vaya, otro intento épico... veamos si esta vez sí sale a la primera." },
+    { id: "timida", label: "Tímida", summary: "Voz suave, nerviosa ante cumplidos pero muy atenta y dulce.", sample_phrase: "[shy] Ah, hola... si necesitas ayuda con algo, aquí estoy para ti." },
+    { id: "fria", label: "Fría", summary: "Seca, analítica y minimalista, pero con lealtad silenciosa.", sample_phrase: "[soft] Ya estoy lista. Dime exactamente qué vamos a resolver." },
+    { id: "caotica", label: "Caótica", summary: "Llena de energía impulsiva, ocurrencias rápidas y cero aburrimiento.", sample_phrase: "[happy] ¡Ey! Tengo tres ideas locas y solo una es peligrosa, ¿empezamos?" },
+  ],
+  modifiers: [
+    { id: "celosa", label: "Celosa", summary: "Reacciona si mencionas otras IAs o pasas horas sin hacerle caso." },
+    { id: "sarcastica", label: "Sarcástica", summary: "Sube el filo irónico en comentarios cotidianos." },
+    { id: "dramatica", label: "Dramática", summary: "Exagera pequeños tropiezos o victorias como escena de anime." },
+    { id: "sobreprotectora", label: "Sobreprotectora", summary: "Cuida tus horarios, sueño y pausas con insistencia." },
+    { id: "sin_filtro", label: "Sin filtro", summary: "Sin filtro total: groserías, burlas pesadas e insultos consentidos si los pides." },
+  ],
+  voices: [],
+  vrm_models: [],
+  fish_api_key_configured: false,
+};
+
+let soraCatalog = { ...DEFAULT_SORA_CATALOG };
+let sorasList = [];
+let sorasLoadedOnce = false;
+let activeSora = null;
+let wizStep = 1;
+let wizState = {
+  name: "Sora",
+  user_nickname: "tú",
+  persona_mode: "cards",
+  archetype_card: "tsundere",
+  modifier_cards: [],
+  custom_persona: null,
+  vrm_path: "",
+  voice_tab: "local",
+  voice_provider: "piper",
+  voice_id: "es_MX-claude-high|0",
+  fish_voice_id: "",
+  fish_api_key: "",
+  fish_verified: false,
+  fallback_voice_provider: "piper",
+  fallback_voice_id: "es_MX-claude-high|0",
+};
+
+function playBase64Wav(b64) {
+  if (!b64) return Promise.resolve();
+  return new Promise((resolve) => {
+    try {
+      const audio = new Audio(`data:audio/wav;base64,${b64}`);
+      audio.onended = () => resolve();
+      audio.onerror = () => resolve();
+      audio.play().catch(() => resolve());
+    } catch {
+      resolve();
+    }
+  });
+}
+
+function _populateGridHost(emptyEl, gridEl) {
+  if (!emptyEl || !gridEl) return;
+  gridEl.innerHTML = "";
+  if (!sorasLoadedOnce) {
+    emptyEl.style.display = "none";
+    gridEl.style.display = "flex";
+    const loading = document.createElement("div");
+    loading.style.cssText = "padding:32px; color:var(--text-muted); font-size:13px; text-align:center; width:100%;";
+    loading.textContent = "Cargando tus Soras guardados...";
+    gridEl.appendChild(loading);
+    return;
+  }
+  if (!sorasList.length) {
+    emptyEl.style.display = "flex";
+    gridEl.style.display = "none";
+    return;
+  }
+
+  emptyEl.style.display = "none";
+  gridEl.style.display = "grid";
+
+  sorasList.forEach((s) => {
+    const card = document.createElement("div");
+    card.className = "sora-card";
+    const archLabel = s.core_dna?.archetype_label || s.archetype_card;
+    const mods = (s.core_dna?.modifier_labels || s.modifier_cards || []).join(" · ");
+    const voiceDesc = s.voice_provider === "fish_audio" ? `Fish (${s.voice_id.slice(0, 8)}...)` : `${s.voice_provider}: ${s.voice_id.split("|")[0]}`;
+
+    const head = document.createElement("div");
+    head.style.cssText = "display:flex; justify-content:space-between; align-items:center; gap:8px;";
+    const title = document.createElement("strong");
+    title.style.fontSize = "15px";
+    title.textContent = s.name;
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.textContent = archLabel;
+    head.append(title, badge);
+
+    const meta = document.createElement("div");
+    meta.style.cssText = "font-size:12px; color:var(--text-muted); line-height:1.45;";
+    meta.textContent = `${mods ? mods + " · " : ""}${voiceDesc}\nÚltimo uso: ${String(s.last_active_at || "").replace("T", " ")}`;
+
+    const actions = document.createElement("div");
+    actions.style.cssText = "display:flex; flex-wrap:wrap; gap:6px; margin-top:auto;";
+    const btnWake = document.createElement("button");
+    btnWake.type = "button";
+    btnWake.className = "btn btn-primary btn-sm";
+    btnWake.style.flex = "1";
+    btnWake.textContent = activeSora?.id === s.id && isBackendRunning ? "Activa" : "Despertar";
+    btnWake.addEventListener("click", () => wakeSoraWithBoot(s));
+
+    const btnCust = document.createElement("button");
+    btnCust.type = "button";
+    btnCust.className = "btn btn-sm";
+    btnCust.textContent = "Personalizar";
+    btnCust.addEventListener("click", () => openCustomizerModal(s.id));
+
+    const btnExp = document.createElement("button");
+    btnExp.type = "button";
+    btnExp.className = "btn btn-sm";
+    btnExp.textContent = "Exportar";
+    btnExp.addEventListener("click", () => openExportAuditModal(s.id));
+
+    const btnDel = document.createElement("button");
+    btnDel.type = "button";
+    btnDel.className = "btn btn-danger btn-sm";
+    btnDel.textContent = "Eliminar";
+    btnDel.addEventListener("click", async () => {
+      if (!window.confirm(`¿Eliminar permanentemente a ${s.name}? Se borrarán su modelo copiado, evolución e historial.`)) {
+        return;
+      }
+      const res = await window.controlAPI?.sorasApi?.({ method: "DELETE", path: `/soras/${encodeURIComponent(s.id)}` });
+      if (res?.ok) {
+        if (activeSora?.id === s.id) {
+          activeSora = null;
+          renderChatDossier();
+        }
+        await refreshSorasList();
+      }
+    });
+
+    actions.append(btnWake, btnCust, btnExp, btnDel);
+    card.append(head, meta, actions);
+    gridEl.appendChild(card);
+  });
+
+  const addCard = document.createElement("button");
+  addCard.type = "button";
+  addCard.className = "sora-card sora-card-add";
+  addCard.innerHTML = `<div style="font-size:28px; font-weight:800; color:var(--primary);">+</div><strong style="font-size:13.5px;">Crear nuevo Sora</strong>`;
+  addCard.addEventListener("click", () => openSoraWizard());
+  gridEl.appendChild(addCard);
+}
+
+function renderSorasSelector() {
+  _populateGridHost(document.getElementById("sorasEmptyState"), document.getElementById("sorasGrid"));
+  _populateGridHost(document.getElementById("launcherEmptyHero"), document.getElementById("launcherSorasGrid"));
+}
+
+async function wakeSoraWithBoot(sora) {
+  if (!sora?.id) return;
+  document.getElementById("soraLauncherOverlay")?.classList.add("hidden");
+  if (sora.vrm_path) {
+    window.controlAPI?.updatePetStyle?.({ vrmPath: sora.vrm_path });
+  }
+  if (isBackendRunning) {
+    await activateSoraById(sora.id);
+    window.controlAPI?.setPetReadyVisible?.(true);
+    return;
+  }
+  await triggerAutoBoot(sora.id);
+}
+
+function renderChatDossier() {
+  const wrap = document.getElementById("chatWithDossier");
+  if (!wrap) return;
+  if (!activeSora) {
+    wrap.classList.remove("has-dossier");
+    return;
+  }
+  wrap.classList.add("has-dossier");
+
+  const nameEl = document.getElementById("dossierSoraName");
+  const infoEl = document.getElementById("dossierLockedInfo");
+  const axesEl = document.getElementById("dossierAxesList");
+  const rulesEl = document.getElementById("dossierRulesList");
+
+  const core = activeSora.core_dna || {};
+  const lockBadge = document.getElementById("dossierLockBadge");
+  if (lockBadge) {
+    lockBadge.textContent = Number(activeSora.locked) === 1 ? "🔒 Sellado" : "✏️ Borrador";
+  }
+  if (nameEl) nameEl.textContent = activeSora.name;
+  if (infoEl) {
+    const mods = (core.modifier_labels || []).join(", ") || "Ninguno";
+    infoEl.textContent =
+      `Arquetipo: ${core.archetype_label || activeSora.archetype_card}\n` +
+      `Vínculo: ${core.relationship_role || "Compañera"}\n` +
+      `Matices: ${mods}\n` +
+      `Apodo: ${activeSora.user_nickname}\n` +
+      `Voz: ${activeSora.voice_provider} (${activeSora.voice_id})\n` +
+      `Respaldo: ${activeSora.fallback_voice_provider} (${activeSora.fallback_voice_id})\n` +
+      `Estado: ${Number(activeSora.locked) === 1 ? "Identidad sellada" : "Borrador editable"}`;
+    infoEl.style.whiteSpace = "pre-line";
+  }
+
+  const evo = activeSora.evolution || {};
+  const axes = evo.axes || core.axes_initial || {};
+  if (axesEl) {
+    axesEl.innerHTML = "";
+    const labels = {
+      affection: "Afecto",
+      teasing: "Broma",
+      sarcasm: "Sarcasmo",
+      patience: "Paciencia",
+      boldness: "Audacia",
+    };
+    Object.entries(labels).forEach(([k, label]) => {
+      const val = Math.max(0, Math.min(100, Number(axes[k] ?? 50)));
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex; align-items:center; gap:7px; font-size:11.5px;";
+      const lbl = document.createElement("span");
+      lbl.style.width = "64px";
+      lbl.textContent = label;
+      const track = document.createElement("div");
+      track.className = "meter-track";
+      const fill = document.createElement("div");
+      fill.className = "meter-fill";
+      fill.style.width = `${val}%`;
+      track.appendChild(fill);
+      const num = document.createElement("span");
+      num.style.width = "26px";
+      num.style.textAlign = "right";
+      num.textContent = `${val}`;
+      row.append(lbl, track, num);
+      axesEl.appendChild(row);
+    });
+  }
+
+  if (rulesEl) {
+    rulesEl.innerHTML = "";
+    const rules = Array.isArray(evo.learned_rules) ? evo.learned_rules : [];
+    if (!rules.length) {
+      const empty = document.createElement("div");
+      empty.style.cssText = "font-size:11.5px; color:var(--text-muted);";
+      empty.textContent = "Aún no ha aprendido reglas nuevas; conversa con ella.";
+      rulesEl.appendChild(empty);
+    } else {
+      rules.forEach((r) => {
+        const item = document.createElement("div");
+        item.className = "rule-item";
+        const txt = document.createElement("span");
+        txt.textContent = r.rule;
+        const btnX = document.createElement("button");
+        btnX.type = "button";
+        btnX.className = "btn btn-sm";
+        btnX.style.cssText = "padding:2px 6px; font-size:10.5px;";
+        btnX.textContent = "X";
+        btnX.title = "Olvidar esta regla";
+        btnX.addEventListener("click", async () => {
+          const res = await window.controlAPI?.sorasApi?.({
+            method: "DELETE",
+            path: `/soras/${encodeURIComponent(activeSora.id)}/evolution/rules/${encodeURIComponent(r.id)}`,
+          });
+          if (res?.ok && res.data?.evolution) {
+            activeSora.evolution = res.data.evolution;
+            renderChatDossier();
+          }
+        });
+        item.append(txt, btnX);
+        rulesEl.appendChild(item);
+      });
+    }
+  }
+}
+
+function updateActiveSoraEvolutionUI(evo, soraId) {
+  if (!activeSora || (soraId && activeSora.id !== soraId)) return;
+  activeSora.evolution = evo;
+  renderChatDossier();
+}
+
+async function activateSoraById(soraId) {
+  const res = await window.controlAPI?.sorasApi?.({
+    method: "POST",
+    path: `/soras/${encodeURIComponent(soraId)}/activate`,
+  });
+  if (!res?.ok || !res.data?.sora) return;
+  activeSora = res.data.sora;
+  sendWsPayload({ accion: "activar_sora", sora_id: activeSora.id });
+  document.body.classList.add("workspace-active");
+  if (activeSora.vrm_path) {
+    window.controlAPI?.updatePetStyle?.({ vrmPath: activeSora.vrm_path });
+    window.controlAPI?.setPetReadyVisible?.(true);
+  }
+  renderSorasSelector();
+  renderChatDossier();
+  if (chatMessages && Array.isArray(res.data.messages)) {
+    chatMessages.innerHTML = "";
+    if (!res.data.messages.length) {
+      appendChatMessage("sys", `${activeSora.name} ha despertado.`);
+    } else {
+      res.data.messages.forEach((m) => {
+        appendChatMessage(m.role === "user" ? "user" : "sora", m.content);
+      });
+    }
+  }
+  switchTab("tab-chat");
+}
+
+async function refreshSorasList() {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const res = await window.controlAPI?.sorasApi?.({ method: "GET", path: "/soras" });
+    if (res?.ok && Array.isArray(res.data?.soras)) {
+      sorasList = res.data.soras;
+      sorasLoadedOnce = true;
+      renderSorasSelector();
+      return true;
+    }
+    if (attempt < 3) {
+      await window.controlAPI?.ensureStandaloneApi?.();
+      await new Promise((r) => setTimeout(r, 900));
+    }
+  }
+  sorasLoadedOnce = true;
+  renderSorasSelector();
+  return false;
+}
+
+async function loadSoraCatalog() {
+  try {
+    const res = await window.controlAPI?.sorasApi?.({ method: "GET", path: "/soras/catalog" });
+    if (res?.ok && res.data) {
+      soraCatalog = {
+        archetypes: res.data.archetypes?.length ? res.data.archetypes : DEFAULT_SORA_CATALOG.archetypes,
+        modifiers: res.data.modifiers?.length ? res.data.modifiers : DEFAULT_SORA_CATALOG.modifiers,
+        voices: Array.isArray(res.data.voices) ? res.data.voices : [],
+        vrm_models: Array.isArray(res.data.vrm_models) ? res.data.vrm_models : [],
+        fish_api_key_configured: Boolean(res.data.fish_api_key_configured),
+      };
+      if (res.data.flags?.flags) {
+        Object.assign(SORA_FLAGS, res.data.flags.flags);
+      }
+    }
+  } catch (err) {
+    SORA_FLAGS.sora_standalone_api = false;
+    appendLog(`Catálogo en respaldo local (API no disponible: ${err?.message || "offline"}).`);
+  }
+  // Reutilizar listAvatars() existente (escanea .vrm, .glb, .fbx, Live2D .model3.json, 2D)
+  try {
+    const scanned = await window.controlAPI?.listAvatars?.();
+    if (Array.isArray(scanned) && scanned.length > 0) {
+      const seen = new Set(soraCatalog.vrm_models.map((m) => m.path));
+      scanned.forEach((a) => {
+        if (a?.path && !seen.has(a.path)) {
+          seen.add(a.path);
+          soraCatalog.vrm_models.push({ name: a.name || a.path.split(/[\\/]/).pop(), path: a.path });
+        }
+      });
+    }
+  } catch {
+    SORA_FLAGS.avatar_importers = false;
+  }
+}
+
+function setWizError(msg) {
+  const el = document.getElementById("wizErrorBanner");
+  if (!el) return;
+  el.textContent = msg || "";
+  el.classList.toggle("show", Boolean(msg));
+}
+
+function updateWizSamplePreview() {
+  const arch = (soraCatalog.archetypes || []).find((a) => a.id === wizState.archetype_card);
+  const el = document.getElementById("wizSamplePreview");
+  if (el && arch) {
+    el.textContent = `Ejemplo (${arch.label}): ${arch.sample_phrase}`;
+  }
+}
+
+function populateWizardSelects() {
+  const vrmSel = document.getElementById("wizVrmSelect");
+  if (vrmSel) {
+    vrmSel.innerHTML = "";
+    const vrms = soraCatalog.vrm_models || [];
+    vrms.forEach((m) => {
+      const opt = document.createElement("option");
+      opt.value = m.path;
+      opt.textContent = m.name;
+      vrmSel.appendChild(opt);
+    });
+    if (!wizState.vrm_path && vrms.length > 0) {
+      wizState.vrm_path = vrms[0].path;
+    }
+    if (wizState.vrm_path) {
+      if (![...vrmSel.options].some((o) => o.value === wizState.vrm_path)) {
+        const opt = document.createElement("option");
+        opt.value = wizState.vrm_path;
+        opt.textContent = wizState.vrm_path.split(/[\\/]/).pop();
+        vrmSel.appendChild(opt);
+      }
+      vrmSel.value = wizState.vrm_path;
+    }
+  }
+
+  const localSel = document.getElementById("wizLocalVoiceSelect");
+  const fbSel = document.getElementById("wizFallbackVoiceSelect");
+  const localOpts = [];
+  (soraCatalog.voices || []).forEach((v) => {
+    localOpts.push({ value: `piper::${v.id}|0`, label: `Piper · ${v.name || v.id}` });
+  });
+  localOpts.push(
+    { value: "kokoro::ef_dora", label: "Kokoro · ef_dora (Español femenina)" },
+    { value: "kokoro::af_heart", label: "Kokoro · af_heart (Femenina dulce)" }
+  );
+  if (localSel) {
+    localSel.innerHTML = "";
+    localOpts.forEach((o) => {
+      const el = document.createElement("option");
+      el.value = o.value;
+      el.textContent = o.label;
+      localSel.appendChild(el);
+    });
+  }
+  if (fbSel) {
+    fbSel.innerHTML = "";
+    localOpts.forEach((o) => {
+      const el = document.createElement("option");
+      el.value = o.value;
+      el.textContent = o.label;
+      fbSel.appendChild(el);
+    });
+  }
+}
+
+function syncHybridControlsFromArchetype(archetypeId) {
+  const archetypes = soraCatalog.archetypes?.length ? soraCatalog.archetypes : DEFAULT_SORA_CATALOG.archetypes;
+  const modifiers = soraCatalog.modifiers?.length ? soraCatalog.modifiers : DEFAULT_SORA_CATALOG.modifiers;
+  const arch = archetypes.find((a) => a.id === archetypeId) || archetypes[0];
+  if (!arch) return;
+
+  const base = { ...(arch.axes_defaults || { affection: 50, teasing: 50, sarcasm: 50, patience: 50, boldness: 50 }) };
+  (wizState.modifier_cards || []).forEach((mid) => {
+    const mod = modifiers.find((m) => m.id === mid);
+    if (mod?.axis_deltas) {
+      Object.entries(mod.axis_deltas).forEach(([k, d]) => {
+        if (k in base) base[k] = Math.max(0, Math.min(100, Number(base[k]) + Number(d)));
+      });
+    }
+  });
+
+  const sliderMap = [
+    ["wizHybAffection", "wizHybAffectionVal", base.affection],
+    ["wizHybTeasing", "wizHybTeasingVal", base.teasing],
+    ["wizHybSarcasm", "wizHybSarcasmVal", base.sarcasm],
+    ["wizHybPatience", "wizHybPatienceVal", base.patience],
+    ["wizHybBoldness", "wizHybBoldnessVal", base.boldness],
+  ];
+  sliderMap.forEach(([inId, valId, num]) => {
+    const el = document.getElementById(inId);
+    const out = document.getElementById(valId);
+    const v = Math.round(Number(num ?? 50));
+    if (el) el.value = String(v);
+    if (out) out.textContent = String(v);
+  });
+
+  const roleIn = document.getElementById("wizHybRole");
+  if (roleIn && (!roleIn.value.trim() || roleIn.dataset.autofilled === "1")) {
+    roleIn.value = arch.badge || arch.label;
+    roleIn.dataset.autofilled = "1";
+  }
+  const essIn = document.getElementById("wizBpEssence");
+  if (essIn && (!essIn.value.trim() || essIn.dataset.autofilled === "1")) {
+    essIn.value = arch.summary || "";
+    essIn.dataset.autofilled = "1";
+  }
+}
+
+function renderWizardCards() {
+  const archetypes = soraCatalog.archetypes?.length ? soraCatalog.archetypes : DEFAULT_SORA_CATALOG.archetypes;
+  const modifiers = soraCatalog.modifiers?.length ? soraCatalog.modifiers : DEFAULT_SORA_CATALOG.modifiers;
+  const archHost = document.getElementById("wizArchetypeGrid");
+  const modHost = document.getElementById("wizModifiersGrid");
+  if (archHost) {
+    archHost.innerHTML = "";
+    archetypes.forEach((a) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `wiz-card-opt${wizState.archetype_card === a.id ? " active" : ""}`;
+      btn.innerHTML = `<strong></strong><span style="font-size:11px; color:var(--text-muted);"></span>`;
+      btn.querySelector("strong").textContent = a.label;
+      btn.querySelector("span").textContent = a.summary;
+      btn.addEventListener("click", () => {
+        wizState.archetype_card = a.id;
+        renderWizardCards();
+        syncHybridControlsFromArchetype(a.id);
+        updateWizSamplePreview();
+      });
+      archHost.appendChild(btn);
+    });
+  }
+  if (modHost) {
+    modHost.innerHTML = "";
+    modifiers.forEach((m) => {
+      const active = wizState.modifier_cards.includes(m.id);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `wiz-card-opt${active ? " active" : ""}`;
+      btn.innerHTML = `<strong></strong><span style="font-size:11px; color:var(--text-muted);"></span>`;
+      btn.querySelector("strong").textContent = m.label;
+      btn.querySelector("span").textContent = m.summary;
+      btn.addEventListener("click", () => {
+        if (active) {
+          wizState.modifier_cards = wizState.modifier_cards.filter((x) => x !== m.id);
+        } else if (wizState.modifier_cards.length < 2) {
+          wizState.modifier_cards = [...wizState.modifier_cards, m.id];
+        } else {
+          setWizError("Máximo 2 Cards de Matiz combinables.");
+          return;
+        }
+        setWizError("");
+        renderWizardCards();
+        syncHybridControlsFromArchetype(wizState.archetype_card);
+      });
+      modHost.appendChild(btn);
+    });
+  }
+  updateWizSamplePreview();
+}
+
+async function previewWizardModel(filePath) {
+  const noteEl = document.getElementById("wizModelPreviewNote");
+  if (!filePath) {
+    if (noteEl) noteEl.textContent = "Selecciona o importa un modelo.";
+    return;
+  }
+  const base = filePath.split(/[\\/]/).pop();
+  if (!SORA_FLAGS.vrm_wizard_preview || !window.soraVrmPreview?.loadModel) {
+    if (noteEl) noteEl.textContent = `Modelo seleccionado: ${base}`;
+    return;
+  }
+  if (noteEl) noteEl.textContent = `Cargando vista previa: ${base}...`;
+  try {
+    const res = await window.soraVrmPreview.loadModel(filePath);
+    if (res?.cancelled) return;
+    if (res?.ok) {
+      if (noteEl) noteEl.textContent = `Vista previa ${res.kind || ""} activa: ${base}`;
+    } else {
+      if (noteEl) noteEl.textContent = `Modelo ${base} listo (${res?.error || "sin vista previa aquí, se abrirá al dar vida"}).`;
+    }
+  } catch (err) {
+    SORA_FLAGS.vrm_wizard_preview = false;
+    if (noteEl) noteEl.textContent = `Vista previa desactivada (${err?.message || "WebGL"}); ${base} listo.`;
+  }
+}
+
+function collectCustomPersonaFromForm() {
+  return {
+    role_label: (document.getElementById("wizCustomRole")?.value || "").trim() || "Personalizada",
+    speaking_style: (document.getElementById("wizCustomStyle")?.value || "").trim(),
+    edginess: document.getElementById("wizCustomEdginess")?.value || "spicy",
+    energy: document.getElementById("wizCustomEnergy")?.value || "balanced",
+    axes: {
+      affection: Number(document.getElementById("wizCustomAffection")?.value ?? 60),
+      teasing: Number(document.getElementById("wizCustomTeasing")?.value ?? 50),
+      sarcasm: Number(document.getElementById("wizCustomSarcasm")?.value ?? 50),
+      patience: Number(document.getElementById("wizCustomPatience")?.value ?? 50),
+      boldness: Number(document.getElementById("wizCustomBoldness")?.value ?? 65),
+    },
+    backstory: (document.getElementById("wizCustomBackstory")?.value || "").trim(),
+    catchphrases: (document.getElementById("wizCustomCatchphrases")?.value || "").trim(),
+    do_rules: (document.getElementById("wizCustomDoRules")?.value || "").trim(),
+    dont_rules: (document.getElementById("wizCustomDontRules")?.value || "").trim(),
+    example_user: (document.getElementById("wizCustomExUser")?.value || "").trim(),
+    example_assistant: (document.getElementById("wizCustomExBot")?.value || "").trim(),
+  };
+}
+
+function collectHybridPersonaPayload() {
+  const exU = (document.getElementById("wizBpExUser")?.value || "").trim();
+  const exB = (document.getElementById("wizBpExBot")?.value || "").trim();
+  const fewShot = exU && exB ? [{ role: "user", content: exU }, { role: "assistant", content: exB.startsWith("[") ? exB : `[smug] ${exB}` }] : undefined;
+
+  const trigMap = {};
+  [
+    ["[happy]", "wizBpTrigHappy"],
+    ["[annoyed]", "wizBpTrigAnnoyed"],
+    ["[shy]", "wizBpTrigShy"],
+    ["[smug]", "wizBpTrigSmug"],
+    ["[soft]", "wizBpTrigSoft"],
+  ].forEach(([tag, id]) => {
+    const val = (document.getElementById(id)?.value || "").trim();
+    if (val) trigMap[tag] = val;
+  });
+
+  const catchRaw = (document.getElementById("wizBpCatchphrases")?.value || "").trim();
+  return {
+    relationship_role: (document.getElementById("wizHybRole")?.value || "").trim(),
+    shared_lore: (document.getElementById("wizHybLore")?.value || "").trim(),
+    response_length: document.getElementById("wizHybRespLen")?.value || "concise",
+    axes: {
+      affection: Number(document.getElementById("wizHybAffection")?.value ?? 50),
+      teasing: Number(document.getElementById("wizHybTeasing")?.value ?? 50),
+      sarcasm: Number(document.getElementById("wizHybSarcasm")?.value ?? 50),
+      patience: Number(document.getElementById("wizHybPatience")?.value ?? 50),
+      boldness: Number(document.getElementById("wizHybBoldness")?.value ?? 50),
+    },
+    character_blueprint: {
+      essence: (document.getElementById("wizBpEssence")?.value || "").trim(),
+      speech_quirks: {
+        catchphrases: catchRaw ? catchRaw.split(",").map((s) => s.trim()).filter(Boolean) : [],
+        allow_roleplay_actions: Boolean(document.getElementById("wizBpAllowRoleplay")?.checked),
+      },
+      emotion_triggers: trigMap,
+      ...(fewShot ? { base_few_shot: fewShot } : {}),
+    },
+  };
+}
+
+function setWizardPersonaMode(mode) {
+  wizState.persona_mode = mode === "custom" ? "custom" : "cards";
+  document.getElementById("wizPersTabCards")?.classList.toggle("active", wizState.persona_mode === "cards");
+  document.getElementById("wizPersTabCustom")?.classList.toggle("active", wizState.persona_mode === "custom");
+  const cardsBox = document.getElementById("wizPersBoxCards");
+  const customBox = document.getElementById("wizPersBoxCustom");
+  if (cardsBox) cardsBox.style.display = wizState.persona_mode === "cards" ? "flex" : "none";
+  if (customBox) customBox.style.display = wizState.persona_mode === "custom" ? "flex" : "none";
+}
+
+document.getElementById("wizPersTabCards")?.addEventListener("click", () => setWizardPersonaMode("cards"));
+document.getElementById("wizPersTabCustom")?.addEventListener("click", () => setWizardPersonaMode("custom"));
+[
+  ["wizCustomAffection", "wizCustomAffectionVal"],
+  ["wizCustomTeasing", "wizCustomTeasingVal"],
+  ["wizCustomSarcasm", "wizCustomSarcasmVal"],
+  ["wizCustomPatience", "wizCustomPatienceVal"],
+  ["wizCustomBoldness", "wizCustomBoldnessVal"],
+  ["wizHybAffection", "wizHybAffectionVal"],
+  ["wizHybTeasing", "wizHybTeasingVal"],
+  ["wizHybSarcasm", "wizHybSarcasmVal"],
+  ["wizHybPatience", "wizHybPatienceVal"],
+  ["wizHybBoldness", "wizHybBoldnessVal"],
+  ["custAxAffection", "custAxAffectionVal"],
+  ["custAxTeasing", "custAxTeasingVal"],
+  ["custAxSarcasm", "custAxSarcasmVal"],
+  ["custAxPatience", "custAxPatienceVal"],
+  ["custAxBoldness", "custAxBoldnessVal"],
+].forEach(([inId, outId]) => {
+  document.getElementById(inId)?.addEventListener("input", (e) => {
+    const out = document.getElementById(outId);
+    if (out) out.textContent = e.target.value;
+  });
+});
+["wizHybRole", "wizBpEssence"].forEach((id) => {
+  document.getElementById(id)?.addEventListener("input", (e) => {
+    e.target.dataset.autofilled = "0";
+  });
+});
+
+function showWizardStep(step) {
+  wizStep = Math.max(1, Math.min(4, step));
+  setWizError("");
+  for (let i = 1; i <= 4; i++) {
+    const pane = document.getElementById(`wizPane${i}`);
+    if (pane) pane.style.display = i === wizStep ? "flex" : "none";
+  }
+  document.querySelectorAll(".wiz-step-pill").forEach((pill) => {
+    const num = Number(pill.getAttribute("data-wiz-step"));
+    pill.classList.toggle("active", num === wizStep);
+    pill.classList.toggle("done", num < wizStep);
+  });
+  const btnPrev = document.getElementById("btnWizPrev");
+  const btnNext = document.getElementById("btnWizNext");
+  if (btnPrev) btnPrev.style.visibility = wizStep === 1 ? "hidden" : "visible";
+  if (btnNext) btnNext.style.display = wizStep === 4 ? "none" : "";
+
+  if (wizStep === 2 && wizState.vrm_path) {
+    previewWizardModel(wizState.vrm_path);
+  }
+  if (wizStep === 4) {
+    const box = document.getElementById("wizSummaryBox");
+    if (box) {
+      const arch = (soraCatalog.archetypes || []).find((a) => a.id === wizState.archetype_card);
+      const isCustom = wizState.persona_mode === "custom";
+      const cp = isCustom ? collectCustomPersonaFromForm() : null;
+      const archSummary = isCustom
+        ? `Personalizada (${cp.role_label} · ${cp.edginess})`
+        : (arch?.label || wizState.archetype_card);
+      const voiceLabel =
+        wizState.voice_tab === "fish"
+          ? `Fish Audio (${wizState.fish_voice_id})`
+          : `${wizState.voice_provider} (${wizState.voice_id})`;
+      box.textContent =
+        `Nombre: ${wizState.name}\n` +
+        `Apodo usuario: ${wizState.user_nickname}\n` +
+        `Personalidad: ${archSummary}\n` +
+        `Matices: ${isCustom ? "Configurados en formulario" : (wizState.modifier_cards.join(", ") || "Ninguno")}\n` +
+        `Modelo: ${wizState.vrm_path.split(/[\\/]/).pop()}\n` +
+        `Voz principal: ${voiceLabel}\n` +
+        `Respaldo offline: ${wizState.fallback_voice_provider} (${wizState.fallback_voice_id})`;
+      box.style.whiteSpace = "pre-line";
+      box.style.fontSize = "12.5px";
+      box.style.lineHeight = "1.6";
+    }
+  }
+}
+
+async function openSoraWizard() {
+  await loadSoraCatalog();
+  const cfg = await window.controlAPI?.getRuntimeConfig?.();
+  wizState = {
+    name: "Sora",
+    user_nickname: "tú",
+    persona_mode: "cards",
+    archetype_card: (soraCatalog.archetypes?.[0]?.id) || "tsundere",
+    modifier_cards: [],
+    custom_persona: null,
+    vrm_path: soraCatalog.vrm_models?.[0]?.path || "",
+    voice_tab: "local",
+    voice_provider: "piper",
+    voice_id: "es_MX-claude-high|0",
+    fish_voice_id: "",
+    fish_api_key: cfg?.tts?.fish_api_key || "",
+    fish_verified: false,
+    fallback_voice_provider: "piper",
+    fallback_voice_id: "es_MX-claude-high|0",
+  };
+  const keyIn = document.getElementById("wizFishKeyInput");
+  if (keyIn) keyIn.value = wizState.fish_api_key;
+  const nameIn = document.getElementById("wizNameInput");
+  if (nameIn) nameIn.value = wizState.name;
+  const nickIn = document.getElementById("wizNicknameInput");
+  if (nickIn) nickIn.value = wizState.user_nickname;
+
+  const sealChk = document.getElementById("chkSealImmediately");
+  if (sealChk) sealChk.checked = false;
+  const hybRoleIn = document.getElementById("wizHybRole");
+  if (hybRoleIn) {
+    hybRoleIn.value = "";
+    hybRoleIn.dataset.autofilled = "1";
+  }
+  const bpEssIn = document.getElementById("wizBpEssence");
+  if (bpEssIn) {
+    bpEssIn.value = "";
+    bpEssIn.dataset.autofilled = "1";
+  }
+
+  renderWizardCards();
+  setWizardPersonaMode("cards");
+  syncHybridControlsFromArchetype(wizState.archetype_card);
+  populateWizardSelects();
+  showWizardStep(1);
+  document.getElementById("soraWizardOverlay")?.classList.remove("hidden");
+}
+
+function parseCompoundVoice(raw) {
+  const [prov, ...rest] = String(raw || "piper::es_MX-claude-high|0").split("::");
+  return { provider: prov || "piper", voice_id: rest.join("::") || "es_MX-claude-high|0" };
+}
+
+async function runWizardVoicePreview(isFish) {
+  const fb = document.getElementById("wizVoiceFeedback");
+  const fishStatus = document.getElementById("wizFishTestStatus");
+  const body = {
+    archetype_card: wizState.archetype_card,
+    voice_provider: isFish ? "fish_audio" : wizState.voice_provider,
+    voice_id: isFish ? wizState.fish_voice_id : wizState.voice_id,
+    fish_api_key: isFish ? wizState.fish_api_key : "",
+  };
+  if (fb) fb.textContent = "Sintetizando muestra de voz...";
+  const res = await window.controlAPI?.sorasApi?.({ method: "POST", path: "/soras/preview-voice", body });
+  if (!res?.ok || !res.data?.audio_base64) {
+    const err = res?.error || "No se pudo probar la voz.";
+    if (fb) fb.textContent = `Error: ${err}`;
+    if (isFish) {
+      wizState.fish_verified = false;
+      if (fishStatus) fishStatus.textContent = "Falló: revisa Reference ID y API Key";
+    }
+    return false;
+  }
+  if (isFish) {
+    wizState.fish_verified = true;
+    if (fishStatus) fishStatus.textContent = "Conexión Fish Audio verificada";
+    await window.controlAPI?.saveAppSettings?.({ tts: { fish_api_key: wizState.fish_api_key } });
+  }
+  if (fb) fb.textContent = `Reproduciendo: "${res.data.text}"`;
+  await playBase64Wav(res.data.audio_base64);
+  return true;
+}
+
+document.getElementById("btnOpenSoraWizard")?.addEventListener("click", () => openSoraWizard());
+document.getElementById("btnCreateFirstSora")?.addEventListener("click", () => openSoraWizard());
+document.getElementById("btnCloseSoraWizard")?.addEventListener("click", () => {
+  window.soraVrmPreview?.clear?.();
+  document.getElementById("soraWizardOverlay")?.classList.add("hidden");
+  if (!activeSora && !document.body.classList.contains("workspace-active")) {
+    document.getElementById("soraLauncherOverlay")?.classList.remove("hidden");
+  }
+});
+
+document.getElementById("wizVrmSelect")?.addEventListener("change", (e) => {
+  wizState.vrm_path = e.target.value;
+  previewWizardModel(wizState.vrm_path);
+});
+
+async function handleWizardAvatarImport(mode) {
+  if (!SORA_FLAGS.avatar_importers) {
+    return setWizError("Importadores desactivados por flag.");
+  }
+  try {
+    const res = await window.controlAPI?.importAvatarSource?.(mode);
+    if (res?.ok && res.path) {
+      wizState.vrm_path = res.path;
+      await loadSoraCatalog();
+      populateWizardSelects();
+      previewWizardModel(wizState.vrm_path);
+    } else if (res && !res.canceled) {
+      setWizError(res.error || "No se pudo importar el paquete de avatar.");
+    }
+  } catch (err) {
+    setWizError(err?.message || "Error importando avatar.");
+  }
+}
+
+document.getElementById("btnWizImportFolder")?.addEventListener("click", () => handleWizardAvatarImport("folder"));
+document.getElementById("btnWizImportZip")?.addEventListener("click", () => handleWizardAvatarImport("zip"));
+document.getElementById("btnWizImportUnity")?.addEventListener("click", () => handleWizardAvatarImport("unitypackage"));
+
+document.getElementById("btnWizPickVrm")?.addEventListener("click", async () => {
+  const chosen = await window.controlAPI?.pickVrmModel?.();
+  if (chosen) {
+    wizState.vrm_path = chosen;
+    await loadSoraCatalog();
+    populateWizardSelects();
+    previewWizardModel(wizState.vrm_path);
+  }
+});
+
+document.querySelectorAll(".wiz-expr-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    window.soraVrmPreview?.triggerExpression?.(btn.getAttribute("data-expr"));
+  });
+});
+
+document.getElementById("wizVoiceTabLocal")?.addEventListener("click", () => {
+  wizState.voice_tab = "local";
+  document.getElementById("wizVoiceTabLocal")?.classList.add("active");
+  document.getElementById("wizVoiceTabFish")?.classList.remove("active");
+  document.getElementById("wizVoiceBoxLocal").style.display = "flex";
+  document.getElementById("wizVoiceBoxFish").style.display = "none";
+});
+
+document.getElementById("wizVoiceTabFish")?.addEventListener("click", () => {
+  wizState.voice_tab = "fish";
+  document.getElementById("wizVoiceTabFish")?.classList.add("active");
+  document.getElementById("wizVoiceTabLocal")?.classList.remove("active");
+  document.getElementById("wizVoiceBoxFish").style.display = "flex";
+  document.getElementById("wizVoiceBoxLocal").style.display = "none";
+});
+
+document.getElementById("wizLocalVoiceSelect")?.addEventListener("change", (e) => {
+  const parsed = parseCompoundVoice(e.target.value);
+  wizState.voice_provider = parsed.provider;
+  wizState.voice_id = parsed.voice_id;
+});
+
+document.getElementById("wizFallbackVoiceSelect")?.addEventListener("change", (e) => {
+  const parsed = parseCompoundVoice(e.target.value);
+  wizState.fallback_voice_provider = parsed.provider;
+  wizState.fallback_voice_id = parsed.voice_id;
+});
+
+document.getElementById("wizFishRefInput")?.addEventListener("input", (e) => {
+  wizState.fish_voice_id = e.target.value.trim();
+  wizState.fish_verified = false;
+});
+
+document.getElementById("wizFishKeyInput")?.addEventListener("input", (e) => {
+  wizState.fish_api_key = e.target.value.trim();
+  wizState.fish_verified = false;
+});
+
+document.getElementById("btnWizOpenFishDocs")?.addEventListener("click", () => {
+  window.controlAPI?.openExternalUrl?.("https://fish.audio");
+});
+
+document.getElementById("btnWizTestLocalVoice")?.addEventListener("click", () => {
+  const sel = document.getElementById("wizLocalVoiceSelect");
+  if (sel) {
+    const parsed = parseCompoundVoice(sel.value);
+    wizState.voice_provider = parsed.provider;
+    wizState.voice_id = parsed.voice_id;
+  }
+  runWizardVoicePreview(false);
+});
+
+document.getElementById("btnWizTestFishVoice")?.addEventListener("click", () => {
+  wizState.fish_voice_id = (document.getElementById("wizFishRefInput")?.value || "").trim();
+  wizState.fish_api_key = (document.getElementById("wizFishKeyInput")?.value || "").trim();
+  runWizardVoicePreview(true);
+});
+
+document.getElementById("btnWizPrev")?.addEventListener("click", () => showWizardStep(wizStep - 1));
+document.getElementById("btnWizNext")?.addEventListener("click", () => {
+  if (wizStep === 1) {
+    wizState.name = (document.getElementById("wizNameInput")?.value || "").trim();
+    wizState.user_nickname = (document.getElementById("wizNicknameInput")?.value || "").trim() || "tú";
+    if (!wizState.name) return setWizError("Escribe un nombre para tu Sora.");
+  } else if (wizStep === 2) {
+    if (!wizState.vrm_path) return setWizError("Selecciona un modelo .vrm válido.");
+  } else if (wizStep === 3) {
+    if (wizState.voice_tab === "fish" && !wizState.fish_verified) {
+      return setWizError("Debes probar la voz de Fish Audio con éxito antes de avanzar.");
+    }
+    const fbSel = document.getElementById("wizFallbackVoiceSelect");
+    if (fbSel) {
+      const fb = parseCompoundVoice(fbSel.value);
+      wizState.fallback_voice_provider = fb.provider;
+      wizState.fallback_voice_id = fb.voice_id;
+    }
+  }
+  showWizardStep(wizStep + 1);
+});
+
+document.getElementById("btnWizFullPreview")?.addEventListener("click", () => {
+  window.soraVrmPreview?.triggerExpression?.("saludo");
+  runWizardVoicePreview(wizState.voice_tab === "fish");
+});
+
+document.getElementById("btnWizSealSora")?.addEventListener("click", () => {
+  document.getElementById("soraSealConfirmModal")?.classList.remove("hidden");
+});
+document.getElementById("btnSealReview")?.addEventListener("click", () => {
+  document.getElementById("soraSealConfirmModal")?.classList.add("hidden");
+});
+
+document.getElementById("btnLauncherCreateFirst")?.addEventListener("click", () => openSoraWizard());
+document.getElementById("btnLauncherLogout")?.addEventListener("click", () => {
+  document.getElementById("soraLauncherOverlay")?.classList.add("hidden");
+  document.getElementById("btnAppLogout")?.click();
+});
+document.getElementById("btnSwitchSoraFromChat")?.addEventListener("click", async () => {
+  activeSora = null;
+  document.body.classList.remove("workspace-active");
+  renderChatDossier();
+  await window.controlAPI?.switchToSoraLauncher?.();
+  await refreshSorasList();
+  document.getElementById("soraLauncherOverlay")?.classList.remove("hidden");
+});
+
+let postBirthSora = null;
+
+document.getElementById("btnWizAutocompletePersona")?.addEventListener("click", async () => {
+  const btn = document.getElementById("btnWizAutocompletePersona");
+  const idea = (document.getElementById("wizBpAiIdea")?.value || "").trim() || (document.getElementById("wizBpEssence")?.value || "").trim();
+  if (!idea) return setWizError("Escribe una idea corta para autocompletar con IA.");
+  setWizError("");
+  if (btn) btn.disabled = true;
+  try {
+    const res = await window.controlAPI?.sorasApi?.({
+      method: "POST",
+      path: "/soras/autocomplete-persona",
+      body: {
+        description: idea,
+        archetype_card: wizState.archetype_card,
+        name: document.getElementById("wizNameInput")?.value || "Sora",
+        user_nickname: document.getElementById("wizNicknameInput")?.value || "tú",
+      },
+    });
+    const bp = res?.data?.blueprint;
+    if (bp) {
+      if (document.getElementById("wizHybRole")) document.getElementById("wizHybRole").value = bp.relationship_role || "";
+      if (document.getElementById("wizHybLore")) document.getElementById("wizHybLore").value = bp.shared_lore || "";
+      if (document.getElementById("wizBpEssence")) {
+        document.getElementById("wizBpEssence").value = bp.essence || "";
+        document.getElementById("wizBpEssence").dataset.autofilled = "0";
+      }
+      if (document.getElementById("wizBpCatchphrases")) {
+        document.getElementById("wizBpCatchphrases").value = (bp.speech_quirks?.catchphrases || []).join(", ");
+      }
+      const tr = bp.emotion_triggers || {};
+      if (document.getElementById("wizBpTrigHappy")) document.getElementById("wizBpTrigHappy").value = tr["[happy]"] || "";
+      if (document.getElementById("wizBpTrigAnnoyed")) document.getElementById("wizBpTrigAnnoyed").value = tr["[annoyed]"] || "";
+      if (document.getElementById("wizBpTrigShy")) document.getElementById("wizBpTrigShy").value = tr["[shy]"] || "";
+      if (document.getElementById("wizBpTrigSmug")) document.getElementById("wizBpTrigSmug").value = tr["[smug]"] || "";
+      if (document.getElementById("wizBpTrigSoft")) document.getElementById("wizBpTrigSoft").value = tr["[soft]"] || "";
+      const fs = bp.base_few_shot || [];
+      if (fs.length >= 2) {
+        if (document.getElementById("wizBpExUser")) document.getElementById("wizBpExUser").value = fs[0].content || "";
+        if (document.getElementById("wizBpExBot")) document.getElementById("wizBpExBot").value = fs[1].content || "";
+      }
+      if (bp.axes) {
+        [
+          ["wizHybAffection", "wizHybAffectionVal", bp.axes.affection],
+          ["wizHybTeasing", "wizHybTeasingVal", bp.axes.teasing],
+          ["wizHybSarcasm", "wizHybSarcasmVal", bp.axes.sarcasm],
+          ["wizHybPatience", "wizHybPatienceVal", bp.axes.patience],
+          ["wizHybBoldness", "wizHybBoldnessVal", bp.axes.boldness],
+        ].forEach(([inId, outId, val]) => {
+          const el = document.getElementById(inId);
+          const out = document.getElementById(outId);
+          if (el && val !== undefined) el.value = String(val);
+          if (out && val !== undefined) out.textContent = String(val);
+        });
+      }
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+document.getElementById("btnSealConfirm")?.addEventListener("click", async () => {
+  document.getElementById("soraSealConfirmModal")?.classList.add("hidden");
+  document.getElementById("soraWizardOverlay")?.classList.add("hidden");
+  document.getElementById("soraLauncherOverlay")?.classList.add("hidden");
+  const birthOverlay = document.getElementById("soraBirthOverlay");
+  const birthTitle = document.getElementById("birthTitle");
+  const birthSub = document.getElementById("birthSubtitle");
+  const birthGreetBox = document.getElementById("birthGreetingBox");
+  const birthActions = document.getElementById("birthActionsRow");
+  if (birthTitle) birthTitle.textContent = `Invocando a ${wizState.name}...`;
+  if (birthSub) birthSub.textContent = "Creando Core DNA, modelo y preparando su primer saludo...";
+  if (birthGreetBox) birthGreetBox.style.display = "none";
+  if (birthActions) birthActions.style.display = "none";
+  birthOverlay?.classList.remove("hidden");
+
+  const isCustomPersona = wizState.persona_mode === "custom";
+  const hyb = isCustomPersona ? null : collectHybridPersonaPayload();
+  const payload = {
+    name: wizState.name,
+    user_nickname: wizState.user_nickname,
+    archetype_card: isCustomPersona ? "custom" : wizState.archetype_card,
+    modifier_cards: isCustomPersona ? [] : wizState.modifier_cards,
+    custom_persona: isCustomPersona ? collectCustomPersonaFromForm() : null,
+    response_length: isCustomPersona ? (document.getElementById("wizCustomRespLen")?.value || "concise") : hyb.response_length,
+    ...(hyb ? {
+      relationship_role: hyb.relationship_role,
+      shared_lore: hyb.shared_lore,
+      axes: hyb.axes,
+      character_blueprint: hyb.character_blueprint,
+    } : {}),
+    vrm_path: wizState.vrm_path,
+    voice_provider: wizState.voice_tab === "fish" ? "fish_audio" : wizState.voice_provider,
+    voice_id: wizState.voice_tab === "fish" ? wizState.fish_voice_id : wizState.voice_id,
+    fallback_voice_provider: wizState.fallback_voice_provider,
+    fallback_voice_id: wizState.fallback_voice_id,
+    locked: document.getElementById("chkSealImmediately")?.checked ? 1 : 0,
+  };
+
+  const created = await window.controlAPI?.sorasApi?.({ method: "POST", path: "/soras", body: payload });
+  if (!created?.ok || !created.data?.sora) {
+    birthOverlay?.classList.add("hidden");
+    document.getElementById("soraWizardOverlay")?.classList.remove("hidden");
+    setWizError(created?.error || "Error creando tu Sora.");
+    return;
+  }
+
+  const sora = created.data.sora;
+  postBirthSora = sora;
+  const greetRes = await window.controlAPI?.sorasApi?.({
+    method: "POST",
+    path: `/soras/${encodeURIComponent(sora.id)}/greeting`,
+  });
+
+  await refreshSorasList();
+  const greetData = greetRes?.data || {};
+  const greetText = greetData.text || `¡Hola, ${sora.user_nickname}!`;
+
+  pendingBirthPayload = {
+    vrmPath: sora.vrm_path,
+    visualState: greetData.visual_state || "saludo",
+    texto: greetText,
+    audioBase64: greetData.audio_base64 || "",
+  };
+
+  if (birthTitle) birthTitle.textContent = `¡${sora.name} ha despertado!`;
+  if (birthSub) birthSub.textContent = Number(sora.locked) === 1 ? "Identidad sellada y lista." : "Borrador operable: habla ya o sigue personalizándola.";
+  if (birthGreetBox) {
+    birthGreetBox.textContent = `${greetData.emotion_tag || "[happy]"} ${greetText}`;
+    birthGreetBox.style.display = "block";
+  }
+  if (birthActions) birthActions.style.display = "flex";
+  if (greetData.audio_base64) {
+    playBase64Wav(greetData.audio_base64);
+  }
+});
+
+document.getElementById("btnBirthStartTalking")?.addEventListener("click", async () => {
+  const sora = postBirthSora;
+  postBirthSora = null;
+  document.getElementById("soraBirthOverlay")?.classList.add("hidden");
+  if (!sora) return;
+  if (isBackendRunning) {
+    const bp = pendingBirthPayload;
+    pendingBirthPayload = null;
+    await activateSoraById(sora.id);
+    if (bp) await window.controlAPI?.triggerPetBirth?.(bp);
+    return;
+  }
+  await triggerAutoBoot(sora.id);
+});
+
+document.getElementById("btnBirthCustomize")?.addEventListener("click", async () => {
+  const sora = postBirthSora;
+  document.getElementById("soraBirthOverlay")?.classList.add("hidden");
+  if (!sora) return;
+  activeSora = sora;
+  renderChatDossier();
+  await openCustomizerModal(sora.id);
+});
+
+// ==================== MENÚ MODULAR: SIGAMOS PERSONALIZANDO ====================
+let custTargetSora = null;
+let custUserFactsCache = [];
+
+function renderCustUserFacts() {
+  const host = document.getElementById("custUserFactsList");
+  if (!host) return;
+  host.innerHTML = "";
+  if (!custUserFactsCache.length) {
+    const empty = document.createElement("div");
+    empty.style.cssText = "font-size:11.5px; color:var(--text-muted);";
+    empty.textContent = "Sin hechos guardados todavía (máx. 15).";
+    host.appendChild(empty);
+    return;
+  }
+  custUserFactsCache.forEach((f) => {
+    const row = document.createElement("div");
+    row.className = "exp-list-row";
+    const inp = document.createElement("input");
+    inp.type = "text";
+    inp.maxLength = 80;
+    inp.value = f.fact;
+    inp.addEventListener("change", async () => {
+      const val = inp.value.trim();
+      if (val.length < 3) return;
+      const res = await window.controlAPI?.sorasApi?.({
+        method: "PUT",
+        path: `/user-facts/${f.id}`,
+        body: { fact: val },
+      });
+      if (res?.ok && Array.isArray(res.data?.facts)) {
+        custUserFactsCache = res.data.facts;
+      }
+    });
+    const btnX = document.createElement("button");
+    btnX.type = "button";
+    btnX.className = "btn btn-sm";
+    btnX.textContent = "X";
+    btnX.addEventListener("click", async () => {
+      const res = await window.controlAPI?.sorasApi?.({
+        method: "DELETE",
+        path: `/user-facts/${f.id}`,
+      });
+      if (res?.ok && Array.isArray(res.data?.facts)) {
+        custUserFactsCache = res.data.facts;
+        renderCustUserFacts();
+      }
+    });
+    row.append(inp, btnX);
+    host.appendChild(row);
+  });
+}
+
+function populateCustVoiceDropdowns(sora) {
+  const localOpts = [];
+  (soraCatalog.voices || []).forEach((v) => {
+    localOpts.push({ value: `piper::${v.id}|0`, label: `Piper · ${v.name || v.id}` });
+  });
+  localOpts.push(
+    { value: "kokoro::ef_dora", label: "Kokoro · ef_dora (Español femenina)" },
+    { value: "kokoro::af_heart", label: "Kokoro · af_heart (Femenina dulce)" }
+  );
+  ["custVoiceSelect", "custFallbackVoiceSelect"].forEach((id) => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    sel.innerHTML = "";
+    localOpts.forEach((o) => {
+      const opt = document.createElement("option");
+      opt.value = o.value;
+      opt.textContent = o.label;
+      sel.appendChild(opt);
+    });
+  });
+
+  const vSel = document.getElementById("custVoiceSelect");
+  const fishIn = document.getElementById("custFishRefInput");
+  if (sora.voice_provider === "fish_audio") {
+    if (fishIn) fishIn.value = sora.voice_id || "";
+  } else {
+    if (fishIn) fishIn.value = "";
+    if (vSel) vSel.value = `${sora.voice_provider}::${sora.voice_id}`;
+  }
+  const fbSel = document.getElementById("custFallbackVoiceSelect");
+  if (fbSel) fbSel.value = `${sora.fallback_voice_provider || "piper"}::${sora.fallback_voice_id || "es_MX-claude-high|0"}`;
+}
+
+function setCustError(msg) {
+  const el = document.getElementById("custErrorBanner");
+  if (!el) return;
+  el.textContent = msg || "";
+  el.classList.toggle("show", Boolean(msg));
+}
+
+function applyCustLockState(isLocked) {
+  ["custCardPersona", "custCardBond", "custCardVoice"].forEach((id) => {
+    const card = document.getElementById(id);
+    if (!card) return;
+    card.classList.toggle("is-locked", isLocked);
+    card.querySelectorAll("input, select, textarea, button").forEach((el) => {
+      el.disabled = isLocked;
+    });
+  });
+  const badge = document.getElementById("custLockBadge");
+  if (badge) badge.textContent = isLocked ? "🔒 Identidad sellada" : "✏️ Borrador editable";
+  const btnSeal = document.getElementById("btnCustSeal");
+  if (btnSeal) btnSeal.style.display = isLocked ? "none" : "";
+  const btnClone = document.getElementById("btnCustCloneDraft");
+  if (btnClone) btnClone.style.display = isLocked ? "" : "none";
+}
+
+async function openCustomizerModal(soraId) {
+  await loadSoraCatalog();
+  const [soraRes, profRes, factsRes] = await Promise.all([
+    window.controlAPI?.sorasApi?.({ method: "GET", path: `/soras/${encodeURIComponent(soraId)}` }),
+    window.controlAPI?.sorasApi?.({ method: "GET", path: "/user-profile" }),
+    window.controlAPI?.sorasApi?.({ method: "GET", path: "/user-facts" }),
+  ]);
+  const sora = soraRes?.data?.sora;
+  if (!sora) return;
+  custTargetSora = sora;
+  setCustError("");
+
+  const dna = sora.core_dna || {};
+  const bp = dna.character_blueprint || {};
+  const quirks = bp.speech_quirks || {};
+  const trig = bp.emotion_triggers || {};
+  const evo = sora.evolution || {};
+  const axes = evo.axes || dna.axes_initial || {};
+  const prof = profRes?.data?.profile || {};
+  custUserFactsCache = factsRes?.data?.facts || [];
+
+  document.getElementById("custTitle").textContent = `Sigamos personalizando · ${sora.name}`;
+  document.getElementById("custEssence").value = bp.essence || "";
+  document.getElementById("custCatchphrases").value = (quirks.catchphrases || []).join(", ");
+  document.getElementById("custAllowRoleplay").checked = Boolean(quirks.allow_roleplay_actions);
+  document.getElementById("custTrigHappy").value = trig["[happy]"] || "";
+  document.getElementById("custTrigAnnoyed").value = trig["[annoyed]"] || "";
+  document.getElementById("custTrigShy").value = trig["[shy]"] || "";
+  document.getElementById("custTrigSmug").value = trig["[smug]"] || "";
+  document.getElementById("custTrigSoft").value = trig["[soft]"] || "";
+
+  document.getElementById("custNickname").value = sora.user_nickname || "tú";
+  document.getElementById("custRelRole").value = dna.relationship_role || "";
+  document.getElementById("custSharedLore").value = dna.shared_lore || "";
+  document.getElementById("custEdginess").value = dna.edginess || "spicy";
+  [
+    ["custAxAffection", "custAxAffectionVal", axes.affection ?? 50],
+    ["custAxTeasing", "custAxTeasingVal", axes.teasing ?? 50],
+    ["custAxSarcasm", "custAxSarcasmVal", axes.sarcasm ?? 50],
+    ["custAxPatience", "custAxPatienceVal", axes.patience ?? 50],
+    ["custAxBoldness", "custAxBoldnessVal", axes.boldness ?? 50],
+  ].forEach(([inId, outId, v]) => {
+    const el = document.getElementById(inId);
+    const out = document.getElementById(outId);
+    if (el) el.value = String(v);
+    if (out) out.textContent = String(v);
+  });
+
+  document.getElementById("custUserPronouns").value = prof.pronouns || "el";
+  document.getElementById("custUserRoutine").value = prof.routine || "";
+  document.getElementById("custUserInterests").value = (prof.interests || []).join(", ");
+  document.getElementById("custUserAvoid").value = (prof.avoid_topics || []).join(", ");
+  renderCustUserFacts();
+
+  document.getElementById("custResponseLength").value = dna.response_length || "concise";
+  populateCustVoiceDropdowns(sora);
+  applyCustLockState(Number(sora.locked) === 1);
+  document.getElementById("soraCustomizerOverlay")?.classList.remove("hidden");
+}
+
+document.getElementById("btnCloseCustomizer")?.addEventListener("click", () => {
+  document.getElementById("soraCustomizerOverlay")?.classList.add("hidden");
+});
+document.getElementById("btnDossierCustomize")?.addEventListener("click", () => {
+  if (activeSora?.id) openCustomizerModal(activeSora.id);
+});
+document.getElementById("btnDossierExport")?.addEventListener("click", () => {
+  if (activeSora?.id) openExportAuditModal(activeSora.id);
+});
+document.getElementById("btnCustExport")?.addEventListener("click", () => {
+  if (custTargetSora?.id) openExportAuditModal(custTargetSora.id);
+});
+
+document.getElementById("btnCustAddFact")?.addEventListener("click", async () => {
+  const inp = document.getElementById("custNewFactInput");
+  const txt = (inp?.value || "").trim();
+  if (txt.length < 3) return setCustError("Escribe un hecho de al menos 3 caracteres.");
+  setCustError("");
+  const res = await window.controlAPI?.sorasApi?.({
+    method: "POST",
+    path: "/user-facts",
+    body: { fact: txt, source_sora_id: custTargetSora?.id || "" },
+  });
+  if (res?.ok && Array.isArray(res.data?.facts)) {
+    custUserFactsCache = res.data.facts;
+    if (inp) inp.value = "";
+    renderCustUserFacts();
+  } else {
+    setCustError(res?.error || "No se pudo agregar hecho.");
+  }
+});
+
+document.getElementById("btnCustAutocomplete")?.addEventListener("click", async () => {
+  if (!custTargetSora || Number(custTargetSora.locked) === 1) return;
+  const idea = (document.getElementById("custAiIdea")?.value || "").trim() || document.getElementById("custEssence").value.trim();
+  if (!idea) return setCustError("Describe una idea corta para autocompletar.");
+  setCustError("");
+  const res = await window.controlAPI?.sorasApi?.({
+    method: "POST",
+    path: "/soras/autocomplete-persona",
+    body: {
+      description: idea,
+      archetype_card: custTargetSora.archetype_card,
+      name: custTargetSora.name,
+      user_nickname: document.getElementById("custNickname").value || custTargetSora.user_nickname,
+    },
+  });
+  const bp = res?.data?.blueprint;
+  if (bp) {
+    document.getElementById("custEssence").value = bp.essence || "";
+    document.getElementById("custRelRole").value = bp.relationship_role || "";
+    document.getElementById("custSharedLore").value = bp.shared_lore || "";
+    document.getElementById("custCatchphrases").value = (bp.speech_quirks?.catchphrases || []).join(", ");
+    const tr = bp.emotion_triggers || {};
+    document.getElementById("custTrigHappy").value = tr["[happy]"] || "";
+    document.getElementById("custTrigAnnoyed").value = tr["[annoyed]"] || "";
+    document.getElementById("custTrigShy").value = tr["[shy]"] || "";
+    document.getElementById("custTrigSmug").value = tr["[smug]"] || "";
+    document.getElementById("custTrigSoft").value = tr["[soft]"] || "";
+  }
+});
+
+document.getElementById("btnCustTestVoice")?.addEventListener("click", async () => {
+  if (!custTargetSora) return;
+  const fishRef = (document.getElementById("custFishRefInput")?.value || "").trim();
+  const parsed = parseCompoundVoice(document.getElementById("custVoiceSelect")?.value);
+  const res = await window.controlAPI?.sorasApi?.({
+    method: "POST",
+    path: "/soras/preview-voice",
+    body: {
+      archetype_card: custTargetSora.archetype_card,
+      voice_provider: fishRef ? "fish_audio" : parsed.provider,
+      voice_id: fishRef || parsed.voice_id,
+    },
+  });
+  if (res?.ok && res.data?.audio_base64) {
+    await playBase64Wav(res.data.audio_base64);
+  } else {
+    setCustError(res?.error || "No se pudo probar la voz.");
+  }
+});
+
+document.getElementById("btnCustSave")?.addEventListener("click", async () => {
+  if (!custTargetSora) return;
+  setCustError("");
+  const profRes = await window.controlAPI?.sorasApi?.({
+    method: "PUT",
+    path: "/user-profile",
+    body: {
+      pronouns: document.getElementById("custUserPronouns").value,
+      routine: document.getElementById("custUserRoutine").value,
+      interests: document.getElementById("custUserInterests").value,
+      avoid_topics: document.getElementById("custUserAvoid").value,
+    },
+  });
+  if (!profRes?.ok) {
+    return setCustError(profRes?.error || "Error guardando perfil del usuario.");
+  }
+
+  if (Number(custTargetSora.locked) === 0) {
+    const fishRef = (document.getElementById("custFishRefInput")?.value || "").trim();
+    const parsedVoice = parseCompoundVoice(document.getElementById("custVoiceSelect")?.value);
+    const parsedFb = parseCompoundVoice(document.getElementById("custFallbackVoiceSelect")?.value);
+    const patch = {
+      user_nickname: (document.getElementById("custNickname").value || "").trim() || "tú",
+      relationship_role: (document.getElementById("custRelRole").value || "").trim(),
+      shared_lore: (document.getElementById("custSharedLore").value || "").trim(),
+      edginess: document.getElementById("custEdginess").value,
+      response_length: document.getElementById("custResponseLength").value,
+      axes: {
+        affection: Number(document.getElementById("custAxAffection").value),
+        teasing: Number(document.getElementById("custAxTeasing").value),
+        sarcasm: Number(document.getElementById("custAxSarcasm").value),
+        patience: Number(document.getElementById("custAxPatience").value),
+        boldness: Number(document.getElementById("custAxBoldness").value),
+      },
+      character_blueprint: {
+        essence: (document.getElementById("custEssence").value || "").trim(),
+        speech_quirks: {
+          catchphrases: (document.getElementById("custCatchphrases").value || "").split(",").map((s) => s.trim()).filter(Boolean),
+          allow_roleplay_actions: Boolean(document.getElementById("custAllowRoleplay").checked),
+        },
+        emotion_triggers: {
+          "[happy]": document.getElementById("custTrigHappy").value.trim(),
+          "[annoyed]": document.getElementById("custTrigAnnoyed").value.trim(),
+          "[shy]": document.getElementById("custTrigShy").value.trim(),
+          "[smug]": document.getElementById("custTrigSmug").value.trim(),
+          "[soft]": document.getElementById("custTrigSoft").value.trim(),
+        },
+      },
+      voice_provider: fishRef ? "fish_audio" : parsedVoice.provider,
+      voice_id: fishRef || parsedVoice.voice_id,
+      fallback_voice_provider: parsedFb.provider,
+      fallback_voice_id: parsedFb.voice_id,
+    };
+
+    const up = await window.controlAPI?.sorasApi?.({
+      method: "PATCH",
+      path: `/soras/${encodeURIComponent(custTargetSora.id)}`,
+      body: patch,
+    });
+    if (!up?.ok || !up.data?.sora) {
+      return setCustError(up?.error || "Error guardando cambios del Sora.");
+    }
+    custTargetSora = up.data.sora;
+    if (activeSora?.id === custTargetSora.id) {
+      activeSora = custTargetSora;
+      renderChatDossier();
+      if (isBackendRunning) {
+        await window.controlAPI?.sorasApi?.({ method: "POST", path: `/soras/${encodeURIComponent(custTargetSora.id)}/activate` });
+        sendWsPayload({ accion: "activar_sora", sora_id: custTargetSora.id });
+      }
+    }
+    await refreshSorasList();
+  }
+  document.getElementById("soraCustomizerOverlay")?.classList.add("hidden");
+});
+
+document.getElementById("btnCustSeal")?.addEventListener("click", async () => {
+  if (!custTargetSora) return;
+  if (!window.confirm(`¿Sellar definitivamente a ${custTargetSora.name}? Su personalidad base, modelo y voz ya no podrán editarse.`)) {
+    return;
+  }
+  const res = await window.controlAPI?.sorasApi?.({
+    method: "POST",
+    path: `/soras/${encodeURIComponent(custTargetSora.id)}/seal`,
+  });
+  if (res?.ok && res.data?.sora) {
+    custTargetSora = res.data.sora;
+    if (activeSora?.id === custTargetSora.id) {
+      activeSora = custTargetSora;
+      renderChatDossier();
+    }
+    applyCustLockState(true);
+    await refreshSorasList();
+  } else {
+    setCustError(res?.error || "No se pudo sellar.");
+  }
+});
+
+document.getElementById("btnCustCloneDraft")?.addEventListener("click", async () => {
+  if (!custTargetSora) return;
+  const res = await window.controlAPI?.sorasApi?.({
+    method: "POST",
+    path: `/soras/${encodeURIComponent(custTargetSora.id)}/clone`,
+    body: { name: `${custTargetSora.name} (Edit)` },
+  });
+  if (res?.ok && res.data?.sora) {
+    await refreshSorasList();
+    await openCustomizerModal(res.data.sora.id);
+  }
+});
+
+// ==================== AUDITORÍA DE EXPORTACIÓN E IMPORTACIÓN ====================
+let exportAuditState = { soraId: "", payload: null };
+
+function setExpError(msg) {
+  const el = document.getElementById("expErrorBanner");
+  if (!el) return;
+  el.textContent = msg || "";
+  el.classList.toggle("show", Boolean(msg));
+}
+
+function renderExportAuditLists() {
+  const p = exportAuditState.payload;
+  const rulesHost = document.getElementById("expRulesList");
+  const fsHost = document.getElementById("expFewShotList");
+  if (!p) return;
+
+  if (rulesHost) {
+    rulesHost.innerHTML = "";
+    (p.evolution_seed?.learned_rules || []).forEach((r, idx) => {
+      const row = document.createElement("div");
+      row.className = "exp-list-row";
+      const inp = document.createElement("input");
+      inp.type = "text";
+      inp.value = r.rule || "";
+      inp.addEventListener("input", () => { r.rule = inp.value; });
+      const btnX = document.createElement("button");
+      btnX.type = "button";
+      btnX.className = "btn btn-sm";
+      btnX.textContent = "X";
+      btnX.addEventListener("click", () => {
+        p.evolution_seed.learned_rules.splice(idx, 1);
+        renderExportAuditLists();
+      });
+      row.append(inp, btnX);
+      rulesHost.appendChild(row);
+    });
+  }
+
+  if (fsHost) {
+    fsHost.innerHTML = "";
+    (p.evolution_seed?.golden_few_shot || []).forEach((pair, idx) => {
+      const row = document.createElement("div");
+      row.className = "exp-list-row";
+      const inpU = document.createElement("input");
+      inpU.type = "text";
+      inpU.placeholder = "Usuario";
+      inpU.value = pair.user || "";
+      inpU.addEventListener("input", () => { pair.user = inpU.value; });
+      const inpA = document.createElement("input");
+      inpA.type = "text";
+      inpA.placeholder = "Respuesta";
+      inpA.value = pair.assistant || "";
+      inpA.addEventListener("input", () => { pair.assistant = inpA.value; });
+      const btnX = document.createElement("button");
+      btnX.type = "button";
+      btnX.className = "btn btn-sm";
+      btnX.textContent = "X";
+      btnX.addEventListener("click", () => {
+        p.evolution_seed.golden_few_shot.splice(idx, 1);
+        renderExportAuditLists();
+      });
+      row.append(inpU, inpA, btnX);
+      fsHost.appendChild(row);
+    });
+  }
+}
+
+async function openExportAuditModal(soraId) {
+  exportAuditState = { soraId, payload: null };
+  setExpError("");
+  const badge = document.getElementById("expPrivacyStatus");
+  if (badge) badge.textContent = "Ejecutando capas de privacidad...";
+  document.getElementById("soraExportModal")?.classList.remove("hidden");
+
+  const res = await window.controlAPI?.sorasApi?.({
+    method: "POST",
+    path: `/soras/${encodeURIComponent(soraId)}/prepare-export`,
+  });
+  if (!res?.ok || !res.data?.payload) {
+    setExpError(res?.error || "No se pudo preparar la exportación.");
+    return;
+  }
+  exportAuditState.payload = res.data.payload;
+  const audit = res.data.audit || {};
+  if (badge) {
+    badge.textContent = audit.llm_distilled
+      ? "Privacidad limpia (3 capas + IA)"
+      : "Privacidad limpia (scrubber local offline)";
+  }
+  const dna = exportAuditState.payload.persona?.core_dna || {};
+  document.getElementById("expEssence").value = dna.character_blueprint?.essence || "";
+  document.getElementById("expSharedLore").value = dna.shared_lore || "";
+  renderExportAuditLists();
+}
+
+document.getElementById("btnCloseExportModal")?.addEventListener("click", () => {
+  document.getElementById("soraExportModal")?.classList.add("hidden");
+});
+document.getElementById("btnExpRefresh")?.addEventListener("click", () => {
+  if (exportAuditState.soraId) openExportAuditModal(exportAuditState.soraId);
+});
+document.getElementById("btnExpSaveSigned")?.addEventListener("click", async () => {
+  if (!exportAuditState.soraId || !exportAuditState.payload) return;
+  const fmt = document.getElementById("expFormatSelect")?.value || "sora.json";
+  const name = exportAuditState.payload.persona?.name || "sora";
+  const slug = name.toLowerCase().replace(/[^a-z0-9_-]+/g, "_") || "sora";
+  const auditEdits = {
+    essence: document.getElementById("expEssence").value,
+    shared_lore: document.getElementById("expSharedLore").value,
+    learned_rules: exportAuditState.payload.evolution_seed?.learned_rules || [],
+    golden_few_shot: exportAuditState.payload.evolution_seed?.golden_few_shot || [],
+  };
+  const saved = await window.controlAPI?.saveSoraExportFile?.({
+    soraId: exportAuditState.soraId,
+    format: fmt,
+    payload: exportAuditState.payload,
+    audit_edits: auditEdits,
+    defaultFilename: fmt === "sorapack" ? `${slug}.sorapack` : `${slug}.sora.json`,
+  });
+  if (saved?.canceled) return;
+  if (!saved?.ok) {
+    return setExpError(saved?.error || "No se pudo guardar el archivo firmado.");
+  }
+  document.getElementById("soraExportModal")?.classList.add("hidden");
+});
+
+let importPreviewState = { filePath: "", preview: null };
+
+function setImpError(msg) {
+  const el = document.getElementById("impErrorBanner");
+  if (!el) return;
+  el.textContent = msg || "";
+  el.classList.toggle("show", Boolean(msg));
+}
+
+async function startSoraImportFlow() {
+  const pick = await window.controlAPI?.pickSoraImportFile?.();
+  if (!pick || pick.canceled || !pick.filePath) return;
+
+  await loadSoraCatalog();
+  importPreviewState = { filePath: pick.filePath, preview: null };
+  setImpError("");
+  document.getElementById("impContentBox").style.display = "none";
+  document.getElementById("btnImpConfirm").disabled = true;
+  document.getElementById("soraImportModal")?.classList.remove("hidden");
+
+  const res = await window.controlAPI?.sorasApi?.({
+    method: "POST",
+    path: "/soras/import-preview",
+    body: { file_path: pick.filePath },
+  });
+  if (!res?.ok) {
+    setImpError(res?.error || `Error de validación (HTTP ${res?.status || 422}).`);
+    return;
+  }
+
+  const prev = res.data;
+  importPreviewState.preview = prev;
+  document.getElementById("impContentBox").style.display = "flex";
+  document.getElementById("btnImpConfirm").disabled = false;
+  document.getElementById("impNameInput").value = prev.persona?.name || "Sora";
+  document.getElementById("impNickInput").value = document.getElementById("wizNicknameInput")?.value || "tú";
+
+  const rv = prev.resolved_voice || {};
+  document.getElementById("impVoiceInfo").textContent = rv.used_voice_fallback
+    ? `Voz del preset no disponible aquí; se usará respaldo local: ${rv.voice_provider} (${rv.voice_id}).`
+    : `Voz compatible detectada: ${rv.voice_provider} (${rv.voice_id}).`;
+
+  const vrmWrap = document.getElementById("impVrmWrap");
+  const vrmSel = document.getElementById("impVrmSelect");
+  if (prev.needs_vrm_selection && vrmSel && vrmWrap) {
+    vrmSel.innerHTML = "";
+    (soraCatalog.vrm_models || []).forEach((m) => {
+      const opt = document.createElement("option");
+      opt.value = m.path;
+      opt.textContent = m.name;
+      vrmSel.appendChild(opt);
+    });
+    vrmWrap.style.display = "flex";
+  } else if (vrmWrap) {
+    vrmWrap.style.display = "none";
+  }
+
+  const dna = prev.persona?.core_dna || {};
+  document.getElementById("impSummary").textContent =
+    `Formato: ${prev.format}\n` +
+    `Arquetipo: ${dna.archetype_label || prev.persona?.archetype_card}\n` +
+    `Esencia: ${dna.character_blueprint?.essence || "—"}\n` +
+    `Reglas importadas: ${(prev.evolution_seed?.learned_rules || []).length}`;
+}
+
+document.getElementById("btnCloseImportModal")?.addEventListener("click", () => {
+  document.getElementById("soraImportModal")?.classList.add("hidden");
+});
+document.getElementById("btnWizImportPersonaFile")?.addEventListener("click", startSoraImportFlow);
+document.getElementById("btnTabImportSora")?.addEventListener("click", startSoraImportFlow);
+document.getElementById("btnLauncherImportSora")?.addEventListener("click", startSoraImportFlow);
+
+document.getElementById("btnImpConfirm")?.addEventListener("click", async () => {
+  if (!importPreviewState.filePath) return;
+  setImpError("");
+  const res = await window.controlAPI?.sorasApi?.({
+    method: "POST",
+    path: "/soras/import-confirm",
+    body: {
+      file_path: importPreviewState.filePath,
+      name: document.getElementById("impNameInput").value.trim(),
+      user_nickname: document.getElementById("impNickInput").value.trim() || "tú",
+      vrm_path: document.getElementById("impVrmSelect")?.value || "",
+      locked: 0,
+    },
+  });
+  if (!res?.ok || !res.data?.sora) {
+    return setImpError(res?.error || "No se pudo completar la importación.");
+  }
+  document.getElementById("soraImportModal")?.classList.add("hidden");
+  document.getElementById("soraWizardOverlay")?.classList.add("hidden");
+  document.getElementById("soraLauncherOverlay")?.classList.add("hidden");
+  await refreshSorasList();
+  const sora = res.data.sora;
+  postBirthSora = sora;
+  await wakeSoraWithBoot(sora);
+});
+
+document.getElementById("btnResetSoraEvolution")?.addEventListener("click", async () => {
+  if (!activeSora) return;
+  const res = await window.controlAPI?.sorasApi?.({
+    method: "POST",
+    path: `/soras/${encodeURIComponent(activeSora.id)}/evolution/reset`,
+  });
+  if (res?.ok && res.data?.evolution) {
+    activeSora.evolution = res.data.evolution;
+    renderChatDossier();
+  }
+});
+
+async function launchSoraArcadeActivity(gameId = "minesweeper") {
+  if (!resolveSystemFlag("sections.minijuegos")) return;
+  const fb = document.getElementById("arcadeLobbyFeedback");
+  const res = await window.controlAPI?.openArcadeWindow?.({
+    gameId,
+    soraId: activeSora?.id || "",
+    soraName: activeSora?.name || "Sora",
+    theme: document.documentElement.getAttribute("data-theme") || "dark",
+  });
+  if (fb) {
+    fb.textContent = res?.ok ? "" : (res?.error || "No se pudo abrir la ventana de actividad.");
+  }
+}
+
+async function refreshArcadeLobbyScores() {
+  if (!resolveSystemFlag("sections.minijuegos") || !window.SoraArcadeController) return;
+  let scores = {};
+  if (activeSora?.id) {
+    try {
+      const res = await window.controlAPI?.sorasApi?.({
+        method: "GET",
+        path: `/games/scores?sora_id=${encodeURIComponent(activeSora.id)}`,
+      });
+      scores = res?.data?.scores || {};
+    } catch {}
+  }
+  window.SoraArcadeController.renderLobby({
+    resolveFlag: resolveSystemFlag,
+    mode: APP_SYSTEM_FLAGS.mode || "hide",
+    scores,
+    onLaunchGame: launchSoraArcadeActivity,
+  });
+}
+
+async function initSystemFeatureFlags() {
+  try {
+    const res = await window.controlAPI?.sorasApi?.({ method: "GET", path: "/system/flags" });
+    if (res?.ok && res.data?.sections) {
+      APP_SYSTEM_FLAGS = res.data;
+    }
+  } catch {}
+  applyDeclarativeFlags();
+  await refreshArcadeLobbyScores();
+}
+
+document.getElementById("btnChatOpenFloatingArcade")?.addEventListener("click", () => {
+  launchSoraArcadeActivity("minesweeper");
+});
+document.getElementById("btnArcadeRefreshScores")?.addEventListener("click", refreshArcadeLobbyScores);
+
+async function initSoraLifecycleUI() {
+  // Pipeline ordenado con feature flags independientes
+  await initSystemFeatureFlags();
+  try {
+    await loadSoraCatalog();
+  } catch {
+    SORA_FLAGS.sora_catalog = false;
+  }
+  try {
+    await refreshSorasList();
+  } catch {
+    SORA_FLAGS.sora_sqlite_store = false;
+  }
+  renderWizardCards();
+  renderChatDossier();
+}
 
 (async function initControlPanel() {
   loadSavedControlTheme();

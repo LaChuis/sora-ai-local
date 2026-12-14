@@ -61,9 +61,11 @@ class PiperDriver:
             raise RuntimeError("PiperDriver no está cargado. Llama a load() primero.")
 
         ratio = 2.0 ** (self.pitch_semitones / 12.0) if abs(self.pitch_semitones) >= 0.1 else 1.0
+        # Cadencia conversacional ágil (~10% más fluida que el valor base lento de Piper)
+        base_length_scale = 0.90 * ratio
         syn_config = SynthesisConfig(
             speaker_id=self.speaker_id,
-            length_scale=ratio if ratio != 1.0 else None,
+            length_scale=base_length_scale,
         )
 
         wav_buffer = io.BytesIO()

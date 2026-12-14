@@ -1,0 +1,30 @@
+{
+  "mode": "hide",
+  "sections": {
+    "mis_soras": true,
+    "chat_voz": true,
+    "personalidad": true,
+    "avatar_gestos": true,
+    "voz_audio": true,
+    "minijuegos": true,
+    "sora_hub": true,
+    "ajustes_logs": true
+  },
+  "games": {
+    "minesweeper": true,
+    "snake": true,
+    "chess": true,
+    "poker": true,
+    "blackjack": true,
+    "connect4": true,
+    "tetris": true
+  },
+  "quick_actions": {
+    "saludar": true,
+    "crear_word": true,
+    "crear_excel": true,
+    "ver_ventanas": true,
+    "musica_lofi": true,
+    "estado_pc": true
+  }
+}
