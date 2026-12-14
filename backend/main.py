@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import multiprocessing
 import re
 from typing import Any
 
@@ -17,6 +18,7 @@ from brain.semantic_router import SemanticRouter
 from brain.vram_manager import unload_all_models
 from config import BASE_DIR, config
 from core.telemetry import finish_turn, start_turn
+from core.win_hardening import attach_self_to_kill_on_close_job
 from memory.memory_store import MemoryStore
 from memory.reminder_manager import ReminderManager
 from os_adapters.audio_ducking import AudioDucker
@@ -29,6 +31,8 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
+# Silenciar trazas de sondeo TCP vacío (checkWsServerUp) sobre el puerto WebSocket
+logging.getLogger("websockets.server").setLevel(logging.CRITICAL)
 logger = logging.getLogger("sora")
 
 
@@ -224,6 +228,17 @@ async def run_assistant() -> None:
             active_engine = await asyncio.to_thread(tts.set_engine, motor)
             logger.info("Motor TTS activo: %s (solicitado=%s)", active_engine, motor)
             await ws_server.broadcast_state("idle", texto=f"Motor de voz: {active_engine}")
+        elif action == "configurar_tts":
+            cfg_payload = data.get("config") if isinstance(data.get("config"), dict) else data
+            status = await asyncio.to_thread(tts.configure_hot, cfg_payload)
+            rvc_tag = f" + RVC ({status['rvc_mode']})" if status.get("rvc_active") else ""
+            logger.info(
+                "TTS actualizado en vivo: activo=%s (solicitado=%s)%s",
+                status["active_engine"],
+                status["requested_engine"],
+                rvc_tag,
+            )
+            await ws_server.broadcast_extra(tts_status=status)
         elif action == "modo_audifonos":
             headphones_mode = bool(data.get("activo", False))
             logger.info("Modo Audífonos (barge-in por voz): %s", "ACTIVO" if headphones_mode else "DESACTIVADO")
@@ -279,6 +294,61 @@ async def run_assistant() -> None:
             if rec_texto:
                 memory.companion.add_user_memory(rec_texto)
                 await broadcast_companion_state()
+        elif action == "eliminar_recuerdo_waifu":
+            rec_texto = str(data.get("texto", "")).strip()
+            if rec_texto:
+                memory.companion.remove_user_memory(rec_texto)
+                await broadcast_companion_state()
+        elif action == "modificar_companera":
+            memory.companion.set_companion_stats(
+                affection=data.get("afecto"),
+                mood=data.get("humor"),
+                energy=data.get("energia"),
+            )
+            await broadcast_companion_state()
+        elif action == "obtener_personalidad":
+            await ws_server.broadcast_extra(personalidad=memory.personality.get_state())
+            await broadcast_companion_state()
+        elif action == "actualizar_personalidad":
+            patch = data.get("personalidad") if isinstance(data.get("personalidad"), dict) else data
+            updated = memory.personality.update(patch)
+            if data.get("reset_chat", True):
+                fast_brain._history.clear()
+            await ws_server.broadcast_extra(personalidad=updated)
+            if data.get("saludar") and updated.get("first_mes"):
+                greeting = str(updated["first_mes"])
+                await ws_server.broadcast_state("saludo", texto=greeting)
+                await ws_server.broadcast_state("chat_respuesta", texto=greeting)
+                asyncio.create_task(tts.speak(greeting))
+        elif action == "aplicar_pack_hub":
+            manifest = data.get("manifest")
+            if isinstance(manifest, dict):
+                try:
+                    updated = memory.personality.apply_sora_pack(manifest)
+                    card_data = (manifest.get("card") or {}).get("data") or manifest.get("data") or {}
+                    ext = card_data.get("extensions") if isinstance(card_data.get("extensions"), dict) else {}
+                    tama = ext.get("sora_tamagotchi")
+                    if isinstance(tama, dict) and isinstance(tama.get("initial_stats"), dict):
+                        st = tama["initial_stats"]
+                        memory.companion.set_companion_stats(
+                            affection=st.get("bond"),
+                            energy=st.get("energy"),
+                        )
+                    svoice = ext.get("sora_voice")
+                    if isinstance(svoice, dict) and svoice.get("engine") in ("piper", "kokoro"):
+                        vcfg: dict[str, Any] = {"engine": svoice["engine"]}
+                        if svoice["engine"] == "kokoro" and svoice.get("preset_id"):
+                            vcfg["kokoro_voice"] = svoice["preset_id"]
+                        await asyncio.to_thread(tts.configure_hot, vcfg)
+                    fast_brain._history.clear()
+                    await ws_server.broadcast_extra(personalidad=updated)
+                    await broadcast_companion_state()
+                    greeting = str(updated.get("first_mes") or "").strip()
+                    if greeting:
+                        await ws_server.broadcast_state("saludo", texto=greeting)
+                        await ws_server.broadcast_state("chat_respuesta", texto=greeting)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Error aplicando sora_pack de Sora Hub: %s", exc)
 
     ws_server = PetWebSocketServer(config.ws, on_client_command=on_client_command)
 
@@ -309,6 +379,12 @@ async def run_assistant() -> None:
             finally:
                 await ws_server.broadcast_state("idle")
 
+    async def on_stream_emotion_tag(raw_tag: str) -> None:
+        from brain.orchestrator import _VALID_EMOTIONS
+
+        visual = _VALID_EMOTIONS.get(raw_tag.strip().lower(), "hablando")
+        await publish_state(visual, None)
+
     async def process_user_turn(user_text: str, source: str = "voz") -> str:
         nonlocal awaiting_command, speech_started_in_window, mic_muted, restore_mute_after_turn, coworker_continuous_mic
         async with turn_lock:
@@ -329,7 +405,9 @@ async def run_assistant() -> None:
                 async def _stream_for_panel():
                     buffer = ""
                     last_sent = ""
-                    async for sentence in fast_brain.chat_stream(user_text):
+                    async for sentence in fast_brain.chat_stream(
+                        user_text, on_emotion_tag=on_stream_emotion_tag
+                    ):
                         buffer += sentence
                         visible = strip_emotion_tag_for_speech(buffer)
                         if visible and visible != last_sent:
@@ -484,6 +562,8 @@ async def run_assistant() -> None:
                 await asyncio.sleep(900)  # Cada 15 minutos
                 if gaming_mode or mic_muted:
                     continue
+                if not memory.personality.get_state().get("allow_proactive", True):
+                    continue
                 active_title = await asyncio.to_thread(get_active_window_title)
                 initiative = memory.companion.check_heartbeat_initiative(active_title)
                 if initiative:
@@ -576,17 +656,28 @@ async def run_assistant() -> None:
 
     reminder_task: asyncio.Task[None] | None = None
 
+    def _report_boot_stage(stage: str, pct: int, message: str) -> None:
+        print(f"SORA_BOOT_STAGE:{stage}:{pct}:{message}", flush=True)
+
     try:
+        _report_boot_stage("ws", 28, "Abriendo canal neuronal WebSocket...")
         await ws_server.start()
+        _report_boot_stage("ollama", 45, "Verificando modelo local de lenguaje...")
+        await ws_server.broadcast_extra(boot_stage="ollama", boot_progress=45, boot_message="Verificando modelo local de lenguaje...")
         await fast_brain.health_check()
+        _report_boot_stage("tts", 65, "Cargando motor de voz de Sora...")
+        await ws_server.broadcast_extra(boot_stage="tts", boot_progress=65, boot_message="Cargando motor de voz de Sora...")
         await asyncio.to_thread(tts.load)
         # Pre-generar muletillas de voz en segundo plano para latencia 0 en tareas pesadas
         asyncio.create_task(asyncio.to_thread(orchestrator.filler_manager.ensure_fillers, tts))
+        _report_boot_stage("stt", 85, "Calibrando escucha y reconocimiento de voz...")
+        await ws_server.broadcast_extra(boot_stage="stt", boot_progress=85, boot_message="Calibrando escucha y reconocimiento de voz...")
         await stt.start()
         guardian_task = asyncio.create_task(guardian.monitor_loop())
         heartbeat_task = asyncio.create_task(companion_heartbeat_loop())
         reminder_task = asyncio.create_task(reminders.monitor_loop(on_reminder_due))
-        await ws_server.broadcast_state("idle")
+        _report_boot_stage("ready", 100, "Sora lista para acompañarte")
+        await ws_server.broadcast_state("idle", ready=True, boot_stage="ready", boot_progress=100, boot_message="Sora lista para acompañarte")
 
         logger.info(
             "Modo de escucha -> activacion_por_nombre=%s | ventana_espera=%.0fs",
@@ -669,5 +760,10 @@ async def run_assistant() -> None:
 
 
 if __name__ == "__main__":
-    # Obligatorio en Windows para multiprocessing interno de RealtimeSTT
+    # Obligatorio en Windows para multiprocessing interno de RealtimeSTT + limpieza atómica
+    multiprocessing.freeze_support()
+    try:
+        attach_self_to_kill_on_close_job()
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("No se pudo adjuntar Job Object: %s", exc)
     asyncio.run(run_assistant())

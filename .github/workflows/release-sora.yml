@@ -1,0 +1,81 @@
+name: Release Sora Desktop
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+jobs:
+  release-win:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build Python backend (--onedir)
+        run: |
+          python -m pip install --upgrade pip pyinstaller
+          if (Test-Path requirements.txt) { pip install -r requirements.txt }
+          pyinstaller --noconfirm --onedir --windowed --name sora-backend --distpath dist-backend backend/main.py
+
+      - name: Build Electron NSIS installer
+        working-directory: frontend-pet
+        run: |
+          npm ci
+          npx electron-builder --win nsis --publish never
+
+      - name: Compute installer SHA-256 and metadata
+        id: meta
+        shell: pwsh
+        run: |
+          $ver = "${{ github.ref_name }}".TrimStart("v")
+          $exe = Get-ChildItem -Path "frontend-pet/dist" -Filter "*.exe" | Select-Object -First 1
+          if (-not $exe) { throw "No se encontró instalador .exe en frontend-pet/dist" }
+          $sha = (Get-FileHash -Path $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "version=$ver" >> $env:GITHUB_OUTPUT
+          "file_name=$($exe.Name)" >> $env:GITHUB_OUTPUT
+          "file_path=$($exe.FullName)" >> $env:GITHUB_OUTPUT
+          "sha256=$sha" >> $env:GITHUB_OUTPUT
+          "r2_key=releases/v$ver/win32/$($exe.Name)" >> $env:GITHUB_OUTPUT
+
+      - name: Upload installer to Cloudflare R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.CF_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.CF_R2_SECRET_ACCESS_KEY }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+        run: |
+          aws s3 cp "${{ steps.meta.outputs.file_path }}" "s3://sora-releases/${{ steps.meta.outputs.r2_key }}" `
+            --endpoint-url "https://$env:CF_ACCOUNT_ID.r2.cloudflarestorage.com" `
+            --cache-control "public, max-age=31536000, immutable"
+
+      - name: Register release in Sora Hub
+        env:
+          SORA_HUB_API_URL: ${{ secrets.SORA_HUB_API_URL }}
+          SORA_PUBLISH_TOKEN: ${{ secrets.SORA_PUBLISH_TOKEN }}
+        shell: pwsh
+        run: |
+          $body = @{
+            version = "${{ steps.meta.outputs.version }}"
+            platform = "win32"
+            min_supported_version = "1.0.0"
+            mandatory = $false
+            download_url = "https://releases.sorahub.com/${{ steps.meta.outputs.r2_key }}"
+            sha256 = "${{ steps.meta.outputs.sha256 }}"
+            notes = "Release ${{ github.ref_name }}"
+            is_active = $true
+          } | ConvertTo-Json
+          Invoke-RestMethod -Method Post `
+            -Uri "$env:SORA_HUB_API_URL/v1/admin/releases" `
+            -Headers @{ "X-Publish-Token" = $env:SORA_PUBLISH_TOKEN } `
+            -ContentType "application/json" `
+            -Body $body

@@ -1142,10 +1142,10 @@ class LocalTools:
                     continue
             resolved = shutil.which(candidate)
             if resolved:
-                subprocess.Popen([resolved], shell=False)
+                subprocess.Popen([resolved], shell=False, creationflags=NO_WINDOW)
                 return f"Aplicación abierta correctamente: {clean}"
             if Path(candidate).exists():
-                subprocess.Popen([candidate], shell=False)
+                subprocess.Popen([candidate], shell=False, creationflags=NO_WINDOW)
                 return f"Aplicación abierta correctamente: {clean}"
 
         # Índice cacheado de Menú Inicio de Windows (adaptable a cualquier software instalado)

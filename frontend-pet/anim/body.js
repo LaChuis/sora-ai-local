@@ -41,16 +41,16 @@ export const BONE_SPRING_PROFILES = {
   hips: { stiffness: 104, zeta: 0.78, delay: 0.0, overshoot: 0.14 },
   spine: { stiffness: 118, zeta: 0.76, delay: 0.025, overshoot: 0.14 },
   chest: { stiffness: 130, zeta: 0.74, delay: 0.048, overshoot: 0.15 },
-  neck: { stiffness: 140, zeta: 0.71, delay: 0.072, overshoot: 0.16 },
-  head: { stiffness: 150, zeta: 0.69, delay: 0.094, overshoot: 0.17 },
-  leftShoulder: { stiffness: 124, zeta: 0.74, delay: 0.040, overshoot: 0.09 },
-  rightShoulder: { stiffness: 124, zeta: 0.74, delay: 0.040, overshoot: 0.09 },
-  leftUpperArm: { stiffness: 128, zeta: 0.72, delay: 0.062, overshoot: 0.11 },
-  rightUpperArm: { stiffness: 128, zeta: 0.72, delay: 0.062, overshoot: 0.11 },
-  leftLowerArm: { stiffness: 138, zeta: 0.70, delay: 0.094, overshoot: 0.13 },
-  rightLowerArm: { stiffness: 138, zeta: 0.70, delay: 0.094, overshoot: 0.13 },
-  leftHand: { stiffness: 150, zeta: 0.68, delay: 0.128, overshoot: 0.15 },
-  rightHand: { stiffness: 150, zeta: 0.68, delay: 0.128, overshoot: 0.15 },
+  neck: { stiffness: 140, zeta: 0.68, delay: 0.060, overshoot: 0.15 },
+  head: { stiffness: 150, zeta: 0.64, delay: 0.078, overshoot: 0.16 },
+  leftShoulder: { stiffness: 124, zeta: 0.72, delay: 0.035, overshoot: 0.09 },
+  rightShoulder: { stiffness: 124, zeta: 0.72, delay: 0.035, overshoot: 0.09 },
+  leftUpperArm: { stiffness: 128, zeta: 0.68, delay: 0.052, overshoot: 0.12 },
+  rightUpperArm: { stiffness: 128, zeta: 0.68, delay: 0.052, overshoot: 0.12 },
+  leftLowerArm: { stiffness: 138, zeta: 0.64, delay: 0.076, overshoot: 0.14 },
+  rightLowerArm: { stiffness: 138, zeta: 0.64, delay: 0.076, overshoot: 0.14 },
+  leftHand: { stiffness: 150, zeta: 0.60, delay: 0.098, overshoot: 0.16 },
+  rightHand: { stiffness: 150, zeta: 0.60, delay: 0.098, overshoot: 0.16 },
   leftUpperLeg: { stiffness: 116, zeta: 0.78, delay: 0.0, overshoot: 0.11 },
   rightUpperLeg: { stiffness: 116, zeta: 0.78, delay: 0.0, overshoot: 0.11 },
   leftLowerLeg: { stiffness: 130, zeta: 0.76, delay: 0.030, overshoot: 0.11 },
@@ -101,6 +101,27 @@ export class SpringRot3 {
     if (delay !== undefined) this.delay = delay;
     if (overshoot !== undefined) this.overshoot = overshoot;
     this.damping = dampingFor(this.stiffness, this.zeta);
+  }
+
+  _brakeAxis(positionKey, velocityKey, targetKey, cap) {
+    const target = this[targetKey];
+    let position = this[positionKey];
+    let velocity = this[velocityKey];
+    const delta = position - target;
+    const distance = Math.abs(delta);
+
+    if (distance > cap * 0.72 && velocity * delta > 0) {
+      const u = Math.min(1, (distance - cap * 0.72) / Math.max(1e-6, cap * 0.28));
+      velocity *= 1 - 0.72 * u * u;
+    }
+    if (distance > cap) {
+      const sign = delta > 0 ? 1 : -1;
+      position = target + sign * cap;
+      if (velocity * sign > 0) velocity *= 0.35;
+    }
+
+    this[positionKey] = position;
+    this[velocityKey] = velocity;
   }
 
   /**
@@ -192,30 +213,13 @@ export class SpringRot3 {
       this.z += this.vz * sdt;
     }
 
-    // Tope de rebote: evita latigazos tras cambios grandes de estado.
+    // El frenado progresivo conserva un poco de inercia antes del limite;
+    // el recorte duro queda como proteccion contra latigazos extremos.
     if (this.overshoot > 0) {
       const cap = this.overshoot;
-      if (this.x - this.tx > cap && this.vx > 0) {
-        this.x = this.tx + cap;
-        this.vx = 0;
-      } else if (this.x - this.tx < -cap && this.vx < 0) {
-        this.x = this.tx - cap;
-        this.vx = 0;
-      }
-      if (this.y - this.ty > cap && this.vy > 0) {
-        this.y = this.ty + cap;
-        this.vy = 0;
-      } else if (this.y - this.ty < -cap && this.vy < 0) {
-        this.y = this.ty - cap;
-        this.vy = 0;
-      }
-      if (this.z - this.tz > cap && this.vz > 0) {
-        this.z = this.tz + cap;
-        this.vz = 0;
-      } else if (this.z - this.tz < -cap && this.vz < 0) {
-        this.z = this.tz - cap;
-        this.vz = 0;
-      }
+      this._brakeAxis("x", "vx", "tx", cap);
+      this._brakeAxis("y", "vy", "ty", cap);
+      this._brakeAxis("z", "vz", "tz", cap);
     }
   }
 

@@ -23,6 +23,42 @@ import { LifeDirector } from "./anim/life.js";
 import { DollLimbController } from "./anim/doll_ik.js";
 import { ArmIKSolver } from "./anim/arm_ik.js";
 
+const ACTION_BEAT_BONES = new Set([
+  "hips", "spine", "chest", "neck", "head",
+  "leftShoulder", "rightShoulder",
+  "leftUpperArm", "rightUpperArm", "leftLowerArm", "rightLowerArm",
+  "leftHand", "rightHand",
+]);
+
+const MODEL_FACE_PRESET_STATE_ALIASES = {
+  celebrando: ["star eyes", "smile2", "smile"],
+  festejo_paz: ["star eyes", "smile2"],
+  victoria: ["star eyes", "smile2"],
+  alegre: ["smile", "calm"],
+  asentir: ["smile"],
+  saludo: ["smile"],
+  timida: ["blush", "hau"],
+  apenada: ["hau", "blush"],
+  deredere: ["blush", "smile"],
+  enamorada: ["blush", "smile2"],
+  smug: ["smile2", "eye"],
+  niyari: ["smile2", "eye"],
+  tsundere: ["anger", "hau"],
+  puchero: ["anger"],
+  skirt_rejected_angry: ["anger"],
+  llorar: ["cry"],
+  berrinche: ["cry"],
+  shock_anime: ["pale", "eye"],
+  nani: ["pale", "eye"],
+  confundido: ["eye", "pale"],
+  nya_cat: ["hachume", "star eyes"],
+  nya: ["hachume"],
+  mareado: ["hachume", "eye"],
+  pensando: ["eye"],
+  pensando_arquitectura: ["eye"],
+  escuchando: ["calm"],
+};
+
 /**
  * Utilidades matemáticas y de interpolación física
  */
@@ -274,6 +310,34 @@ export const HAND_POSE_PRESETS = {
     Ring: [1.35, 1.45, 1.10],
     Little: [1.40, 1.50, 1.10],
   },
+  thumbs_up: {
+    Thumb: [0.02, 0.02, 0.0],
+    Index: [1.30, 1.42, 1.05],
+    Middle: [1.34, 1.46, 1.08],
+    Ring: [1.34, 1.46, 1.08],
+    Little: [1.34, 1.46, 1.08],
+  },
+  point: {
+    Thumb: [0.34, 0.24, 0.12],
+    Index: [0.02, 0.02, 0.0],
+    Middle: [1.12, 1.26, 0.90],
+    Ring: [1.20, 1.32, 0.96],
+    Little: [1.24, 1.36, 1.0],
+  },
+  rock_n_roll: {
+    Thumb: [0.46, 0.42, 0.22],
+    Index: [0.02, 0.02, 0.0],
+    Middle: [1.34, 1.44, 1.06],
+    Ring: [1.34, 1.44, 1.06],
+    Little: [0.02, 0.02, 0.0],
+  },
+  hold_negi: {
+    Thumb: [0.66, 0.72, 0.46],
+    Index: [0.62, 0.82, 0.56],
+    Middle: [0.74, 0.92, 0.64],
+    Ring: [0.82, 0.98, 0.70],
+    Little: [0.88, 1.02, 0.72],
+  },
   fist: {
     Thumb: [0.82, 0.92, 0.68],
     Index: [1.38, 1.48, 1.12],
@@ -349,14 +413,19 @@ export const ANIME_MORPH_GROUPS = {
 /**
  * Articula las treinta articulaciones manuales de VRMHumanoid con respiración orgánica,
  * micro-desfase falángico independiente y acumulador persistente sin vibración ni reset.
+ * @param {object|null} handSpring Resorte de muñeca usado para dar un pequeño
+ *   seguimiento a los dedos al acelerar o frenar el brazo.
  */
-export function applyHandPoseSmooth(humanoid, side, presetName, dt, state = null, breathWave = 0, speakingEnergy = 0, signs = null) {
+export function applyHandPoseSmooth(humanoid, side, presetName, dt, state = null, breathWave = 0, speakingEnergy = 0, signs = null, handSpring = null) {
   if (!humanoid) return;
   const preset = HAND_POSE_PRESETS[presetName] || HAND_POSE_PRESETS.relaxed;
   const sideFlip = side === "left" ? 1 : -1;
   const zSign = sideFlip * (signs?.fingerCurlSign || 1);
   const thumbYSign = sideFlip * (signs?.thumbPalmYSign || 1);
   const thumbZSign = sideFlip * (signs?.thumbPalmZSign || 1);
+  const wristSpeed = handSpring
+    ? clamp(handSpring.vx * 0.42 + handSpring.vz * 0.24, -2.0, 2.0)
+    : 0;
 
   const fingers = ["Thumb", "Index", "Middle", "Ring", "Little"];
 
@@ -373,7 +442,7 @@ export function applyHandPoseSmooth(humanoid, side, presetName, dt, state = null
       presetName === "hold_skirt" ||
       presetName === "cover_mouth" ||
       presetName === "wave_open";
-    const isGripType = presetName === "grab_cloth" || presetName === "fist";
+    const isGripType = ["grab_cloth", "fist", "hold_negi", "thumbs_up", "rock_n_roll"].includes(presetName);
     const breathCurlOffset = isRelaxedType
       ? (breathWave - 0.45) * (0.045 + fIdx * 0.014)
       : isGripType
@@ -382,6 +451,15 @@ export function applyHandPoseSmooth(humanoid, side, presetName, dt, state = null
     const speechJitter = (isRelaxedType && side === "right" && speakingEnergy > 0.06)
       ? Math.sin(fingerPhase * 2.4) * (speakingEnergy * 0.04)
       : 0;
+    // Un pequeño follow-through de muñeca evita que la mano se lea como una
+    // pieza rígida; se limita especialmente en poses de agarre.
+    const whipKey = `${side}_finger_whip_${fIdx}`;
+    const whipTarget = finger === "Thumb" ? 0 : wristSpeed * (isGripType ? 0.18 : 1);
+    const whip = state
+      ? damp(state[whipKey] ?? 0, whipTarget, 22 - fIdx * 2, dt)
+      : whipTarget;
+    if (state) state[whipKey] = whip;
+    const whipCurl = finger === "Thumb" ? 0 : -whip * (0.018 + fIdx * 0.008);
 
     phalanges.forEach((phalanx, pIdx) => {
       let boneName = `${side}${finger}${phalanx}`;
@@ -392,7 +470,7 @@ export function applyHandPoseSmooth(humanoid, side, presetName, dt, state = null
       if (!node) return;
 
       const phalanxSpeed = pIdx === 0 ? 22 : pIdx === 1 ? 15.5 : 10.5;
-      const targetCurl = Math.max(-0.08, curls[pIdx] + breathCurlOffset + speechJitter);
+      const targetCurl = Math.max(-0.08, curls[pIdx] + breathCurlOffset + speechJitter + whipCurl);
 
       if (state) {
         const curZ = state[`${boneName}_z`] ?? node.rotation.z;
@@ -1141,6 +1219,7 @@ export class VrmPoseAnimator {
     this.expr = {};
     this.cachedExpressionNames = {};
     this.faceCaps = {};
+    this.modelFacePresets = new Map();
     this.face = new FaceController({ capabilities: {}, rng: sessionRng });
     this.cloth = new ClothTuner({ rng: sessionRng });
     this.life = new LifeDirector({ rng: sessionRng });
@@ -1252,6 +1331,7 @@ export class VrmPoseAnimator {
 
     this.lastState = "idle";
     this.stateElapsed = 0;
+    this._actEntryTargets = null;
     this.proportions = {
       hipsY: 0.90,
       armLen: 0.43,
@@ -1630,9 +1710,36 @@ export class VrmPoseAnimator {
     };
   }
 
+  setModelFacePresets(presets = []) {
+    this.modelFacePresets = new Map();
+    for (const preset of Array.isArray(presets) ? presets : []) {
+      const name = String(preset?.name || "").trim().toLowerCase();
+      const parameters = preset?.parameters;
+      if (!name || !parameters || typeof parameters !== "object") continue;
+      const normalized = {};
+      for (const [shape, value] of Object.entries(parameters)) {
+        if (typeof shape !== "string" || !Number.isFinite(Number(value))) continue;
+        const weight = clamp(Number(value), 0, 1);
+        if (weight > 0.001) normalized[shape] = weight;
+      }
+      if (Object.keys(normalized).length > 0) this.modelFacePresets.set(name, normalized);
+    }
+  }
+
+  _modelFacePresetForState(state) {
+    const candidates = MODEL_FACE_PRESET_STATE_ALIASES[state] || [];
+    for (const candidate of candidates) {
+      const preset = this.modelFacePresets.get(candidate);
+      if (preset) return preset;
+    }
+    return null;
+  }
+
   attachVrm(vrm, scene = null, camera = null, scale = 1.0) {
     this.currentVrm = vrm;
+    this._actEntryTargets = null;
     this.fingerState = {};
+    this.modelFacePresets = new Map();
     this.signs = calibrateVrmSigns(vrm);
     this.springs = {};
     this.expr = {};
@@ -1751,6 +1858,40 @@ export class VrmPoseAnimator {
       t.x += dx;
       t.y += dy;
       t.z += dz;
+    }
+  }
+
+  _snapshotBoneTargets() {
+    const snapshot = {};
+    for (const [bone, target] of Object.entries(this._boneTargets)) {
+      snapshot[bone] = { x: target.x, y: target.y, z: target.z };
+    }
+    return snapshot;
+  }
+
+  _applyActionBeat(targets, stateElapsed) {
+    const entry = this._actEntryTargets;
+    if (!entry) return;
+    if (stateElapsed >= 0.72) {
+      this._actEntryTargets = null;
+      return;
+    }
+
+    const anticipation = stateElapsed < 0.10
+      ? -0.07 * Math.sin((stateElapsed / 0.10) * Math.PI)
+      : 0;
+    const overshoot = stateElapsed >= 0.10
+      ? 0.10 * Math.sin(clamp(((stateElapsed - 0.10) / 0.62) * Math.PI, 0, Math.PI))
+      : 0;
+    const gain = 1 + anticipation + overshoot;
+
+    for (const bone of ACTION_BEAT_BONES) {
+      const start = entry[bone];
+      const target = targets[bone];
+      if (!start || !target) continue;
+      target.x = start.x + (target.x - start.x) * gain;
+      target.y = start.y + (target.y - start.y) * gain;
+      target.z = start.z + (target.z - start.z) * gain;
     }
   }
 
@@ -1994,10 +2135,12 @@ export class VrmPoseAnimator {
     const eyeLeadY = this.face.headYaw;
 
     const exprTargets = { ...this._exprTargets };
-    exprTargets.happy = 0.12;
+    // Reposo neutral: la expresion feliz solo debe venir de un estado/gesto
+    // que la solicite explicitamente, no de un sesgo permanente.
+    exprTargets.happy = 0;
     exprTargets.sad = 0;
     exprTargets.angry = 0;
-    exprTargets.relaxed = 0.18;
+    exprTargets.relaxed = 0.06;
     exprTargets.surprised = 0;
     exprTargets.blush = 0;
 
@@ -2272,7 +2415,7 @@ export class VrmPoseAnimator {
 
       leftHandPreset = "wave_open";
       rightHandPreset = "wave_open";
-      exprTargets.happy = 1.0;
+      exprTargets.happy = 0.66;
       exprTargets.blush = 0.72;
     } else if (state === "face_caress") {
       const purr = expressiveWave(tHead * 2.0, 0.3) * 0.045;
@@ -2281,8 +2424,8 @@ export class VrmPoseAnimator {
       this._setBoneTarget(b, "head", SF * 0.04, this.pointerLook.x * 0.14, SR * (-0.11 + purr * 1.4));
       leftHandPreset = "relaxed";
       rightHandPreset = "relaxed";
-      exprTargets.happy = 0.85;
-      exprTargets.relaxed = 0.70;
+      exprTargets.happy = 0.42;
+      exprTargets.relaxed = 0.35;
       exprTargets.blush = 0.88;
     } else if (state === "hair_pull" || state === "hair_brush") {
       const isPull = state === "hair_pull";
@@ -2417,7 +2560,7 @@ export class VrmPoseAnimator {
 
       leftHandPreset = "relaxed";
       rightHandPreset = "peace";
-      exprTargets.happy = 0.85;
+      exprTargets.happy = 0.58;
       exprTargets.blush = 0.85;
     } else if (state === "idle_stretch" || state === "estirarse") {
       const stPulse = expressiveWave(tCore * 1.6, 0.2) * 0.04;
@@ -2435,8 +2578,8 @@ export class VrmPoseAnimator {
 
       leftHandPreset = "wave_open";
       rightHandPreset = "wave_open";
-      exprTargets.relaxed = 0.88;
-      exprTargets.happy = 0.40;
+      exprTargets.relaxed = 0.38;
+      exprTargets.happy = 0.08;
     } else if (state === "idle_look_around") {
       hipsZ = 0.032;
       const lookScan = Math.sin(elapsed * 1.6) * 0.28;
@@ -2451,7 +2594,7 @@ export class VrmPoseAnimator {
       leftHandPreset = "relaxed";
       rightHandPreset = "relaxed";
       exprTargets.surprised = 0.32;
-      exprTargets.happy = 0.35;
+      exprTargets.happy = 0.08;
     } else if (state === "idle_check_nails") {
       const inspectSway = expressiveWave(tHead * 1.8, 0.3) * 0.05;
       this._setBoneTarget(b, "head", SF * (0.14 + inspectSway * 0.3), 0.14 + inspectSway, SR * 0.10);
@@ -2465,7 +2608,7 @@ export class VrmPoseAnimator {
 
       leftHandPreset = "relaxed";
       rightHandPreset = "relaxed";
-      exprTargets.relaxed = 0.65;
+      exprTargets.relaxed = 0.22;
     } else if (state === "idle_hum_dance") {
       const humSway = Math.sin(elapsed * 2.8) * 0.044;
       const bounceH = Math.abs(Math.cos(elapsed * 2.8)) * 0.016;
@@ -2482,8 +2625,8 @@ export class VrmPoseAnimator {
 
       leftHandPreset = "relaxed";
       rightHandPreset = "relaxed";
-      exprTargets.happy = 0.65;
-      exprTargets.relaxed = 0.50;
+      exprTargets.happy = 0.28;
+      exprTargets.relaxed = 0.20;
     } else if (state === "idle_sleepy_nod" || state === "bostezo") {
       const nodT = Math.sin(elapsed * 1.2);
       const isStartle = nodT > 0.85;
@@ -2510,9 +2653,12 @@ export class VrmPoseAnimator {
       this._setBoneTarget(b, "rightUpperArm", RX * 0.28, -F * 0.28, -D * (0.52 - hop * 1.5));
       this._setBoneTarget(b, "rightLowerArm", RX * 0.18, -F * 1.68, 0);
 
-      leftHandPreset = "peace";
-      rightHandPreset = "peace";
-      exprTargets.happy = 1.0;
+      const hasNegiProps =
+        this.facialRigProfile?.allMorphs?.has("ネギ左") &&
+        this.facialRigProfile?.allMorphs?.has("ネギ右");
+      leftHandPreset = hasNegiProps ? "hold_negi" : "peace";
+      rightHandPreset = hasNegiProps ? "hold_negi" : "peace";
+      exprTargets.happy = 0.72;
       exprTargets.blush = 0.60;
     } else if (isIdle) {
       const idleFloat = organicNoise(tCore * 0.9, 1.8) * 0.018;
@@ -2553,7 +2699,7 @@ export class VrmPoseAnimator {
           }
           leftHandPreset = "relaxed";
           rightHandPreset = "shy_point";
-          exprTargets.happy = 0.24;
+          exprTargets.happy = 0.04;
           break;
         }
 
@@ -2588,8 +2734,8 @@ export class VrmPoseAnimator {
           }
           leftHandPreset = "relaxed";
           rightHandPreset = "relaxed";
-          exprTargets.happy = 0.22;
-          exprTargets.relaxed = 0.25;
+          exprTargets.happy = 0.04;
+          exprTargets.relaxed = 0.10;
           break;
         }
 
@@ -2622,7 +2768,7 @@ export class VrmPoseAnimator {
           }
           leftHandPreset = "relaxed";
           rightHandPreset = "relaxed";
-          exprTargets.happy = 0.26;
+          exprTargets.happy = 0.04;
           break;
         }
 
@@ -2665,8 +2811,8 @@ export class VrmPoseAnimator {
 
           leftHandPreset = "relaxed";
           rightHandPreset = "relaxed";
-          exprTargets.happy = 0.24;
-          exprTargets.relaxed = 0.22;
+          exprTargets.happy = 0.04;
+          exprTargets.relaxed = 0.10;
           break;
         }
       }
@@ -2747,7 +2893,7 @@ export class VrmPoseAnimator {
         this._setBoneTarget(b, "rightLowerArm", RX * 0.08, -F * (0.36 + elbowLagR), 0);
         this._setBoneTarget(b, "rightHand", wristFlopR, -F * 0.06, -D * 0.08);
 
-        exprTargets.happy = Math.max(exprTargets.happy, 0.38 * walkEnvelope);
+        exprTargets.happy = Math.max(exprTargets.happy, 0.10 * walkEnvelope);
         exprTargets.relaxed = Math.max(exprTargets.relaxed, 0.24 * walkEnvelope);
       }
     } else if (state === "escuchando") {
@@ -2772,8 +2918,8 @@ export class VrmPoseAnimator {
 
       leftHandPreset = "relaxed";
       rightHandPreset = "relaxed";
-      exprTargets.happy = 0.36;
-      exprTargets.relaxed = 0.28;
+      exprTargets.happy = 0.06;
+      exprTargets.relaxed = 0.18;
     } else if (state === "pensando" || state === "pensando_arquitectura") {
       const thinkTap = expressiveWave(tHands * 2.8, 1.1) * 0.06;
       const torsoRock = expressiveWave(tTorso * 0.9, 3.3) * 0.035;
@@ -2800,7 +2946,7 @@ export class VrmPoseAnimator {
 
       leftHandPreset = "relaxed";
       rightHandPreset = "shy_point";
-      exprTargets.relaxed = 0.38;
+      exprTargets.relaxed = 0.18;
       exprTargets.surprised = 0.12;
       exprTargets.happy = 0.0;
     } else if (state === "confundido" || state === "confundida") {
@@ -2859,9 +3005,12 @@ export class VrmPoseAnimator {
       this._setBoneTarget(b, "leftLowerLeg", KB * (0.09 + kneeSquash * 1.7), 0, 0);
       this._setBoneTarget(b, "rightLowerLeg", KB * (0.09 + kneeSquash * 1.7), 0, 0);
 
-      leftHandPreset = "peace";
-      rightHandPreset = "peace";
-      exprTargets.happy = 1.0;
+      const hasNegiProps =
+        this.facialRigProfile?.allMorphs?.has("ネギ左") &&
+        this.facialRigProfile?.allMorphs?.has("ネギ右");
+      leftHandPreset = hasNegiProps ? "hold_negi" : "peace";
+      rightHandPreset = hasNegiProps ? "hold_negi" : "peace";
+      exprTargets.happy = 0.72;
       exprTargets.relaxed = 0.42;
       exprTargets.blush = 0.65;
     } else if (state === "timida" || state === "apenada") {
@@ -2898,8 +3047,8 @@ export class VrmPoseAnimator {
       leftHandPreset = "shy_point";
       rightHandPreset = "shy_point";
       exprTargets.blush = 1.0;
-      exprTargets.happy = 0.35;
-      exprTargets.relaxed = 0.55;
+      exprTargets.happy = 0.08;
+      exprTargets.relaxed = 0.20;
     } else if (state === "tsundere") {
       // Pose "B-BAKA...": brazos cruzados sobre el pecho y mirada volteada con rubor
       const puff = expressiveWave(tCore * 2.1, 0.4) * 0.026;
@@ -3021,7 +3170,7 @@ export class VrmPoseAnimator {
       leftHandPreset = "fist";
       rightHandPreset = "cover_mouth";
       exprTargets.happy = 0.65;
-      exprTargets.relaxed = 0.85;
+      exprTargets.relaxed = 0.55;
       exprTargets.blush = 0.45;
     } else if (state === "deredere" || state === "enamorada") {
       const loveSway = expressiveWave(tCore * 2.1, 0.2) * 0.036;
@@ -3043,7 +3192,7 @@ export class VrmPoseAnimator {
 
       leftHandPreset = "shy_point";
       rightHandPreset = "shy_point";
-      exprTargets.happy = 0.95;
+      exprTargets.happy = 0.70;
       exprTargets.blush = 1.0;
     } else if (state === "shock_anime" || state === "nani") {
       const shockTremor = Math.sin(tCore * 24.0) * 0.010;
@@ -3100,7 +3249,7 @@ export class VrmPoseAnimator {
 
       leftHandPreset = "cat_paw";
       rightHandPreset = "cat_paw";
-      exprTargets.happy = 0.85;
+      exprTargets.happy = 0.58;
       exprTargets.blush = 0.60;
     } else if (state === "llorar" || state === "berrinche") {
       const sob = expressiveWave(tCore * 3.8, 0.2) * 0.018;
@@ -3158,9 +3307,9 @@ export class VrmPoseAnimator {
       this._setBoneTarget(b, "leftLowerArm", RX * 0.14, F * (0.60 + liftL * 0.45), 0);
 
       leftHandPreset = "relaxed";
-      rightHandPreset = "wave_open";
-      exprTargets.happy = 0.48;
-      exprTargets.relaxed = 0.35;
+      rightHandPreset = state === "senalar" ? "point" : "wave_open";
+      exprTargets.happy = 0.10;
+      exprTargets.relaxed = 0.12;
     } else if (state === "asentir") {
       const nodPulse = asymmetricPulse(tHead * 4.4, 0.2);
       const downNod = Math.max(0, nodPulse) * 0.24;
@@ -3177,9 +3326,9 @@ export class VrmPoseAnimator {
       this._setBoneTarget(b, "rightLowerArm", RX * 0.12, -F * (0.52 + downNod * 0.4), 0);
 
       leftHandPreset = "relaxed";
-      rightHandPreset = "relaxed";
-      exprTargets.happy = 0.92;
-      exprTargets.relaxed = 0.50;
+      rightHandPreset = "thumbs_up";
+      exprTargets.happy = 0.22;
+      exprTargets.relaxed = 0.15;
       exprTargets.blush = 0.35;
     } else if (state === "negar") {
       const shake = expressiveWave(tHead * 5.0, 0.0) * 0.22;
@@ -3330,7 +3479,7 @@ export class VrmPoseAnimator {
         rightHandPreset = handBeatR > 0.25 ? "wave_open" : rightHandPreset;
         leftHandPreset = handBeatL > 0.28 ? "wave_open" : leftHandPreset;
       }
-      exprTargets.happy = Math.max(exprTargets.happy, 0.34 + voiceIntensity * 0.24);
+      // La voz anima la boca y los gestos de manos; no fuerza una sonrisa.
       exprTargets.surprised = Math.max(exprTargets.surprised, Math.max(0, voiceIntensity - 0.55) * 0.28);
     }
 
@@ -3345,8 +3494,8 @@ export class VrmPoseAnimator {
       this._setBoneTarget(b, "head", SF * 0.04 * p, purrSway, SR * (0.14 + purrSway) * p);
       leftHandPreset = "relaxed";
       rightHandPreset = "relaxed";
-      exprTargets.relaxed = Math.max(exprTargets.relaxed, 0.88);
-      exprTargets.happy = Math.max(exprTargets.happy, 0.92);
+      exprTargets.relaxed = Math.max(exprTargets.relaxed, 0.52);
+      exprTargets.happy = Math.max(exprTargets.happy, 0.38);
       exprTargets.blush = Math.max(exprTargets.blush, 0.95);
     }
 
@@ -3365,7 +3514,7 @@ export class VrmPoseAnimator {
 
       rightHandPreset = "wave_open";
       leftHandPreset = "relaxed";
-      exprTargets.happy = 0.95;
+      exprTargets.happy = 0.30;
       exprTargets.relaxed = 0.45;
       exprTargets.blush = 0.45;
     }
@@ -3393,7 +3542,7 @@ export class VrmPoseAnimator {
 
       leftHandPreset = "wave_open";
       rightHandPreset = "relaxed";
-      exprTargets.happy = 0.95;
+      exprTargets.happy = 0.30;
       exprTargets.blush = 0.55;
     }
 
@@ -3506,7 +3655,7 @@ export class VrmPoseAnimator {
           exprTargets.surprised = Math.max(exprTargets.surprised, 0.52);
           exprTargets.blush = Math.max(exprTargets.blush, 0.72);
         } else if (this.doll.activeDrag?.zone?.startsWith("hand")) {
-          exprTargets.happy = Math.max(exprTargets.happy, 0.65);
+          exprTargets.happy = Math.max(exprTargets.happy, 0.28);
           exprTargets.blush = Math.max(exprTargets.blush, 0.40);
         } else {
           exprTargets.surprised = Math.max(exprTargets.surprised, 0.28);
@@ -3515,6 +3664,7 @@ export class VrmPoseAnimator {
       }
     }
 
+    this._applyActionBeat(b, se);
     return { boneTargets: b, exprTargets, hipsX, hipsY, hipsZ, leftHandPreset, rightHandPreset };
   }
 
@@ -4160,6 +4310,7 @@ export class VrmPoseAnimator {
     if (this.lastState !== effectiveState) {
       this.actionTransitionTimer = 0.42;
       this.stateElapsed = 0;
+      this._actEntryTargets = this._snapshotBoneTargets();
     } else {
       this.stateElapsed = (this.stateElapsed || 0) + dt;
     }
@@ -4287,8 +4438,8 @@ export class VrmPoseAnimator {
       this._applyStateArmIK(vrm, effectiveState, elapsed, dt, life);
 
       // Articulación completa de los 30 huesos falángicos de las manos acopladas a la respiración y prosodia
-      applyHandPoseSmooth(vrm.humanoid, "left", leftHandPreset, dt, this.fingerState, this.breathWave, 0, this.signs);
-      applyHandPoseSmooth(vrm.humanoid, "right", rightHandPreset, dt, this.fingerState, this.breathWave, smoothLevel, this.signs);
+      applyHandPoseSmooth(vrm.humanoid, "left", leftHandPreset, dt, this.fingerState, this.breathWave, 0, this.signs, this.springs?.leftHand);
+      applyHandPoseSmooth(vrm.humanoid, "right", rightHandPreset, dt, this.fingerState, this.breathWave, smoothLevel, this.signs, this.springs?.rightHand);
     }
 
     // 5. Motor de Expresión Facial Universal Multi-Modelo (4 Canales Anatómicos Ortogonales: Cejas, Ojos, Boca/Colmillo, FX)
@@ -4319,7 +4470,7 @@ export class VrmPoseAnimator {
     const ou = faceOut.ou;
     const ee = faceOut.ee;
     const speechTotal = faceOut.speechTotal;
-    // En lugar de apagar la sonrisa a 0 mientras habla, la atenuamos suavemente para mantener expresividad viva
+    // El lip-sync modula la boca; la voz por si sola no debe activar una sonrisa.
     const exprMouthScale = clamp(1.0 - speechTotal * 0.55, 0.28, 1.0);
 
     // Receta canónica de las 4 zonas faciales independientes (sin colisiones entre zonas)
@@ -4332,18 +4483,19 @@ export class VrmPoseAnimator {
 
     if (effectiveState === "tsundere" || effectiveState === "puchero") {
       zones.brow = { type: "angry", w: 0.88 };
-      zones.eye = { mode: "jitome", w: 0.82 };
-      zones.mouth = { shape: "pout", w: 0.90, fang: "none", fangW: 0 };
+      zones.eye = { mode: "jitome", w: 0.62 };
+      zones.mouth = { shape: "pout", w: 0.74, fang: "none", fangW: 0 };
       zones.fx.blush = 0.90;
     } else if (effectiveState === "tehepero") {
+      const winkPulse = Math.max(0, 1 - Math.abs((this.stateElapsed || 0) - 0.18) / 0.18);
       zones.brow = { type: "fun", w: 0.85 };
-      zones.eye = { mode: "wink_right_joy", w: 1.0 };
+      zones.eye = { mode: winkPulse > 0.05 ? "wink_right_joy" : "open", w: winkPulse };
       zones.mouth = { shape: "tehepero", w: 0.92, fang: "single", fangW: 0.68 };
       zones.fx.blush = 0.65;
     } else if (effectiveState === "smug" || effectiveState === "niyari") {
       zones.brow = { type: "fun", w: 0.88 };
-      zones.eye = { mode: "smug", w: 0.85 };
-      zones.mouth = { shape: "smug", w: 0.90, fang: "right", fangW: 0.92 };
+      zones.eye = { mode: "smug", w: 0.62 };
+      zones.mouth = { shape: "smug", w: 0.68, fang: "right", fangW: 0.72 };
       zones.fx.blush = 0.30;
     } else if (effectiveState === "deredere" || effectiveState === "enamorada") {
       zones.brow = { type: "joy", w: 0.88 };
@@ -4359,8 +4511,8 @@ export class VrmPoseAnimator {
       zones.fx.gloom = 1.0;
     } else if (effectiveState === "nya_cat" || effectiveState === "nya") {
       zones.brow = { type: "fun", w: 0.90 };
-      zones.eye = { mode: "fun_open", w: 0.90 };
-      zones.mouth = { shape: "cat_omega", w: 0.95, fang: "both", fangW: 0.92 };
+      zones.eye = { mode: "open", w: 0 };
+      zones.mouth = { shape: "cat_omega", w: 0.68, fang: "both", fangW: 0.72 };
       zones.fx.blush = 0.60;
     } else if (effectiveState === "llorar" || effectiveState === "berrinche") {
       zones.brow = { type: "sorrow", w: 1.0 };
@@ -4375,70 +4527,112 @@ export class VrmPoseAnimator {
       zones.fx.blush = 0.30;
     } else if (effectiveState === "skirt_full_allow") {
       zones.brow = { type: "fun", w: 0.85 };
-      zones.eye = { mode: "wink_right_joy", w: 1.0 };
-      zones.mouth = { shape: "smile_open", w: 0.85, fang: "single", fangW: 0.50 };
+      zones.eye = { mode: "open", w: 0 };
+      zones.mouth = { shape: "smile_open", w: 0.56, fang: "single", fangW: 0.36 };
       zones.fx.blush = 0.85;
     } else if (this.headpatTimer > 0) {
-      zones.brow = { type: "joy", w: 0.90 };
-      zones.eye = { mode: "closed_joy", w: 1.0 };
-      zones.mouth = { shape: "cat_omega", w: 0.80, fang: "single", fangW: 0.45 };
-      zones.fx.blush = 0.95;
+      const headpatElapsed = Math.max(0, 1.65 - this.headpatTimer);
+      const eyePulse = Math.max(0, Math.sin(headpatElapsed * 3.1)) * 0.48;
+      zones.brow = { type: "joy", w: 0.48 };
+      zones.eye = { mode: eyePulse > 0.06 ? "closed_joy" : "open", w: eyePulse };
+      zones.mouth = { shape: "cat_omega", w: 0.48, fang: "single", fangW: 0.30 };
+      zones.fx.blush = 0.62;
     } else if (effectiveState === "belly_tickles" || effectiveState === "cosquillas") {
-      zones.brow = { type: "joy", w: 0.95 };
-      zones.eye = { mode: "closed_joy", w: 1.0 };
-      zones.mouth = { shape: "smile_open", w: 0.92, fang: "single", fangW: 0.50 };
-      zones.fx.blush = 0.85;
+      const eyePulse = Math.max(0, Math.sin((this.stateElapsed || 0) * 4.0)) * 0.58;
+      zones.brow = { type: "joy", w: 0.62 };
+      zones.eye = { mode: eyePulse > 0.08 ? "closed_joy" : "open", w: eyePulse };
+      zones.mouth = { shape: "smile_open", w: 0.66, fang: "single", fangW: 0.30 };
+      zones.fx.blush = 0.68;
     } else if (effectiveState === "belly_defend" || effectiveState === "skirt_rejected_angry") {
       zones.brow = { type: "angry", w: 0.92 };
-      zones.eye = { mode: "jitome", w: 0.85 };
-      zones.mouth = { shape: "pout", w: 0.90, fang: "none", fangW: 0 };
+      zones.eye = { mode: "jitome", w: 0.64 };
+      zones.mouth = { shape: "pout", w: 0.76, fang: "none", fangW: 0 };
       zones.fx.blush = 0.90;
     } else if (effectiveState === "skirt_shy_allow") {
       zones.brow = { type: "sorrow", w: 0.78 };
-      zones.eye = { mode: "wink_left_soft", w: 0.65 };
-      zones.mouth = { shape: "pout", w: 0.65, fang: "none", fangW: 0 };
+      zones.eye = { mode: "open", w: 0 };
+      zones.mouth = { shape: "pout", w: 0.42, fang: "none", fangW: 0 };
       zones.fx.blush = 1.0;
     } else if (effectiveState === "face_caress" || effectiveState === "hair_brush") {
-      zones.brow = { type: "joy", w: 0.75 };
-      zones.eye = { mode: "fun_open", w: 0.85 };
-      zones.mouth = { shape: "smile_closed", w: 0.82, fang: "none", fangW: 0 };
-      zones.fx.blush = 0.88;
+      zones.brow = { type: "joy", w: 0.48 };
+      zones.eye = { mode: "open", w: 0 };
+      zones.mouth = { shape: "smile_closed", w: 0.42, fang: "none", fangW: 0 };
+      zones.fx.blush = 0.62;
     } else if (effectiveState === "hair_pull" || effectiveState === "cloth_pull" || effectiveState === "skirt_brush" || effectiveState === "cloth_brush") {
       zones.brow = { type: "surprised", w: 0.72 };
       zones.eye = { mode: "shock", w: 0.62 };
       zones.mouth = { shape: "pout", w: 0.62, fang: "none", fangW: 0 };
       zones.fx.blush = 0.78;
     } else if (effectiveState === "hand_touch") {
-      zones.brow = { type: "joy", w: 0.80 };
-      zones.eye = { mode: "fun_open", w: 0.82 };
-      zones.mouth = { shape: "smile_open", w: 0.75, fang: "none", fangW: 0 };
-      zones.fx.blush = 0.42;
+      zones.brow = { type: "joy", w: 0.42 };
+      zones.eye = { mode: "open", w: 0 };
+      zones.mouth = { shape: "smile_closed", w: 0.32, fang: "none", fangW: 0 };
+      zones.fx.blush = 0.32;
     } else if (
       effectiveState === "celebrando" ||
       effectiveState === "alegre" ||
       effectiveState === "victoria" ||
-      effectiveState === "festejo_paz" ||
-      effectiveState === "asentir"
+      effectiveState === "festejo_paz"
     ) {
-      zones.brow = { type: "joy", w: 0.90 };
-      zones.eye = { mode: "closed_joy", w: 1.0 };
-      zones.mouth = { shape: "smile_open", w: 0.85, fang: "single", fangW: 0.40 };
+      zones.brow = { type: "joy", w: 0.68 };
+      zones.eye = { mode: "open", w: 0 };
+      zones.mouth = { shape: "smile_open", w: 0.62, fang: "single", fangW: 0.28 };
+    } else if (effectiveState === "asentir") {
+      zones.brow = { type: "joy", w: 0.22 };
+      zones.eye = { mode: "open", w: 0 };
+      zones.mouth = { shape: "smile_closed", w: 0.14, fang: "none", fangW: 0 };
     } else if (effectiveState === "timida" || effectiveState === "apenada") {
       zones.brow = { type: "sorrow", w: 0.68 };
-      zones.eye = { mode: "fun_open", w: 0.72 };
-      zones.mouth = { shape: "pout", w: 0.55, fang: "none", fangW: 0 };
+      zones.eye = { mode: "open", w: 0 };
+      zones.mouth = { shape: "pout", w: 0.34, fang: "none", fangW: 0 };
       zones.fx.blush = 1.0;
     } else if (effectiveState === "pensando" || effectiveState === "pensando_arquitectura") {
       zones.brow = { type: "fun", w: 0.45 };
-      zones.eye = { mode: "wink_left_soft", w: 0.32 };
-      zones.mouth = { shape: "pout", w: 0.32, fang: "none", fangW: 0 };
+      zones.eye = { mode: "open", w: 0 };
+      zones.mouth = { shape: "neutral", w: 0, fang: "none", fangW: 0 };
     } else if (effectiveState === "confundido" || effectiveState === "confundida") {
       zones.brow = { type: "sorrow", w: 0.78 };
       zones.eye = { mode: "shock", w: 0.55 };
       zones.mouth = { shape: "pout", w: 0.55, fang: "none", fangW: 0 };
+    } else if (effectiveState === "saludo") {
+      zones.brow = { type: "fun", w: 0.30 };
+      zones.eye = { mode: "open", w: 0 };
+      zones.mouth = { shape: "smile_closed", w: 0.24, fang: "none", fangW: 0 };
+    } else if (effectiveState === "escuchando") {
+      zones.brow = { type: "fun", w: 0.24 };
+      zones.eye = { mode: "open", w: 0 };
+      zones.mouth = { shape: "neutral", w: 0, fang: "none", fangW: 0 };
+    } else if (effectiveState === "hablando" || effectiveState === "speaking") {
+      zones.brow = { type: "fun", w: clamp(faceOut.browAccent * 0.32, 0.08, 0.28) };
+      zones.eye = { mode: "open", w: 0 };
+      zones.mouth = { shape: "neutral", w: 0, fang: "none", fangW: 0 };
+    } else if (effectiveState === "explicando" || effectiveState === "senalar") {
+      zones.brow = { type: "fun", w: 0.22 };
+      zones.eye = { mode: "open", w: 0 };
+      zones.mouth = { shape: "neutral", w: 0, fang: "none", fangW: 0 };
+    } else if (effectiveState === "negar") {
+      zones.brow = { type: "angry", w: 0.20 };
+      zones.eye = { mode: "open", w: 0 };
+      zones.mouth = { shape: "pout", w: 0.16, fang: "none", fangW: 0 };
+    } else if (effectiveState === "idle_hum_dance") {
+      zones.brow = { type: "joy", w: 0.24 };
+      zones.eye = { mode: "open", w: 0 };
+      zones.mouth = { shape: "smile_closed", w: 0.20, fang: "none", fangW: 0 };
+    } else if (effectiveState === "idle_check_nails") {
+      zones.brow = { type: "fun", w: 0.22 };
+      zones.eye = { mode: "open", w: 0 };
+      zones.mouth = { shape: "smile_closed", w: 0.12, fang: "none", fangW: 0 };
+    } else if (effectiveState === "idle_stretch" || effectiveState === "estirarse") {
+      zones.brow = { type: "fun", w: 0.18 };
+      zones.eye = { mode: "open", w: 0 };
+      zones.mouth = { shape: "neutral", w: 0, fang: "none", fangW: 0 };
+    } else if (effectiveState === "idle_sleepy_nod" || effectiveState === "bostezo") {
+      zones.brow = { type: "fun", w: 0.16 };
+      zones.eye = { mode: "fun_open", w: 0.24 };
+      zones.mouth = { shape: "sleep_breath", w: 0.16, fang: "none", fangW: 0 };
     } else {
       // Estados estándar / reposo / habla / saludo: mantener ojos abiertos y expresivos sin sobrecierre
-      const joyLevel = Math.max(faceOut.happy || 0, faceOut.relaxed || 0);
+      const joyLevel = faceOut.happy || 0;
       const sadLevel = faceOut.sad || 0;
       const angryLevel = faceOut.angry || 0;
       const surpLevel = faceOut.surprised || 0;
@@ -4455,7 +4649,7 @@ export class VrmPoseAnimator {
         zones.brow = { type: "surprised", w: clamp(surpLevel, 0, 1) };
         zones.eye = { mode: "shock", w: clamp(surpLevel * 0.80, 0, 0.90) };
         zones.mouth = { shape: "shock", w: clamp(surpLevel * 0.65, 0, 0.80), fang: "none", fangW: 0 };
-      } else if (joyLevel > 0.08) {
+      } else if (joyLevel > 0.24) {
         zones.brow = { type: "fun", w: clamp(joyLevel * 0.85, 0, 0.90) };
         zones.eye = { mode: "fun_open", w: clamp(joyLevel * 0.85, 0, 0.85) };
         zones.mouth = {
@@ -4528,11 +4722,11 @@ export class VrmPoseAnimator {
       if (em === "closed_sleep") {
         directTargets.Fcl_EYE_Close = 1.0;
       } else if (em === "closed_joy") {
-        directTargets.Fcl_EYE_Joy = 1.0;
+        directTargets.Fcl_EYE_Joy = ew;
       } else if (em === "wink_right_joy") {
-        directTargets.Fcl_EYE_Joy_R = 1.0; // Ojo derecho en arco feliz exacto 1.0, ojo izquierdo 100% abierto
+        directTargets.Fcl_EYE_Joy_R = ew;
       } else if (em === "wink_left_joy") {
-        directTargets.Fcl_EYE_Joy_L = 1.0;
+        directTargets.Fcl_EYE_Joy_L = ew;
       } else if (em === "wink_left_soft") {
         directTargets.Fcl_EYE_Close_L = ew;
         directTargets.Fcl_EYE_Fun = clamp(0.45, 0, 1.0 - ew);
@@ -4633,12 +4827,31 @@ export class VrmPoseAnimator {
         }
       }
 
-      // 1. Cejas (anulando 上/下 que algunos modelos MMD vinculan por error a lookUp/lookDown)
+      // 1. Cejas (上/下 solo se habilitan más abajo si el rig confirma que son cejas)
       directTargets["上"] = 0;
       directTargets["下"] = 0;
       if (zones.brow.type === "angry") directTargets["怒り"] = zones.brow.w;
       else if (zones.brow.type === "sorrow" || zones.brow.type === "surprised") directTargets["困る"] = zones.brow.w * (zones.brow.type === "surprised" ? 0.45 : 1.0);
       else if (zones.brow.type === "joy" || zones.brow.type === "fun") directTargets["にこり"] = zones.brow.w;
+
+      // Hatsune Miku NT expone elevación, descenso y cejas izquierda/derecha.
+      // Otros rigs MMD reutilizan 上/下 para controles de mirada, así que los
+      // activamos solo cuando están presentes los morphs de ceja de este rig.
+      const hasMikuNtBrows =
+        profile.allMorphs.has("左眉下げ") && profile.allMorphs.has("右眉下げ");
+      const browDrop = zones.brow.type === "angry"
+        ? zones.brow.w * 0.24
+        : zones.brow.type === "sorrow"
+        ? zones.brow.w * 0.16
+        : 0;
+      directTargets["上"] = hasMikuNtBrows && (zones.brow.type === "joy" || zones.brow.type === "fun" || zones.brow.type === "surprised")
+        ? zones.brow.w * 0.28
+        : 0;
+      directTargets["下"] = hasMikuNtBrows && (zones.brow.type === "angry" || zones.brow.type === "sorrow")
+        ? zones.brow.w * 0.20
+        : 0;
+      directTargets["左眉下げ"] = browDrop;
+      directTargets["右眉下げ"] = browDrop;
 
       // 2. Ojos (máximo 1 morph de cierre por ojo)
       const em = zones.eye.mode;
@@ -4646,14 +4859,14 @@ export class VrmPoseAnimator {
       if (em === "closed_sleep") {
         directTargets["まばたき"] = 1.0;
       } else if (em === "closed_joy") {
-        directTargets["笑い"] = 1.0;
+        directTargets["笑い"] = ew;
       } else if (em === "wink_right_joy") {
-        directTargets["ウィンク右"] = 1.0;
-        directTargets["ウィンク２右"] = 1.0;
-        directTargets["ｳｨﾝｸ２右"] = 1.0;
+        directTargets["ウィンク右"] = ew;
+        directTargets["ウィンク２右"] = ew;
+        directTargets["ｳｨﾝｸ２右"] = ew;
       } else if (em === "wink_left_joy") {
-        directTargets["ウィンク"] = 1.0;
-        directTargets["ウィンク２"] = 1.0;
+        directTargets["ウィンク"] = ew;
+        directTargets["ウィンク２"] = ew;
       } else if (em === "wink_left_soft") {
         directTargets["はぅ"] = ew * 0.88;
         directTargets["じと目"] = ew * 0.65;
@@ -4672,6 +4885,7 @@ export class VrmPoseAnimator {
           directTargets["恐ろしい子！"] = ew;
           directTargets["瞳小"] = ew * 0.85;
           directTargets["光下"] = ew;
+          directTargets["光小"] = ew * 0.55;
         }
       } else if (em === "cry") {
         directTargets["なごみ"] = ew * 0.85;
@@ -4681,11 +4895,36 @@ export class VrmPoseAnimator {
         if (blinkVal > 0.01) directTargets["まばたき"] = blinkVal;
       }
 
+      // El FBX conserva morphs de dirección ocular que su exportación VRM no
+      // tiene. Se mezclan suavemente con el movimiento de los huesos oculares.
+      const gazeY = clamp((gaze?.offsetY || 0) / 0.14, -1, 1);
+      directTargets["Looking Up"] = Math.max(0, gazeY) * 0.72;
+      directTargets["Looking Down"] = Math.max(0, -gazeY) * 0.72;
+
+      if (effectiveState === "nya_cat" || effectiveState === "nya") {
+        directTargets["はちゅ目"] = 0.32;
+        directTargets["ω□"] = 0.24;
+      }
+      if (effectiveState === "mareado" || effectiveState === "confundido") {
+        directTargets["グルグル"] = effectiveState === "mareado" ? 0.82 : 0.28;
+      }
+      if (effectiveState === "pensando" || effectiveState === "pensando_arquitectura") {
+        directTargets["真面目"] = 0.48;
+      }
+      if (effectiveState === "celebrando" || effectiveState === "victoria" || effectiveState === "festejo_paz" || effectiveState === "dance_breakdance" || effectiveState === "baile_loser") {
+        // Los dos morphs mueven las cebolletas del modelo al frente para los
+        // festejos y bailes; al terminar, el mezclador los devuelve a reposo.
+        directTargets["ネギ左"] = 0.82;
+        directTargets["ネギ右"] = 0.82;
+      }
+
       // 3. Boca y Colmillos
       const ms = zones.mouth.shape;
       const mw = zones.mouth.w * exprMouthScale;
       if (ms === "tehepero") {
-        directTargets["てへぺろ"] = mw;
+        directTargets["ぺろっ"] = mw;
+        directTargets["舌前"] = mw * 0.62;
+        directTargets["舌曲げ下"] = mw * 0.24;
       } else if (ms === "smug") {
         directTargets["にやり"] = mw;
       } else if (ms === "pout") {
@@ -4696,19 +4935,25 @@ export class VrmPoseAnimator {
         directTargets["ω"] = mw;
       } else if (ms === "smile_open") {
         directTargets["ワ"] = mw;
+        directTargets["口角広げ"] = mw * 0.42;
       } else if (ms === "smile_closed") {
         directTargets["口角上げ"] = mw;
       } else if (ms === "shock") {
         directTargets["▲"] = mw * 0.85;
       } else if (ms === "cry") {
-        directTargets["□"] = mw * 0.65;
+        directTargets["ん"] = mw * 0.30;
         directTargets["口角下げ"] = mw * 0.45;
       } else if (ms === "sleep_breath") {
-        directTargets["あ２"] = (0.25 + 0.12 * Math.sin(elapsed * 1.5)) * exprMouthScale;
+        directTargets["ん"] = (0.25 + 0.12 * Math.sin(elapsed * 1.5)) * exprMouthScale;
       }
 
-      if (zones.mouth.fang !== "none") {
-        directTargets["犬歯"] = zones.mouth.fangW;
+      if (zones.mouth.fang === "both") {
+        directTargets["八重歯左"] = zones.mouth.fangW;
+        directTargets["八重歯右"] = zones.mouth.fangW;
+      } else if (zones.mouth.fang === "right") {
+        directTargets["八重歯右"] = zones.mouth.fangW;
+      } else if (zones.mouth.fang === "single") {
+        directTargets["八重歯右"] = zones.mouth.fangW * 0.72;
       }
 
       if (speechTotal > 0.01) {
@@ -4717,12 +4962,46 @@ export class VrmPoseAnimator {
         directTargets["う"] = ou;
         directTargets["え"] = ee;
         directTargets["お"] = oh;
+        // El FBX incluye también visemas VRC; sus cinco vocales son copias
+        // geométricas de あ/い/う/え/お, por eso no las duplicamos. Sí usamos
+        // silencio y el cierre PP en los inicios prosódicos de la voz.
+        directTargets["vrc.v_sil"] = 0;
+        directTargets["vrc.v_PP"] = clamp((this.speakOnsetPulse || 0) * 0.26, 0, 0.26);
+      } else {
+        directTargets["vrc.v_sil"] = 1;
       }
 
       // 4. Mejillas y FX nativos
       directTargets["照れ"] = zones.fx.blush;
+      directTargets["チーク"] = zones.fx.blush * 0.58;
       directTargets["涙"] = zones.fx.tears;
       directTargets["がーん"] = zones.fx.gloom;
+
+      // Cuando el paquete trae sus propias poses faciales Unity, se usan como
+      // autoría nativa del estado y se mantienen por encima de la receta
+      // genérica. Mirada y lip-sync siguen siendo capas vivas del asistente.
+      const nativeFacePreset = this._modelFacePresetForState(effectiveState);
+      if (nativeFacePreset) {
+        Object.assign(directTargets, nativeFacePreset);
+
+        const presetGazeY = clamp((gaze?.offsetY || 0) / 0.14, -1, 1);
+        directTargets["Looking Up"] = Math.max(0, presetGazeY) * 0.72;
+        directTargets["Looking Down"] = Math.max(0, -presetGazeY) * 0.72;
+        if (speechTotal > 0.01) {
+          directTargets["あ"] = aa;
+          directTargets["い"] = ih;
+          directTargets["う"] = ou;
+          directTargets["え"] = ee;
+          directTargets["お"] = oh;
+          directTargets["vrc.v_sil"] = 0;
+          directTargets["vrc.v_PP"] = clamp((this.speakOnsetPulse || 0) * 0.26, 0, 0.26);
+        } else {
+          directTargets["vrc.v_sil"] = 1;
+        }
+        if (blinkVal > 0.02 && effectiveState !== "tehepero") {
+          directTargets["まばたき"] = Math.max(directTargets["まばたき"] || 0, blinkVal);
+        }
+      }
     } else if (profile.archetype === "CUSTOM_ROMAJI") {
       // PERFIL 3: Custom Romaji / VRChat Booth (ej. 1387880372248538184.vrm - YoiFace / CMayuD)
       // Se desactivan los presets VRM base porque en este modelo comparten el índice 0 (párpado) entre Blink, Angry y Sorrow
@@ -4749,13 +5028,13 @@ export class VrmPoseAnimator {
         directTargets.blink_left = 1.0;
         directTargets.blink_right = 1.0;
       } else if (em === "closed_joy") {
-        directTargets.Nico_L = 1.0;
-        directTargets.Nico_R = 1.0;
+        directTargets.Nico_L = ew;
+        directTargets.Nico_R = ew;
       } else if (em === "wink_right_joy") {
-        directTargets.Nico_R = 1.0;
+        directTargets.Nico_R = ew;
         directTargets.lowerlid_left = 0.55;
       } else if (em === "wink_left_joy") {
-        directTargets.Nico_L = 1.0;
+        directTargets.Nico_L = ew;
         directTargets.lowerlid_right = 0.55;
       } else if (em === "wink_left_soft") {
         directTargets.Jito_L = ew;
@@ -4832,15 +5111,18 @@ export class VrmPoseAnimator {
 
       const em = zones.eye.mode;
       const ew = zones.eye.w;
-      if (em === "closed_sleep" || em === "closed_joy") {
+      if (em === "closed_sleep") {
         directTargets.eyeBlinkLeft = 1.0;
         directTargets.eyeBlinkRight = 1.0;
+      } else if (em === "closed_joy") {
+        directTargets.eyeBlinkLeft = ew;
+        directTargets.eyeBlinkRight = ew;
       } else if (em === "wink_right_joy") {
-        directTargets.eyeBlinkRight = 1.0;
-        directTargets.Cute_Eyes = 0.85;
+        directTargets.eyeBlinkRight = ew;
+        directTargets.Cute_Eyes = ew * 0.65;
       } else if (em === "wink_left_joy") {
-        directTargets.eyeBlinkLeft = 1.0;
-        directTargets.Cute_Eyes = 0.85;
+        directTargets.eyeBlinkLeft = ew;
+        directTargets.Cute_Eyes = ew * 0.65;
       } else if (em === "jitome" || em === "smug") {
         directTargets.eyeBlinkLeft = 0.48;
         directTargets.eyeBlinkRight = em === "smug" ? 0.35 : 0.48;
@@ -4929,14 +5211,13 @@ export class VrmPoseAnimator {
           if (zones.eye.mode === "closed_sleep") {
             safeBlink = 1.0;
           } else if (zones.eye.mode === "closed_joy") {
-            safeEmotions.happy = Math.max(safeEmotions.happy, 0.92);
-            safeBlink = Math.max(0.25, blinkVal);
+            safeBlink = Math.max(zones.eye.w * 0.25, blinkVal);
           } else if (zones.eye.mode === "wink_right_joy") {
-            safeBlinkR = 1.0;
-            safeEmotions.happy = Math.max(safeEmotions.happy, 0.72);
+            safeBlinkR = zones.eye.w;
+            safeEmotions.happy = Math.max(safeEmotions.happy, 0.48);
           } else if (zones.eye.mode === "wink_left_joy" || zones.eye.mode === "wink_left_soft") {
             safeBlinkL = zones.eye.w;
-            safeEmotions.happy = Math.max(safeEmotions.happy, 0.65);
+            safeEmotions.happy = Math.max(safeEmotions.happy, 0.40);
           } else if (zones.eye.mode === "jitome") {
             safeEmotions.angry = Math.max(safeEmotions.angry, zones.eye.w * 0.78);
             safeBlink = Math.max(blinkVal, 0.16);
@@ -4957,6 +5238,11 @@ export class VrmPoseAnimator {
             safeBlink = blinkVal;
           }
         }
+
+        // El canal VRM estándar "happy" suele mezclar boca y párpados en un
+        // solo morph. Limitarlo conserva la sonrisa sin convertirla en ojos
+        // cerrados; los rigs con canales atómicos usan sus recetas propias.
+        safeEmotions.happy = clamp(safeEmotions.happy, 0, 0.58);
 
         for (const [k, v] of Object.entries(safeEmotions)) {
           this._applyExpression(exp, k, v, 14, dt);

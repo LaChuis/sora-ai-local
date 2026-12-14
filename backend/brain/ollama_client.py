@@ -227,7 +227,11 @@ class OllamaClient:
             ) from exc
         return resp.json()
 
-    async def chat_stream(self, user_text: str) -> AsyncIterator[str]:
+    async def chat_stream(
+        self,
+        user_text: str,
+        on_emotion_tag: Callable[[str], Awaitable[None] | None] | None = None,
+    ) -> AsyncIterator[str]:
         """Genera frases completas en streaming para que TTS hable casi de inmediato."""
         if _is_prompt_exfiltration(user_text):
             yield f"[neutral] {_PROMPT_REFUSAL}"
@@ -249,6 +253,7 @@ class OllamaClient:
 
         buffer = ""
         full_reply: list[str] = []
+        leading_tag_sent = False
 
         try:
             async with self._client.stream("POST", "/api/chat", json=payload) as resp:
@@ -267,6 +272,17 @@ class OllamaClient:
                         # orquestador la parsee (P1-1); el TTS la omite al
                         # sintetizar cada fragmento.
                         full_reply.append(token)
+                        if not leading_tag_sent:
+                            tag_match = re.match(r"^\s*\[([a-zA-Z0-9_]+)\]\s*", buffer)
+                            if tag_match:
+                                leading_tag_sent = True
+                                if on_emotion_tag is not None:
+                                    try:
+                                        maybe = on_emotion_tag(tag_match.group(1))
+                                        if inspect.isawaitable(maybe):
+                                            await maybe
+                                    except Exception:  # noqa: BLE001
+                                        pass
                         # Emitir en cuanto haya una frase completa
                         while True:
                             match = re.search(r"([.!?]+[\s]+|\n+)", buffer)

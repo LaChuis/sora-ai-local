@@ -31,6 +31,8 @@ _VALID_EMOTIONS: dict[str, str] = {
     "celebrando": "celebrando",
     "victoria": "celebrando",
     "feliz": "celebrando",
+    "festejo_paz": "festejo_paz",
+    "saludo": "saludo",
     "pensando": "pensando",
     "pensando_arquitectura": "pensando_arquitectura",
     "timida": "timida",
@@ -43,6 +45,22 @@ _VALID_EMOTIONS: dict[str, str] = {
     "confundida": "confundido",
     "asentir": "asentir",
     "negar": "negar",
+    "smug": "smug",
+    "niyari": "smug",
+    "tsundere": "tsundere",
+    "puchero": "puchero",
+    "tehepero": "tehepero",
+    "deredere": "deredere",
+    "enamorada": "deredere",
+    "shock_anime": "shock_anime",
+    "nani": "shock_anime",
+    "nya_cat": "nya_cat",
+    "nya": "nya_cat",
+    "llorar": "llorar",
+    "berrinche": "llorar",
+    "mareado": "mareado",
+    "bostezo": "bostezo",
+    "estirarse": "estirarse",
     "hablando": "hablando",
     "programando": "programando",
     "navegando_web": "navegando_web",
@@ -80,14 +98,38 @@ class CognitiveOrchestrator:
         if self.companion is not None:
             self.companion.flush()
 
-    def _parse_emotion(self, text: str) -> tuple[str, str]:
+    def _infer_conversational_gesture(self, user_text: str, reply_text: str) -> str:
+        low_r = reply_text.lower()
+        low_u = user_text.lower()
+        if any(w in low_u for w in ("linda", "hermosa", "te quiero", "te amo", "guapa", "bonita")):
+            return "timida"
+        if low_r.rstrip().endswith("?") and len(low_r) < 110:
+            return "confundido"
+        if re.match(r"^(s[ií]|claro|por supuesto|exacto|totalmente|de acuerdo|hecho)\b", low_r):
+            return "asentir"
+        if re.match(r"^(no|tampoco|para nada|imposible|negativo)\b", low_r):
+            return "negar"
+        if any(w in low_r for w in ("jeje", "jajaja", "obvio", "fácil", "soy la mejor", "claro que sí")):
+            return "smug"
+        if any(w in low_r for w in ("oops", "ups", "perdón", "se me pasó", "descuid")):
+            return "tehepero"
+        if any(w in low_r for w in ("¡listo", "genial", "excelente", "logrado", "perfecto", "¡felicidades")):
+            return "celebrando"
+        if len(low_r) > 75 or any(w in low_r for w in ("porque", "primero", "entonces", "significa", "puedes")):
+            return "explicando"
+        return "hablando"
+
+    def _parse_emotion(self, text: str, user_text: str = "") -> tuple[str, str]:
         match = _EMOTION_REGEX.match(text)
         if match:
             raw_tag = match.group(1).lower()
             visual_state = _VALID_EMOTIONS.get(raw_tag, "hablando")
             clean_text = text[match.end() :].strip()
+            if visual_state == "hablando" and clean_text:
+                visual_state = self._infer_conversational_gesture(user_text, clean_text)
             return visual_state, clean_text
-        return "hablando", text.strip()
+        clean_text = text.strip()
+        return self._infer_conversational_gesture(user_text, clean_text), clean_text
 
     def _update_companion_affection(self, user_text: str, reply: str) -> None:
         if not self.companion:
@@ -128,7 +170,7 @@ class CognitiveOrchestrator:
         fast_reply = try_fast_intent(user_text, self.tools)
         if fast_reply is not None:
             logger.info("FastRouter (%.2fs): %s", time.perf_counter() - t0, fast_reply)
-            visual_state, clean_fast = self._parse_emotion(fast_reply)
+            visual_state, clean_fast = self._parse_emotion(fast_reply, user_text)
             if metrics is not None:
                 metrics.route = "FAST"
                 metrics.router_source = "fast_intent"
@@ -175,7 +217,7 @@ class CognitiveOrchestrator:
             else:
                 raw_reply = await self.fast_brain.chat(user_text, tool_domains=decision.requiere_herramientas)
 
-            visual_state, clean_reply = self._parse_emotion(raw_reply)
+            visual_state, clean_reply = self._parse_emotion(raw_reply, user_text)
             if metrics is not None:
                 metrics.emotion = visual_state
             self._update_companion_affection(user_text, clean_reply)
@@ -275,7 +317,7 @@ class CognitiveOrchestrator:
             # Esperar pacíficamente que el audio de la muletilla concluya
             await asyncio.gather(filler_task, return_exceptions=True)
 
-        visual_state, clean_final = self._parse_emotion(raw_final_reply)
+        visual_state, clean_final = self._parse_emotion(raw_final_reply, user_text)
         if metrics is not None:
             metrics.emotion = visual_state
         self._update_companion_affection(user_text, clean_final)

@@ -6,6 +6,7 @@ import asyncio
 import logging
 import os
 import shutil
+import subprocess
 from pathlib import Path
 
 import httpx
@@ -109,6 +110,7 @@ class ArchitectBrain:
             cwd=str(self.workspace_dir),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=180.0)
         out = stdout.decode("utf-8", errors="replace").strip()

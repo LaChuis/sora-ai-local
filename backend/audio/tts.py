@@ -17,9 +17,11 @@ from config import MODELS_DIR, PIPER_MODELS_DIR, TTSConfig
 from core.environment import find_first_installed_piper_voice
 from core.telemetry import current as current_turn
 
+from audio.rvc_processor import VoiceTimbreConverter
 from audio.tts_drivers.base import TTSDriver
 from audio.tts_drivers.edge_driver import EdgeTTSDriver
 from audio.tts_drivers.kokoro_driver import KokoroDriver
+from audio.tts_drivers.openai_speech_driver import FishAudioDriver, OpenAISpeechDriver
 from audio.tts_drivers.piper_driver import PiperDriver
 
 logger = logging.getLogger(__name__)
@@ -53,11 +55,32 @@ class PiperTTSEngine:
             pitch_semitones=cfg.pitch_semitones,
         )
         self._driver: TTSDriver = self._piper
+        self._rvc: VoiceTimbreConverter = self._build_rvc(cfg)
         self._interrupted: bool = False
         self._is_speaking: bool = False
         # Serializa TTS, fillers y alertas para que nunca haya dos voces a la vez
         # (P1-2 / F2-12).
         self._speak_lock = asyncio.Lock()
+
+    def _build_rvc(self, cfg: TTSConfig) -> VoiceTimbreConverter:
+        rvc_dir = MODELS_DIR / "rvc"
+        raw_model = str(getattr(cfg, "rvc_model", "") or "").strip()
+        raw_index = str(getattr(cfg, "rvc_index", "") or "").strip()
+        model_path: Path | None = None
+        index_path: Path | None = None
+        if raw_model:
+            p = Path(raw_model)
+            model_path = p if p.is_absolute() else (rvc_dir / raw_model)
+        if raw_index:
+            idx_p = Path(raw_index)
+            index_path = idx_p if idx_p.is_absolute() else (rvc_dir / raw_index)
+        return VoiceTimbreConverter(
+            model_path=model_path,
+            index_path=index_path,
+            pitch_shift=int(getattr(cfg, "rvc_pitch", 0)),
+            enabled=bool(getattr(cfg, "rvc_enabled", False)),
+            api_url=str(getattr(cfg, "rvc_api_url", "") or ""),
+        )
 
     @property
     def is_speaking(self) -> bool:
@@ -114,13 +137,18 @@ class PiperTTSEngine:
             self.cfg = replace(
                 self.cfg, model_path=fallback_model, config_path=fallback_cfg
             )
-        self._driver = self._select_driver(getattr(self.cfg, "engine", "piper"))
+        self._driver = self._select_driver(getattr(self.cfg, "engine", "edge"))
+        self._rvc.load()
 
     def _select_driver(self, engine_name: str) -> TTSDriver:
         eng = (engine_name or "piper").strip().lower()
         if eng == "edge":
             try:
-                drv = EdgeTTSDriver(voice=getattr(self.cfg, "edge_voice", "es-MX-DaliaNeural"))
+                drv = EdgeTTSDriver(
+                    voice=getattr(self.cfg, "edge_voice", "es-MX-DaliaNeural"),
+                    rate=getattr(self.cfg, "edge_rate_pct", 5),
+                    pitch=getattr(self.cfg, "edge_pitch_hz", 8),
+                )
                 drv.load()
                 return drv
             except Exception as exc:
@@ -135,7 +163,80 @@ class PiperTTSEngine:
                 return drv
             except Exception as exc:
                 logger.warning("Kokoro-82M no disponible (%s); usando respaldo Piper.", exc)
+        elif eng == "anime_local":
+            try:
+                drv = OpenAISpeechDriver(
+                    endpoint_url=getattr(self.cfg, "anime_tts_url", "http://127.0.0.1:8000/v1/audio/speech"),
+                    voice=getattr(self.cfg, "anime_tts_voice", "megumin"),
+                    model=getattr(self.cfg, "anime_tts_model", "tts-1"),
+                    ref_audio_path=getattr(self.cfg, "anime_ref_audio", "") or None,
+                )
+                drv.load()
+                return drv
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("TTS Local Anime no disponible (%s); usando respaldo Piper.", exc)
+        elif eng == "fish_audio":
+            try:
+                drv = FishAudioDriver(
+                    reference_id=getattr(self.cfg, "fish_voice_id", ""),
+                    api_key=getattr(self.cfg, "fish_api_key", ""),
+                    model=getattr(self.cfg, "fish_model", "s3-pro-free"),
+                )
+                drv.load()
+                return drv
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Fish Audio no disponible (%s); usando respaldo Piper.", exc)
         return self._piper
+
+    def configure_hot(self, updates: dict[str, object]) -> dict[str, object]:
+        """Actualiza motor, voces (Edge/Kokoro/Anime Local/Fish) y filtro RVC v2 en vivo sin reiniciar."""
+        allowed = {
+            "engine",
+            "edge_voice",
+            "edge_pitch_hz",
+            "edge_rate_pct",
+            "kokoro_voice",
+            "anime_tts_url",
+            "anime_tts_voice",
+            "anime_tts_model",
+            "anime_ref_audio",
+            "fish_api_key",
+            "fish_voice_id",
+            "fish_model",
+            "rvc_enabled",
+            "rvc_model",
+            "rvc_index",
+            "rvc_pitch",
+            "rvc_api_url",
+        }
+        clean_updates: dict[str, object] = {}
+        for k, v in updates.items():
+            if k not in allowed or v is None:
+                continue
+            if k in ("edge_pitch_hz", "edge_rate_pct", "rvc_pitch"):
+                clean_updates[k] = int(float(str(v)))
+            elif k == "rvc_enabled":
+                clean_updates[k] = bool(v)
+            else:
+                clean_updates[k] = str(v).strip()
+
+        if "voice" in updates and updates["voice"]:
+            try:
+                self.reload_voice(str(updates["voice"]))
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("No se pudo recargar voz Piper '%s': %s", updates["voice"], exc)
+
+        if clean_updates:
+            self.cfg = replace(self.cfg, **clean_updates)
+        self._driver = self._select_driver(self.cfg.engine)
+        self._rvc = self._build_rvc(self.cfg)
+        rvc_ready = self._rvc.load()
+        return {
+            "active_engine": self._driver.name,
+            "requested_engine": self.cfg.engine,
+            "rvc_active": rvc_ready,
+            "rvc_mode": self._rvc._mode,
+        }
 
     def set_engine(self, engine_name: str) -> str:
         """Cambia el motor TTS en caliente con fallback automático a Piper."""
@@ -190,11 +291,16 @@ class PiperTTSEngine:
     def _synthesize_pcm_sync(self, text: str) -> tuple[bytes, int, int, int]:
         try:
             return self._driver.synthesize_pcm_sync(text)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             if self._driver is not self._piper:
                 logger.warning("Fallo en driver %s (%s); usando respaldo Piper.", self._driver.name, exc)
-                return self._piper.synthesize_pcm_sync(text)
-            raise
+                pcm, sw, ch, rate = self._piper.synthesize_pcm_sync(text)
+            else:
+                raise
+
+        if self._rvc.is_active:
+            pcm, sw, ch, rate = self._rvc.convert_pcm(pcm, sample_rate=rate, channels=ch, sampwidth=sw)
+        return pcm, sw, ch, rate
 
     def _play_pcm_sync(self, pcm: bytes, sampwidth: int, channels: int, rate: int) -> None:
         pa = pyaudio.PyAudio()

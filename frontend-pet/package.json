@@ -5,7 +5,35 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "check": "node --check main.js && node --check preload.js && node --check control.js && node --check renderer.js && node --check vrm_animator.js"
+    "check": "node --check main.js && node --check preload.js && node --check control.js && node --check renderer.js && node --check vrm_animator.js",
+    "dist:win": "electron-builder --win nsis --publish never"
+  },
+  "build": {
+    "appId": "com.sorahub.desktop",
+    "productName": "Sora",
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "differentialPackage": false
+    },
+    "extraResources": [
+      {
+        "from": "../dist-backend/sora-backend",
+        "to": "backend"
+      }
+    ]
   },
   "devDependencies": {
     "electron": "^45.7.0"
