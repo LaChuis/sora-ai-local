@@ -121,7 +121,7 @@ _VOICE_PITCH = float(_VOICE_PARTS[1]) if len(_VOICE_PARTS) > 1 else 0.0
 
 @dataclass(frozen=True)
 class TTSConfig:
-    engine: str = os.environ.get("TTS_ENGINE", str(_TT.get("engine", "edge")))
+    engine: str = os.environ.get("TTS_ENGINE", str(_TT.get("engine", "piper")))
     model_path: Path = PIPER_MODELS_DIR / f"{_VOICE_NAME}.onnx"
     config_path: Path = PIPER_MODELS_DIR / f"{_VOICE_NAME}.onnx.json"
     edge_voice: str = os.environ.get("EDGE_TTS_VOICE", str(_TT.get("edge_voice", "es-MX-DaliaNeural")))

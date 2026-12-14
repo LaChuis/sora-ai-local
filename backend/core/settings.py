@@ -70,7 +70,7 @@ def build_default_settings(base_dir: Path) -> dict[str, Any]:
             "headphones_mode": False,
         },
         "tts": {
-            "engine": "edge",  # "edge" | "kokoro" | "anime_local" | "fish_audio" | "piper"
+            "engine": "piper",  # "piper" | "edge" | "kokoro" | "anime_local" | "fish_audio"
             "voice": "es_MX-claude-high|0",
             "edge_voice": "es-MX-DaliaNeural",
             "edge_pitch_hz": 8,
