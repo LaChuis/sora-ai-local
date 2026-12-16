@@ -1,6 +1,9 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
+import { ColladaLoader } from "three/addons/loaders/ColladaLoader.js";
+import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
+import { MTLLoader } from "three/addons/loaders/MTLLoader.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import { VRMAnimationLoaderPlugin, createVRMAnimationClip } from "@pixiv/three-vrm-animation";
 import { VrmPoseAnimator } from "./vrm_animator.js";
@@ -8,6 +11,7 @@ import { AudioEnvelope } from "./anim/audio.js";
 import { Avatar2DRenderer } from "./anim/avatar2d.js";
 import { Live2DRenderer } from "./anim/live2d.js";
 import { MorphExpressionController } from "./anim/morph_expressions.js";
+import { loadPmxOrPmdModel } from "./anim/pmx_loader.js";
 import { createUniversalVrmAdapter } from "./anim/rig_adapter.js";
 import { isDollLimbZone } from "./anim/doll_ik.js";
 
@@ -44,6 +48,12 @@ function showDialog(text, durationMs = 8000) {
     dialogBubble.classList.add("hidden");
   }, durationMs);
 }
+
+// MODO SALA DESACTIVADO POR EL MOMENTO (RESERVADO A FUTURO)
+// const petParams = new URLSearchParams(window.location.search);
+// const PET_SORA_ID = petParams.get("soraId") || "";
+// const IS_PRIMARY_PET = petParams.get("primary") !== "0";
+// let PET_SORA_NAME = petParams.get("soraName") || "";
 
 let WS_URL = "ws://127.0.0.1:8765";
 const IDLE_HIDE_DELAY_MS = 6000;
@@ -868,7 +878,16 @@ function isLive2dModelPath(filePath) {
 function isGeneric3dModelPath(filePath) {
   if (!filePath) return false;
   const lower = filePath.toLowerCase();
-  return lower.endsWith(".fbx") || lower.endsWith(".glb") || lower.endsWith(".blend");
+  return (
+    lower.endsWith(".fbx") ||
+    lower.endsWith(".glb") ||
+    lower.endsWith(".gltf") ||
+    lower.endsWith(".blend") ||
+    lower.endsWith(".pmx") ||
+    lower.endsWith(".pmd") ||
+    lower.endsWith(".dae") ||
+    lower.endsWith(".obj")
+  );
 }
 
 function is2dAvatarPath(filePath) {
@@ -963,22 +982,42 @@ async function loadVrmFromPath(filePath) {
 
       const manager = new THREE.LoadingManager();
       const texMap = info.textureMap || {};
+      const texRelMap = info.textureRelMap || {};
       manager.setURLModifier((reqUrl) => {
         if (!reqUrl || reqUrl.startsWith("data:") || reqUrl.startsWith("blob:") || reqUrl.startsWith("file:")) {
           return reqUrl;
         }
-        const cleanBase = reqUrl.split(/[\\/]/).pop()?.split("?")[0]?.toLowerCase();
+        const cleanRel = reqUrl.replace(/\\/g, "/").replace(/^\.\//, "").split("?")[0].toLowerCase();
+        if (cleanRel && texRelMap[cleanRel]) return texRelMap[cleanRel];
+        const cleanBase = cleanRel.split("/").pop();
         if (cleanBase && texMap[cleanBase]) return texMap[cleanBase];
         return reqUrl;
       });
 
       let root = null;
-      if (info.ext === ".fbx") {
+      const isMmd = info.ext === ".pmx" || info.ext === ".pmd";
+      if (isMmd) {
+        root = await loadPmxOrPmdModel(info.url, info);
+      } else if (info.ext === ".fbx") {
         root = await new FBXLoader(manager).loadAsync(info.url);
+      } else if (info.ext === ".dae") {
+        const dae = await new ColladaLoader(manager).loadAsync(info.url);
+        root = dae.scene;
+      } else if (info.ext === ".obj") {
+        const objLoader = new OBJLoader(manager);
+        if (info.mtlUrl) {
+          try {
+            const mtl = await new MTLLoader(manager).loadAsync(info.mtlUrl);
+            mtl.preload();
+            objLoader.setMaterials(mtl);
+          } catch {}
+        }
+        root = await objLoader.loadAsync(info.url);
       } else {
         const gltf = await new GLTFLoader(manager).loadAsync(info.url);
         root = gltf.scene;
       }
+      if (loadSeq !== avatarLoadSeq) return;
 
       clearAvatarRoot();
       const matMap = info.materialMap || {};
@@ -1027,7 +1066,7 @@ async function loadVrmFromPath(filePath) {
           }
         }
 
-        if (obj.isMesh && obj.material) {
+        if (!isMmd && obj.isMesh && obj.material) {
           const origMats = Array.isArray(obj.material) ? obj.material : [obj.material];
           const fixedMats = origMats.map((m) => {
             const key = (m.name || "").trim().toLowerCase();
@@ -1188,7 +1227,7 @@ async function loadVrmFromPath(filePath) {
           vrm.scene.userData.restHipsPosition = restHips ? restHips.position.clone() : new THREE.Vector3(0, 0.70, 0);
           vrm.scene.traverse((obj) => {
             obj.frustumCulled = false;
-            if (obj.isMesh && obj.material) {
+            if (!isMmd && obj.isMesh && obj.material) {
               const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
               for (const m of mats) {
                 if (m.outlineWidthMultiply !== undefined) {
@@ -1607,6 +1646,13 @@ async function playBirthGreeting({ visualState = "saludo", texto = "", audioBase
   if (texto) showDialog(texto, 7500);
   updateStateUI();
 
+  const finishSpeak = () => {
+    audioLevel = 0;
+    ttsActive = false;
+    backendState = "idle";
+    updateStateUI();
+  };
+
   if (audioBase64) {
     try {
       const bin = atob(audioBase64);
@@ -1622,6 +1668,7 @@ async function playBirthGreeting({ visualState = "saludo", texto = "", audioBase
       source.connect(analyser);
       analyser.connect(ctx.destination);
 
+      ttsActive = true;
       const dataArr = new Uint8Array(analyser.frequencyBinCount);
       let rafId = 0;
       const pump = () => {
@@ -1631,28 +1678,23 @@ async function playBirthGreeting({ visualState = "saludo", texto = "", audioBase
           const v = (dataArr[i] - 128) / 128;
           sum += v * v;
         }
-        targetLevel = Math.min(1, Math.sqrt(sum / dataArr.length) * 4.5);
+        audioLevel = Math.min(1, Math.sqrt(sum / dataArr.length) * 4.5);
+        lastAudioPacketAt = performance.now();
         rafId = requestAnimationFrame(pump);
       };
       source.onended = () => {
         cancelAnimationFrame(rafId);
-        targetLevel = 0;
-        backendState = "idle";
-        updateStateUI();
         ctx.close().catch(() => {});
+        finishSpeak();
       };
       pump();
       source.start(0);
       return;
     } catch (err) {
-      console.warn("No se pudo reproducir saludo base64:", err);
+      console.warn("No se pudo reproducir audio base64:", err);
     }
   }
-  setTimeout(() => {
-    targetLevel = 0;
-    backendState = "idle";
-    updateStateUI();
-  }, 3200);
+  setTimeout(finishSpeak, 2400);
 }
 
 window.petAPI.onWsCommand((payload) => {

@@ -31,7 +31,10 @@ MAX_LEARNED_RULES = 8
 MAX_GOLDEN_FEW_SHOT = 4
 MAX_USER_FACTS = 15
 VALID_PRONOUNS = frozenset({"el", "ella", "elle"})
-SUPPORTED_AVATAR_EXTS = frozenset({".vrm", ".glb", ".fbx", ".blend", ".json", ".png", ".webp", ".gif", ".jpg", ".jpeg"})
+SUPPORTED_AVATAR_EXTS = frozenset({
+    ".vrm", ".glb", ".gltf", ".fbx", ".blend", ".pmx", ".pmd", ".dae", ".obj",
+    ".json", ".png", ".webp", ".gif", ".jpg", ".jpeg",
+})
 
 
 class ImmutableSoraError(PermissionError):
@@ -204,7 +207,7 @@ class SoraStore:
         src_vrm = Path(str(source_vrm_path or "").strip())
         ext = src_vrm.suffix.lower()
         if ext not in SUPPORTED_AVATAR_EXTS or not src_vrm.is_file():
-            raise ValueError("Debes elegir un modelo válido (.vrm, .glb, .fbx, Live2D .model3.json o 2D).")
+            raise ValueError("Debes elegir un modelo válido (.vrm, .pmx, .pmd, .glb, .gltf, .fbx, .dae, .obj, Live2D .model3.json o 2D).")
 
         provider = (voice_provider or "").strip().lower()
         if provider not in ("piper", "kokoro", "fish_audio"):

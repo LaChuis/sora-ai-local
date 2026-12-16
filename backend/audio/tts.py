@@ -9,6 +9,7 @@ import logging
 import re
 import time
 import wave
+from collections import OrderedDict
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
@@ -47,6 +48,7 @@ class PiperTTSEngine:
             pitch_semitones=cfg.pitch_semitones,
         )
         self._driver: TTSDriver = self._piper
+        self._ephemeral_cache: OrderedDict[tuple[str, str], TTSDriver] = OrderedDict()
         self._rvc: VoiceTimbreConverter = self._build_rvc(cfg)
         self._interrupted: bool = False
         self._is_speaking: bool = False
@@ -262,9 +264,15 @@ class PiperTTSEngine:
     ) -> TTSDriver:
         prov = (provider or "piper").strip().lower()
         vid = (voice_id or "").strip()
+        cache_key = (prov, vid or "default")
+        if prov in ("piper", "kokoro") and cache_key in self._ephemeral_cache:
+            drv = self._ephemeral_cache[cache_key]
+            self._ephemeral_cache.move_to_end(cache_key)
+            return drv
         if prov == "kokoro":
             drv = KokoroDriver(models_dir=MODELS_DIR / "kokoro", voice=vid or self.cfg.kokoro_voice)
             drv.load()
+            self._ephemeral_cache[cache_key] = drv
             return drv
         if prov == "fish_audio":
             key = (fish_api_key or self.cfg.fish_api_key or "").strip()
@@ -299,6 +307,12 @@ class PiperTTSEngine:
             pitch_semitones=pitch,
         )
         drv.load()
+        self._ephemeral_cache[cache_key] = drv
+        while len([k for k in self._ephemeral_cache if k[0] == "piper"]) > 2:
+            for k in list(self._ephemeral_cache.keys()):
+                if k[0] == "piper":
+                    self._ephemeral_cache.pop(k, None)
+                    break
         return drv
 
     def synthesize_with_profile(

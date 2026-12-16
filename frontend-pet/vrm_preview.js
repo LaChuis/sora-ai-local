@@ -1,11 +1,15 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
+import { ColladaLoader } from "three/addons/loaders/ColladaLoader.js";
+import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
+import { MTLLoader } from "three/addons/loaders/MTLLoader.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import { VrmPoseAnimator } from "./vrm_animator.js";
 import { Avatar2DRenderer } from "./anim/avatar2d.js";
 import { Live2DRenderer } from "./anim/live2d.js";
 import { MorphExpressionController } from "./anim/morph_expressions.js";
+import { loadPmxOrPmdModel } from "./anim/pmx_loader.js";
 import { createUniversalVrmAdapter } from "./anim/rig_adapter.js";
 
 const canvas3d = document.getElementById("wizardVrmCanvas");
@@ -40,7 +44,16 @@ function isLive2dModelPath(filePath) {
 function isGeneric3dModelPath(filePath) {
   if (!filePath) return false;
   const lower = filePath.toLowerCase();
-  return lower.endsWith(".fbx") || lower.endsWith(".glb") || lower.endsWith(".blend");
+  return (
+    lower.endsWith(".fbx") ||
+    lower.endsWith(".glb") ||
+    lower.endsWith(".gltf") ||
+    lower.endsWith(".blend") ||
+    lower.endsWith(".pmx") ||
+    lower.endsWith(".pmd") ||
+    lower.endsWith(".dae") ||
+    lower.endsWith(".obj")
+  );
 }
 
 function is2dAvatarPath(filePath) {
@@ -320,17 +333,38 @@ async function loadModel(filePath) {
 
       const manager = new THREE.LoadingManager();
       const texMap = info.textureMap || {};
+      const texRelMap = info.textureRelMap || {};
       manager.setURLModifier((reqUrl) => {
         if (!reqUrl || reqUrl.startsWith("data:") || reqUrl.startsWith("blob:") || reqUrl.startsWith("file:")) {
           return reqUrl;
         }
-        const cleanBase = reqUrl.split(/[\\/]/).pop()?.split("?")[0]?.toLowerCase();
+        const cleanRel = reqUrl.replace(/\\/g, "/").replace(/^\.\//, "").split("?")[0].toLowerCase();
+        if (cleanRel && texRelMap[cleanRel]) return texRelMap[cleanRel];
+        const cleanBase = cleanRel.split("/").pop();
         return cleanBase && texMap[cleanBase] ? texMap[cleanBase] : reqUrl;
       });
 
-      const root = info.ext === ".fbx"
-        ? await new FBXLoader(manager).loadAsync(info.url)
-        : (await new GLTFLoader(manager).loadAsync(info.url)).scene;
+      let root = null;
+      const isMmd = info.ext === ".pmx" || info.ext === ".pmd";
+      if (isMmd) {
+        root = await loadPmxOrPmdModel(info.url, info);
+      } else if (info.ext === ".fbx") {
+        root = await new FBXLoader(manager).loadAsync(info.url);
+      } else if (info.ext === ".dae") {
+        root = (await new ColladaLoader(manager).loadAsync(info.url)).scene;
+      } else if (info.ext === ".obj") {
+        const objLoader = new OBJLoader(manager);
+        if (info.mtlUrl) {
+          try {
+            const mtl = await new MTLLoader(manager).loadAsync(info.mtlUrl);
+            mtl.preload();
+            objLoader.setMaterials(mtl);
+          } catch {}
+        }
+        root = await objLoader.loadAsync(info.url);
+      } else {
+        root = (await new GLTFLoader(manager).loadAsync(info.url)).scene;
+      }
       if (seq !== loadSeq) return { ok: false, cancelled: true };
 
       const matMap = info.materialMap || {};
@@ -370,7 +404,7 @@ async function loadModel(filePath) {
           else if (!bonesFound.neck && /\bneck\b/i.test(bname)) bonesFound.neck = obj;
           else if (!bonesFound.head && /\bhead\b/i.test(bname)) bonesFound.head = obj;
         }
-        if (obj.isMesh && obj.material) {
+        if (!isMmd && obj.isMesh && obj.material) {
           const origMats = Array.isArray(obj.material) ? obj.material : [obj.material];
           const fixedMats = origMats.map((m) => {
             const key = (m.name || "").trim().toLowerCase();

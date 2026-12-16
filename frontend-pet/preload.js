@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("petAPI", {
   setIgnoreMouse: (ignore) => ipcRenderer.send("set-ignore-mouse", ignore),
@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld("petAPI", {
   listAnimations: () => ipcRenderer.invoke("list-animations"),
   readAnimationFile: (filePath) => ipcRenderer.invoke("read-animation-file", filePath),
   notifyWsEvent: (data) => ipcRenderer.send("ws-event", data),
+  // MODO SALA DESACTIVADO POR EL MOMENTO (RESERVADO A FUTURO)
+  // notifySpeakDone: (token) => ipcRenderer.send("pet-speak-done", { token }),
   onStyleUpdate: (cb) => ipcRenderer.on("pet-style-updated", (_e, style) => cb(style)),
   onWsCommand: (cb) => ipcRenderer.on("ws-send", (_e, payload) => cb(payload)),
   onCursorScreenPos: (cb) => ipcRenderer.on("cursor-screen-pos", (_e, data) => cb(data)),
@@ -31,6 +33,13 @@ contextBridge.exposeInMainWorld("controlAPI", {
   updatePetStyle: (style) => ipcRenderer.send("update-pet-style", style),
   getRuntimeConfig: () => ipcRenderer.invoke("get-runtime-config"),
   saveAppSettings: (partial) => ipcRenderer.invoke("save-app-settings", partial),
+  setWindowTheme: (mode) => ipcRenderer.send("set-window-theme", mode),
+  getPathForFile: (file) => {
+    try {
+      if (webUtils?.getPathForFile) return webUtils.getPathForFile(file);
+    } catch {}
+    return file?.path || "";
+  },
   pickVrmModel: () => ipcRenderer.invoke("pick-vrm-model"),
   pickVrmOnly: () => ipcRenderer.invoke("pick-vrm-only"),
   readVrmFile: (filePath) => ipcRenderer.invoke("read-vrm-file", filePath),
@@ -38,6 +47,10 @@ contextBridge.exposeInMainWorld("controlAPI", {
   load2dAvatar: (filePath) => ipcRenderer.invoke("load-2d-avatar", filePath),
   loadLive2dModel: (filePath) => ipcRenderer.invoke("load-live2d-model", filePath),
   sorasApi: (req) => ipcRenderer.invoke("soras-api", req),
+  // MODO SALA DESACTIVADO POR EL MOMENTO (RESERVADO A FUTURO)
+  // roomOpenPets: (members) => ipcRenderer.invoke("room-open-pets", members),
+  // roomClosePets: () => ipcRenderer.invoke("room-close-pets"),
+  // roomDispatchTurn: (turn) => ipcRenderer.invoke("room-dispatch-turn", turn),
   openArcadeWindow: (opts) => ipcRenderer.invoke("open-arcade-window", opts),
   arcadeWindowAction: (action) => ipcRenderer.invoke("arcade-window-action", action),
   arcadeVisualState: (estado) => ipcRenderer.send("arcade-visual-state", { estado }),

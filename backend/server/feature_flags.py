@@ -22,6 +22,7 @@ DEFAULT_SYSTEM_FLAGS: dict[str, Any] = {
         "avatar_gestos": True,
         "voz_audio": True,
         "minijuegos": True,
+        "modo_sala": False,  # Desactivado por el momento (reservado a futuro)
         "sora_hub": True,
         "ajustes_logs": True,
     },

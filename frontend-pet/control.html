@@ -16,45 +16,45 @@
   </script>
   <style>
     :root {
-      --bg-main: #090d16;
-      --bg-sidebar: rgba(13, 18, 30, 0.88);
-      --bg-card: rgba(18, 25, 42, 0.78);
-      --bg-card-solid: #141c2e;
-      --bg-input: rgba(10, 15, 26, 0.82);
-      --bg-hover: rgba(129, 140, 248, 0.12);
-      --border-subtle: rgba(148, 163, 184, 0.14);
-      --border-strong: rgba(148, 163, 184, 0.28);
-      --text-main: #f1f5f9;
-      --text-muted: #94a3b8;
-      --primary: #f472b6;
-      --primary-hover: #ec4899;
-      --accent: #818cf8;
+      --bg-main: #11141b;
+      --bg-sidebar: #151922;
+      --bg-card: #191e29;
+      --bg-card-solid: #1c222e;
+      --bg-input: #0e1117;
+      --bg-hover: rgba(148, 163, 184, 0.10);
+      --border-subtle: rgba(148, 163, 184, 0.12);
+      --border-strong: rgba(148, 163, 184, 0.24);
+      --text-main: #e2e8f0;
+      --text-muted: #8b95a7;
+      --primary: #e11d74;
+      --primary-hover: #be185d;
+      --accent: #6366f1;
       --success: #34d399;
       --danger: #fb7185;
       --warn: #fbbf24;
-      --radius-lg: 18px;
-      --radius-sm: 11px;
-      --shadow-card: 0 12px 32px rgba(2, 6, 23, 0.34);
+      --radius-lg: 10px;
+      --radius-sm: 6px;
+      --shadow-card: none;
     }
 
     html[data-theme="light"] {
-      --bg-main: #f4f7fb;
-      --bg-sidebar: rgba(255, 255, 255, 0.88);
-      --bg-card: rgba(255, 255, 255, 0.86);
+      --bg-main: #f3f4f6;
+      --bg-sidebar: #fafafa;
+      --bg-card: #ffffff;
       --bg-card-solid: #ffffff;
       --bg-input: #f8fafc;
-      --bg-hover: rgba(236, 72, 153, 0.08);
-      --border-subtle: rgba(15, 23, 42, 0.08);
-      --border-strong: rgba(15, 23, 42, 0.18);
-      --text-main: #0f172a;
-      --text-muted: #64748b;
-      --primary: #ec4899;
-      --primary-hover: #db2777;
-      --accent: #6366f1;
+      --bg-hover: rgba(15, 23, 42, 0.05);
+      --border-subtle: rgba(15, 23, 42, 0.10);
+      --border-strong: rgba(15, 23, 42, 0.20);
+      --text-main: #18181b;
+      --text-muted: #52525b;
+      --primary: #db2777;
+      --primary-hover: #be185d;
+      --accent: #4f46e5;
       --success: #059669;
       --danger: #e11d48;
       --warn: #d97706;
-      --shadow-card: 0 10px 28px rgba(15, 23, 42, 0.06);
+      --shadow-card: none;
     }
 
     * { box-sizing: border-box; }
@@ -63,14 +63,27 @@
       padding: 0;
       height: 100%;
       overflow: hidden;
-      font-family: "Segoe UI Variable", "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+      font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+      font-size: 13px;
       color: var(--text-main);
-      background:
-        radial-gradient(circle at 12% 14%, rgba(244, 114, 182, 0.16), transparent 42%),
-        radial-gradient(circle at 88% 18%, rgba(129, 140, 248, 0.18), transparent 44%),
-        radial-gradient(circle at 75% 88%, rgba(52, 211, 153, 0.08), transparent 45%),
-        var(--bg-main);
+      background: var(--bg-main);
       user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a[href] { cursor: pointer; }
+
+    :focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    .tabular,
+    .badge,
+    .msg-time,
+    .logs-box,
+    #bootProgressPct {
+      font-variant-numeric: tabular-nums;
     }
 
     button, input, select, textarea {
@@ -85,10 +98,10 @@
       background: var(--bg-input);
       border: 1px solid var(--border-subtle);
       border-radius: var(--radius-sm);
-      padding: 9px 12px;
+      padding: 7px 10px;
       font-size: 13px;
       outline: none;
-      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+      transition: border-color 0.15s ease;
     }
 
     input[type="text"]:focus,
@@ -96,49 +109,48 @@
     select:focus,
     textarea:focus {
       border-color: var(--primary);
-      box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 22%, transparent);
     }
 
     input[type="range"] {
       accent-color: var(--primary);
-      cursor: pointer;
+      cursor: default;
     }
 
     input[type="color"] {
-      width: 34px;
-      height: 30px;
+      width: 32px;
+      height: 28px;
       border: 1px solid var(--border-strong);
-      border-radius: 8px;
+      border-radius: var(--radius-sm);
       background: transparent;
       padding: 2px;
-      cursor: pointer;
+      cursor: default;
     }
 
     .btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 7px;
+      gap: 6px;
       border: 1px solid var(--border-subtle);
       background: var(--bg-card-solid);
       color: var(--text-main);
-      padding: 8px 13px;
+      padding: 6px 11px;
       border-radius: var(--radius-sm);
       font-size: 12.5px;
       font-weight: 600;
-      cursor: pointer;
-      transition: transform 0.12s ease, border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+      cursor: default;
+      transition: border-color 0.14s ease, background 0.14s ease;
       white-space: nowrap;
     }
 
     .btn:hover:not(:disabled) {
       border-color: var(--border-strong);
       background: var(--bg-hover);
-      transform: translateY(-1px);
     }
 
     .btn:active:not(:disabled) {
-      transform: translateY(0);
+      background: color-mix(in srgb, var(--text-main) 10%, var(--bg-card-solid));
     }
 
     .btn:disabled {
@@ -148,14 +160,13 @@
 
     .btn-primary {
       border-color: transparent;
-      background: linear-gradient(135deg, var(--primary), var(--accent));
+      background: var(--primary);
       color: #ffffff;
-      box-shadow: 0 6px 18px color-mix(in srgb, var(--primary) 26%, transparent);
     }
 
     .btn-primary:hover:not(:disabled) {
-      background: linear-gradient(135deg, var(--primary-hover), var(--accent));
-      box-shadow: 0 8px 22px color-mix(in srgb, var(--primary) 36%, transparent);
+      background: var(--primary-hover);
+      border-color: transparent;
     }
 
     .btn-danger {
@@ -164,49 +175,48 @@
     }
 
     .btn-danger:hover:not(:disabled) {
-      background: color-mix(in srgb, var(--danger) 14%, transparent);
+      background: color-mix(in srgb, var(--danger) 12%, transparent);
     }
 
     .btn-sm {
-      padding: 6px 10px;
+      padding: 5px 9px;
       font-size: 12px;
-      border-radius: 9px;
+      border-radius: var(--radius-sm);
     }
 
     /* Switch */
     .switch {
       position: relative;
       display: inline-block;
-      width: 42px;
-      height: 24px;
+      width: 38px;
+      height: 22px;
       flex-shrink: 0;
     }
     .switch input { opacity: 0; width: 0; height: 0; }
     .slider {
       position: absolute;
       inset: 0;
-      cursor: pointer;
+      cursor: default;
       background: var(--border-strong);
       border-radius: 999px;
-      transition: background 0.2s ease;
+      transition: background 0.16s ease;
     }
     .slider::before {
       content: "";
       position: absolute;
-      width: 18px;
-      height: 18px;
+      width: 16px;
+      height: 16px;
       left: 3px;
       top: 3px;
       border-radius: 50%;
       background: #ffffff;
-      transition: transform 0.2s ease;
-      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+      transition: transform 0.16s ease;
     }
     .switch input:checked + .slider {
-      background: linear-gradient(135deg, var(--primary), var(--accent));
+      background: var(--primary);
     }
     .switch input:checked + .slider::before {
-      transform: translateX(18px);
+      transform: translateX(16px);
     }
 
     /* Scrollbars */
@@ -225,13 +235,9 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 24px;
-      background:
-        radial-gradient(circle at 20% 20%, rgba(244, 114, 182, 0.22), transparent 45%),
-        radial-gradient(circle at 80% 75%, rgba(129, 140, 248, 0.24), transparent 48%),
-        var(--bg-main);
-      backdrop-filter: blur(22px);
-      transition: opacity 0.35s ease, visibility 0.35s ease;
+      padding: 20px;
+      background: color-mix(in srgb, var(--bg-main) 92%, transparent);
+      transition: opacity 0.2s ease, visibility 0.2s ease;
     }
     .overlay-screen.hidden {
       opacity: 0;
@@ -240,89 +246,87 @@
     }
 
     .auth-card {
-      width: min(860px, 100%);
+      width: min(820px, 100%);
       display: grid;
-      grid-template-columns: 1fr 1.15fr;
+      grid-template-columns: 1fr 1.12fr;
       background: var(--bg-card);
       border: 1px solid var(--border-strong);
-      border-radius: 26px;
+      border-radius: 14px;
       overflow: hidden;
-      box-shadow: 0 28px 70px rgba(2, 6, 23, 0.55);
-      backdrop-filter: blur(24px);
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.35);
     }
 
     .auth-showcase {
-      padding: 36px 32px;
-      background: linear-gradient(155deg, rgba(244, 114, 182, 0.16), rgba(129, 140, 248, 0.14) 55%, rgba(52, 211, 153, 0.08));
+      padding: 28px 26px;
+      background: var(--bg-sidebar);
       border-right: 1px solid var(--border-subtle);
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      gap: 22px;
+      gap: 18px;
     }
 
     .sora-orb-mini {
-      width: 56px;
-      height: 56px;
-      border-radius: 18px;
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
       display: grid;
       place-items: center;
       font-weight: 800;
-      font-size: 24px;
+      font-size: 22px;
       color: #fff;
       background: linear-gradient(135deg, var(--primary), var(--accent));
-      box-shadow: 0 10px 28px color-mix(in srgb, var(--primary) 38%, transparent);
       animation: floatSoft 4s ease-in-out infinite;
     }
 
     .auth-showcase h1 {
-      margin: 14px 0 8px;
-      font-size: 26px;
+      margin: 12px 0 6px;
+      font-size: 22px;
       letter-spacing: -0.02em;
-      line-height: 1.15;
+      line-height: 1.2;
     }
     .auth-showcase p {
       margin: 0;
-      font-size: 13.5px;
-      line-height: 1.55;
+      font-size: 13px;
+      line-height: 1.5;
       color: var(--text-muted);
     }
 
     .feature-pills {
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
     }
     .feature-pill {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 9px;
       font-size: 12.5px;
-      padding: 9px 12px;
-      border-radius: 12px;
-      background: rgba(255, 255, 255, 0.05);
+      padding: 8px 11px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-input);
       border: 1px solid var(--border-subtle);
     }
     .feature-dot {
-      width: 8px;
-      height: 8px;
+      width: 7px;
+      height: 7px;
       border-radius: 50%;
-      background: linear-gradient(135deg, var(--primary), var(--accent));
+      background: var(--primary);
       flex-shrink: 0;
     }
 
     .auth-form-pane {
-      padding: 32px 34px;
+      padding: 26px 28px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 12px;
     }
 
     .auth-mode-switch {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      padding: 4px;
-      border-radius: 12px;
+      padding: 3px;
+      border-radius: 8px;
       background: var(--bg-input);
       border: 1px solid var(--border-subtle);
     }
@@ -330,34 +334,34 @@
       border: none;
       background: transparent;
       color: var(--text-muted);
-      padding: 8px 12px;
-      border-radius: 9px;
-      font-size: 13px;
+      padding: 7px 10px;
+      border-radius: 6px;
+      font-size: 12.5px;
       font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s ease;
+      cursor: default;
+      transition: background 0.14s ease, color 0.14s ease;
     }
     .auth-mode-btn.active {
-      background: linear-gradient(135deg, var(--primary), var(--accent));
+      background: var(--primary);
       color: #ffffff;
     }
 
     .saved-profiles {
       display: flex;
       flex-wrap: wrap;
-      gap: 7px;
+      gap: 6px;
     }
     .profile-chip {
       display: inline-flex;
       align-items: center;
       gap: 7px;
-      padding: 5px 10px 5px 6px;
+      padding: 4px 10px 4px 5px;
       border-radius: 999px;
       font-size: 12px;
       border: 1px solid var(--border-subtle);
       background: var(--bg-input);
-      cursor: pointer;
-      transition: all 0.16s ease;
+      cursor: default;
+      transition: border-color 0.14s ease, background 0.14s ease;
     }
     .profile-chip:hover {
       border-color: var(--primary);
@@ -392,7 +396,7 @@
       gap: 8px;
       font-size: 12.5px;
       color: var(--text-muted);
-      cursor: pointer;
+      cursor: default;
     }
     .check-inline input { accent-color: var(--primary); width: 15px; height: 15px; }
 
@@ -427,18 +431,17 @@
       z-index: 80;
     }
     .boot-stage-card {
-      width: min(520px, 100%);
-      padding: 36px 34px 32px;
-      border-radius: 26px;
+      width: min(500px, 100%);
+      padding: 28px 26px 24px;
+      border-radius: 14px;
       background: var(--bg-card);
       border: 1px solid var(--border-strong);
-      box-shadow: 0 28px 75px rgba(2, 6, 23, 0.55);
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.35);
       text-align: center;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 18px;
-      backdrop-filter: blur(24px);
+      gap: 14px;
     }
 
     .boot-orb-wrap {
@@ -532,8 +535,7 @@
     .boot-step.active {
       color: #ffffff;
       border-color: transparent;
-      background: linear-gradient(135deg, var(--primary), var(--accent));
-      box-shadow: 0 4px 12px color-mix(in srgb, var(--primary) 30%, transparent);
+      background: var(--primary);
     }
     .boot-step.done {
       color: var(--success);
@@ -622,7 +624,7 @@
     /* ==================== 3. MAIN SIDEBAR WORKSPACE ==================== */
     .app-shell {
       display: grid;
-      grid-template-columns: 238px 1fr;
+      grid-template-columns: 214px 1fr;
       height: 100vh;
       width: 100vw;
     }
@@ -633,11 +635,10 @@
     .sidebar {
       background: var(--bg-sidebar);
       border-right: 1px solid var(--border-subtle);
-      backdrop-filter: blur(20px);
       display: flex;
       flex-direction: column;
-      padding: 16px 14px;
-      gap: 14px;
+      padding: 12px 10px;
+      gap: 10px;
       min-height: 0;
     }
 
@@ -645,29 +646,28 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      padding: 4px 4px 2px;
+      gap: 8px;
+      padding: 2px 2px 0;
     }
     .brand-left {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
     }
     .brand-badge {
-      width: 36px;
-      height: 36px;
-      border-radius: 12px;
-      background: linear-gradient(135deg, var(--primary), var(--accent));
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: var(--primary);
       color: #fff;
       font-weight: 800;
-      font-size: 17px;
+      font-size: 15px;
       display: grid;
       place-items: center;
-      box-shadow: 0 6px 16px color-mix(in srgb, var(--primary) 32%, transparent);
     }
     .brand-title {
-      font-size: 15px;
-      font-weight: 800;
+      font-size: 14px;
+      font-weight: 700;
       letter-spacing: -0.01em;
     }
     .brand-sub {
@@ -679,7 +679,7 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 5px 10px;
+      padding: 4px 9px;
       border-radius: 999px;
       font-size: 11.5px;
       font-weight: 600;
@@ -700,21 +700,20 @@
     }
     .status-pill.online .dot {
       background: var(--success);
-      box-shadow: 0 0 8px var(--success);
     }
 
     .engine-bar {
       display: flex;
       align-items: center;
       gap: 6px;
-      padding: 8px;
-      border-radius: 13px;
+      padding: 6px;
+      border-radius: var(--radius-lg);
       background: var(--bg-input);
       border: 1px solid var(--border-subtle);
     }
     .engine-bar .btn {
       flex: 1;
-      padding: 6px 8px;
+      padding: 5px 8px;
       font-size: 12px;
     }
 
@@ -729,58 +728,58 @@
     .tab-btn {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 9px;
       width: 100%;
-      padding: 10px 12px;
-      border-radius: 12px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
       border: 1px solid transparent;
       background: transparent;
       color: var(--text-muted);
       font-size: 13px;
       font-weight: 600;
       text-align: left;
-      cursor: pointer;
-      transition: all 0.16s ease;
+      cursor: default;
+      transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
     }
     .tab-btn svg {
-      width: 17px;
-      height: 17px;
+      width: 16px;
+      height: 16px;
       flex-shrink: 0;
-      opacity: 0.85;
+      opacity: 0.82;
     }
     .tab-btn:hover {
       color: var(--text-main);
       background: var(--bg-hover);
     }
     .tab-btn.active {
-      color: #ffffff;
-      background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 88%, #000), color-mix(in srgb, var(--accent) 88%, #000));
-      box-shadow: 0 6px 16px color-mix(in srgb, var(--primary) 24%, transparent);
+      color: var(--text-main);
+      background: color-mix(in srgb, var(--primary) 16%, var(--bg-card));
+      border-color: color-mix(in srgb, var(--primary) 36%, transparent);
     }
-    .tab-btn.active svg { opacity: 1; }
+    .tab-btn.active svg { opacity: 1; color: var(--primary); }
 
     .session-card {
-      padding: 11px;
-      border-radius: 15px;
+      padding: 10px;
+      border-radius: var(--radius-lg);
       background: var(--bg-card);
       border: 1px solid var(--border-subtle);
       display: flex;
       flex-direction: column;
-      gap: 9px;
+      gap: 8px;
     }
     .session-head {
       display: flex;
       align-items: center;
-      gap: 9px;
+      gap: 8px;
     }
     .session-avatar {
-      width: 34px;
-      height: 34px;
-      border-radius: 11px;
-      background: linear-gradient(135deg, var(--primary), var(--accent));
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: var(--accent);
       color: #fff;
       font-size: 13px;
-      font-weight: 800;
+      font-weight: 700;
       display: grid;
       place-items: center;
       flex-shrink: 0;
@@ -817,17 +816,16 @@
     .topbar {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       flex-wrap: wrap;
-      padding: 12px 22px;
+      padding: 8px 16px;
       border-bottom: 1px solid var(--border-subtle);
       background: var(--bg-sidebar);
-      backdrop-filter: blur(16px);
     }
     .topbar-group {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       font-size: 12px;
       color: var(--text-muted);
     }
@@ -835,34 +833,43 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 6px 11px;
+      padding: 5px 10px;
       border-radius: 999px;
-      border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+      border: 1px solid color-mix(in srgb, var(--primary) 32%, transparent);
       background: color-mix(in srgb, var(--primary) 10%, transparent);
       color: var(--text-main);
       font-size: 12px;
       font-weight: 600;
-      cursor: pointer;
+      cursor: default;
+    }
+    .kbd-hint {
+      font-family: "Cascadia Mono", Consolas, monospace;
+      font-size: 10.5px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--border-strong);
+      color: var(--text-muted);
+      background: var(--bg-input);
     }
     .cam-pills {
       display: flex;
       align-items: center;
-      gap: 5px;
+      gap: 4px;
       margin-left: auto;
     }
 
     .content-scroll {
       flex: 1;
       overflow-y: auto;
-      padding: 20px 22px 26px;
+      padding: 14px 16px 18px;
       min-height: 0;
     }
 
     .tab-content {
       display: none;
       flex-direction: column;
-      gap: 16px;
-      animation: fadeUp 0.2s ease;
+      gap: 12px;
+      animation: fadeUp 0.14s ease;
     }
     .tab-content.active {
       display: flex;
@@ -871,19 +878,18 @@
     .grid-2 {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 16px;
+      gap: 12px;
     }
 
     .card {
       background: var(--bg-card);
       border: 1px solid var(--border-subtle);
       border-radius: var(--radius-lg);
-      padding: 18px;
+      padding: 14px;
       box-shadow: var(--shadow-card);
-      backdrop-filter: blur(14px);
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
     }
     .card-header {
       display: flex;
@@ -893,26 +899,27 @@
     }
     .card-title {
       margin: 0;
-      font-size: 15px;
-      font-weight: 700;
+      font-size: 14px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
     }
     .card-desc {
-      margin: -6px 0 2px;
-      font-size: 12.5px;
+      margin: -4px 0 0;
+      font-size: 12px;
       color: var(--text-muted);
-      line-height: 1.45;
+      line-height: 1.4;
     }
 
     .row {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       flex-wrap: wrap;
     }
     .row > label {
-      font-size: 12.5px;
+      font-size: 12px;
       font-weight: 600;
-      min-width: 118px;
+      min-width: 112px;
       color: var(--text-muted);
     }
 
@@ -920,50 +927,50 @@
     .chat-layout {
       display: flex;
       flex-direction: column;
-      height: calc(100vh - 122px);
+      height: calc(100vh - 88px);
       min-height: 440px;
-      gap: 12px;
+      gap: 10px;
     }
     .chat-box {
       flex: 1;
       overflow-y: auto;
-      padding: 16px;
+      padding: 12px 14px;
       border-radius: var(--radius-lg);
       background: var(--bg-card);
       border: 1px solid var(--border-subtle);
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
       user-select: text;
     }
     .msg {
       max-width: 82%;
-      padding: 10px 14px;
-      border-radius: 15px;
-      font-size: 13.5px;
-      line-height: 1.5;
+      padding: 9px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      line-height: 1.45;
       white-space: pre-wrap;
       word-break: break-word;
     }
     .msg.user {
       align-self: flex-end;
-      background: linear-gradient(135deg, var(--primary), var(--accent));
+      background: color-mix(in srgb, var(--primary) 82%, var(--accent));
       color: #ffffff;
-      border-bottom-right-radius: 4px;
+      border-bottom-right-radius: 3px;
     }
     .msg.sora {
       align-self: flex-start;
       background: var(--bg-card-solid);
       border: 1px solid var(--border-subtle);
-      border-bottom-left-radius: 4px;
+      border-bottom-left-radius: 3px;
     }
     .msg.sys {
       align-self: center;
-      font-size: 12px;
+      font-size: 11.5px;
       color: var(--text-muted);
       background: var(--bg-input);
       border: 1px solid var(--border-subtle);
-      padding: 6px 12px;
+      padding: 4px 10px;
       border-radius: 999px;
     }
 
@@ -984,24 +991,23 @@
     }
     .chip {
       font-size: 12px;
-      padding: 6px 12px;
+      padding: 5px 10px;
       border-radius: 999px;
       background: var(--bg-card);
       border: 1px solid var(--border-subtle);
-      cursor: pointer;
-      transition: all 0.16s ease;
+      cursor: default;
+      transition: border-color 0.14s ease, background 0.14s ease;
     }
     .chip:hover {
       border-color: var(--primary);
       background: var(--bg-hover);
-      transform: translateY(-1px);
     }
 
     .chat-composer {
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 10px;
+      padding: 7px 9px;
       border-radius: var(--radius-lg);
       background: var(--bg-card);
       border: 1px solid var(--border-subtle);
@@ -1010,8 +1016,8 @@
       flex: 1;
       border: none;
       background: transparent;
-      padding: 8px 10px;
-      font-size: 13.5px;
+      padding: 6px 8px;
+      font-size: 13px;
     }
     #chatInput:focus { box-shadow: none; }
 
@@ -1019,19 +1025,19 @@
     .presets-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 9px;
+      gap: 8px;
     }
     .preset-card {
-      padding: 11px 12px;
-      border-radius: 13px;
+      padding: 9px 11px;
+      border-radius: var(--radius-sm);
       border: 1px solid var(--border-subtle);
       background: var(--bg-input);
       text-align: left;
-      cursor: pointer;
+      cursor: default;
       display: flex;
       flex-direction: column;
-      gap: 4px;
-      transition: all 0.16s ease;
+      gap: 3px;
+      transition: border-color 0.14s ease, background 0.14s ease;
     }
     .preset-card:hover {
       border-color: var(--border-strong);
@@ -1039,17 +1045,16 @@
     }
     .preset-card.active {
       border-color: var(--primary);
-      background: color-mix(in srgb, var(--primary) 13%, var(--bg-input));
-      box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 18%, transparent);
+      background: color-mix(in srgb, var(--primary) 12%, var(--bg-input));
     }
-    .preset-card strong { font-size: 13px; }
+    .preset-card strong { font-size: 12.5px; }
     .preset-card span { font-size: 11.5px; color: var(--text-muted); }
 
     .seg-bar {
       display: inline-flex;
-      gap: 4px;
-      padding: 4px;
-      border-radius: 11px;
+      gap: 3px;
+      padding: 3px;
+      border-radius: var(--radius-sm);
       background: var(--bg-input);
       border: 1px solid var(--border-subtle);
     }
@@ -1057,38 +1062,37 @@
       border: none;
       background: transparent;
       color: var(--text-muted);
-      padding: 6px 12px;
-      border-radius: 8px;
+      padding: 5px 10px;
+      border-radius: 5px;
       font-size: 12px;
       font-weight: 600;
-      cursor: pointer;
+      cursor: default;
     }
     .seg-btn.active {
-      background: linear-gradient(135deg, var(--primary), var(--accent));
+      background: var(--primary);
       color: #ffffff;
     }
 
     .gestures-grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 8px;
+      gap: 7px;
     }
     .gesture-btn {
-      padding: 10px;
-      border-radius: 12px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
       border: 1px solid var(--border-subtle);
       background: var(--bg-input);
       display: flex;
       flex-direction: column;
       align-items: flex-start;
-      gap: 3px;
-      cursor: pointer;
-      transition: all 0.15s ease;
+      gap: 2px;
+      cursor: default;
+      transition: border-color 0.12s ease, background 0.12s ease;
     }
     .gesture-btn:hover {
       border-color: var(--primary);
       background: var(--bg-hover);
-      transform: translateY(-1px);
     }
     .gesture-btn .tag {
       font-size: 10px;
@@ -1115,8 +1119,8 @@
       height: 100%;
       width: 50%;
       border-radius: 999px;
-      background: linear-gradient(90deg, var(--primary), var(--accent));
-      transition: width 0.25s ease;
+      background: var(--primary);
+      transition: width 0.2s ease;
     }
 
     .badge {
@@ -1205,75 +1209,82 @@
     /* ==================== 4. SELECTOR DE SORAS, WIZARD Y FICHA ==================== */
     .soras-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-      gap: 14px;
+      grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+      gap: 10px;
     }
     .sora-card {
       background: var(--bg-card);
       border: 1px solid var(--border-subtle);
-      border-radius: 18px;
-      padding: 16px;
+      border-radius: var(--radius-lg);
+      padding: 12px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
-      transition: border-color 0.18s ease, transform 0.16s ease;
+      gap: 8px;
+      transition: border-color 0.14s ease, background 0.14s ease;
     }
     .sora-card:hover {
       border-color: var(--primary);
-      transform: translateY(-2px);
+    }
+    .sora-card-secondary {
+      opacity: 0.38;
+      transition: opacity 0.14s ease;
+    }
+    .sora-card:hover .sora-card-secondary,
+    .sora-card:focus-within .sora-card-secondary {
+      opacity: 1;
     }
     .sora-card-add {
-      border: 2px dashed var(--border-strong);
-      background: color-mix(in srgb, var(--primary) 6%, transparent);
+      border: 1.5px dashed var(--border-strong);
+      background: color-mix(in srgb, var(--primary) 5%, transparent);
       align-items: center;
       justify-content: center;
       text-align: center;
-      min-height: 170px;
-      cursor: pointer;
+      min-height: 132px;
+      cursor: default;
     }
     .sora-empty-hero {
-      margin: 28px auto;
-      max-width: 440px;
-      padding: 36px 28px;
+      margin: 20px auto;
+      max-width: 400px;
+      padding: 26px 22px;
       text-align: center;
-      border: 2px dashed var(--border-strong);
-      border-radius: 24px;
+      border: 1.5px dashed var(--border-strong);
+      border-radius: 12px;
       background: var(--bg-card);
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 14px;
+      gap: 12px;
     }
     .wizard-modal {
-      width: min(820px, 100%);
+      width: min(840px, 100%);
       max-height: 92vh;
       overflow-y: auto;
       background: var(--bg-card-solid);
       border: 1px solid var(--border-strong);
-      border-radius: 24px;
-      padding: 24px;
+      border-radius: 12px;
+      padding: 18px 20px;
       display: flex;
       flex-direction: column;
-      gap: 16px;
-      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55);
+      gap: 12px;
+      box-shadow: 0 20px 56px rgba(0, 0, 0, 0.45);
     }
     .wiz-steps-bar {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      gap: 8px;
+      gap: 6px;
     }
     .wiz-step-pill {
-      padding: 7px 10px;
-      border-radius: 10px;
+      padding: 6px 8px;
+      border-radius: var(--radius-sm);
       font-size: 12px;
-      font-weight: 700;
+      font-weight: 600;
       text-align: center;
       background: var(--bg-input);
       border: 1px solid var(--border-subtle);
       color: var(--text-muted);
     }
     .wiz-step-pill.active {
-      background: linear-gradient(135deg, var(--primary), var(--accent));
+      background: var(--primary);
       color: #fff;
       border-color: transparent;
     }
@@ -1284,42 +1295,42 @@
     .wiz-cards-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 8px;
+      gap: 7px;
     }
     .wiz-card-opt {
-      padding: 10px;
-      border-radius: 12px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
       border: 1px solid var(--border-subtle);
       background: var(--bg-input);
       text-align: left;
-      cursor: pointer;
+      cursor: default;
       display: flex;
       flex-direction: column;
-      gap: 3px;
+      gap: 2px;
     }
     .wiz-card-opt.active {
       border-color: var(--primary);
-      background: color-mix(in srgb, var(--primary) 14%, var(--bg-input));
+      background: color-mix(in srgb, var(--primary) 13%, var(--bg-input));
     }
     .wiz-preview-wrap {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 10px;
-      background: radial-gradient(circle at 50% 45%, rgba(244, 114, 182, 0.14), transparent 70%), var(--bg-input);
+      gap: 8px;
+      background: var(--bg-input);
       border: 1px solid var(--border-subtle);
-      border-radius: 16px;
-      padding: 12px;
+      border-radius: var(--radius-lg);
+      padding: 10px;
     }
     .chat-with-dossier {
       display: grid;
       grid-template-columns: 1fr;
-      gap: 14px;
-      height: calc(100vh - 122px);
+      gap: 12px;
+      height: calc(100vh - 88px);
       min-height: 440px;
     }
     .chat-with-dossier.has-dossier {
-      grid-template-columns: minmax(0, 1.35fr) 290px;
+      grid-template-columns: minmax(0, 1.4fr) 268px;
     }
     .chat-with-dossier .chat-layout {
       height: 100%;
@@ -1329,11 +1340,132 @@
       background: var(--bg-card);
       border: 1px solid var(--border-subtle);
       border-radius: var(--radius-lg);
-      padding: 14px;
+      padding: 12px;
       display: none;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
       overflow-y: auto;
+    }
+
+    /* Paleta de comandos (Ctrl+K), Toast y Menu contextual */
+    .cmd-palette-box {
+      width: min(520px, 100%);
+      background: var(--bg-card-solid);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      box-shadow: 0 22px 60px rgba(0, 0, 0, 0.55);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .cmd-palette-input {
+      width: 100%;
+      border: none !important;
+      border-bottom: 1px solid var(--border-subtle) !important;
+      border-radius: 0 !important;
+      padding: 12px 14px !important;
+      font-size: 13.5px !important;
+      background: transparent !important;
+      box-shadow: none !important;
+    }
+    .cmd-palette-list {
+      max-height: 300px;
+      overflow-y: auto;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .cmd-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      border: none;
+      background: transparent;
+      color: var(--text-main);
+      font-size: 12.5px;
+      text-align: left;
+      cursor: default;
+    }
+    .cmd-item:hover,
+    .cmd-item.active {
+      background: var(--bg-hover);
+    }
+
+    .toast-stack {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 120;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .toast-item {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-card-solid);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+      font-size: 12.5px;
+      color: var(--text-main);
+      animation: fadeUp 0.14s ease;
+    }
+
+    .ctx-menu {
+      position: fixed;
+      z-index: 130;
+      min-width: 170px;
+      padding: 5px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-card-solid);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .ctx-menu.show {
+      display: flex;
+    }
+    .ctx-menu button {
+      border: none;
+      background: transparent;
+      color: var(--text-main);
+      text-align: left;
+      padding: 6px 9px;
+      border-radius: 4px;
+      font-size: 12.5px;
+      cursor: default;
+    }
+    .ctx-menu button:hover {
+      background: var(--bg-hover);
+    }
+    .ctx-menu button.danger {
+      color: var(--danger);
+    }
+    body.drag-over::after {
+      content: "Suelta aquí tu modelo 3D (.vrm, .pmx, .pmd, .fbx, .glb) o paquete Sora";
+      position: fixed;
+      inset: 10px;
+      z-index: 140;
+      display: grid;
+      place-items: center;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text-main);
+      background: color-mix(in srgb, var(--bg-main) 86%, transparent);
+      border: 2px dashed var(--primary);
+      border-radius: 12px;
+      pointer-events: none;
     }
     .chat-with-dossier.has-dossier .dossier-pane {
       display: flex;
@@ -1417,13 +1549,13 @@
       <div class="auth-showcase">
         <div>
           <div class="sora-orb-mini">S</div>
-          <h1>Bienvenida de vuelta con Sora</h1>
-          <p>Tu compañera de escritorio con voz natural, avatar interactivo y personalidad viva que arranca automáticamente al entrar.</p>
+          <h1>Bienvenida a Sora</h1>
+          <p>Tu compañera de escritorio con voz natural, avatar interactivo y aprendizaje continuo en tu equipo.</p>
         </div>
         <div class="feature-pills">
-          <div class="feature-pill"><span class="feature-dot"></span>Arranque automático silencioso sin consolas CMD</div>
-          <div class="feature-pill"><span class="feature-dot"></span>Tu perfil y memoria vinculados a tu sesión</div>
-          <div class="feature-pill"><span class="feature-dot"></span>Compatible con Sora Hub y avatares VRM / Live2D</div>
+          <div class="feature-pill"><span class="feature-dot"></span>Inicia en segundo plano, lista para hablar al abrir</div>
+          <div class="feature-pill"><span class="feature-dot"></span>Perfil, recuerdos y evolución guardados en tu sesión</div>
+          <div class="feature-pill"><span class="feature-dot"></span>Compatible con avatares VRM, PMX, FBX, Live2D y Sora Hub</div>
         </div>
       </div>
 
@@ -1487,7 +1619,7 @@
 
       <div>
         <h2 class="boot-title" id="bootGreetingText">Despertando a Sora...</h2>
-        <p class="boot-sub">Estamos preparando tu compañera y sus sentidos en segundo plano</p>
+        <p class="boot-sub">Preparando voz, sentidos y avatar</p>
       </div>
 
       <span id="bootServerBadge" class="badge">Validando conexión con servidor Sora...</span>
@@ -1533,21 +1665,24 @@
     <div class="wizard-modal" style="max-width: 840px; min-height: 460px;">
       <div class="card-header">
         <div>
-          <h2 class="card-title" style="font-size: 20px; margin:0;">Elige o crea tu Sora</h2>
-          <p class="card-desc" style="margin:4px 0 0;">Selecciona una compañera para iniciar el motor de voz e IA, o crea una nueva desde cero.</p>
+          <h2 class="card-title" style="font-size: 18px; margin:0;">Elige o crea tu compañera</h2>
+          <p class="card-desc" style="margin:2px 0 0;">Selecciona una para iniciar o crea una nueva.</p>
         </div>
         <div class="row">
           <span id="launcherUserBadge" class="badge">Sesión activa</span>
-          <button type="button" id="btnLauncherImportSora" class="btn btn-sm">Importar (.sora.json / .sorapack)</button>
+          <!-- MODO SALA DESACTIVADO POR EL MOMENTO (RESERVADO A FUTURO)
+          <button type="button" id="btnLauncherOpenRoom" class="btn btn-sm" data-flag="sections.modo_sala">👥 Modo Sala</button>
+          -->
+          <button type="button" id="btnLauncherImportSora" class="btn btn-sm">Importar archivo</button>
           <button type="button" id="btnLauncherLogout" class="btn btn-danger btn-sm">Cerrar sesión</button>
         </div>
       </div>
 
       <div id="launcherEmptyHero" class="sora-empty-hero" style="display:none;">
         <div class="sora-orb-mini">+</div>
-        <h3 style="margin:0;">Crea tu primer Sora</h3>
-        <p style="margin:0; font-size:13px; color:var(--text-muted);">El bot permanece apagado hasta que elijas modelo .vrm, voz y personalidad en 4 pasos.</p>
-        <button type="button" id="btnLauncherCreateFirst" class="btn btn-primary">+ Crear tu primer Sora</button>
+        <h3 style="margin:0;">Crea tu primera Sora</h3>
+        <p style="margin:0; font-size:12.5px; color:var(--text-muted);">Elige apariencia, voz y personalidad para empezar.</p>
+        <button type="button" id="btnLauncherCreateFirst" class="btn btn-primary">+ Crear Sora</button>
       </div>
 
       <div id="launcherSorasGrid" class="soras-grid"></div>
@@ -1581,35 +1716,35 @@
       </div>
 
       <nav class="nav-list">
-        <button type="button" class="tab-btn" data-tab="tab-soras" data-flag="sections.mis_soras">
+        <button type="button" class="tab-btn" data-tab="tab-soras" data-flag="sections.mis_soras" title="Mis Soras (Ctrl+1)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/></svg>
           Mis Soras
         </button>
-        <button type="button" class="tab-btn active" data-tab="tab-chat" data-flag="sections.chat_voz">
+        <button type="button" class="tab-btn active" data-tab="tab-chat" data-flag="sections.chat_voz" title="Chat & Voz (Ctrl+2)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
           Chat &amp; Voz
         </button>
-        <button type="button" class="tab-btn" data-tab="tab-waifu" data-flag="sections.personalidad">
+        <button type="button" class="tab-btn" data-tab="tab-waifu" data-flag="sections.personalidad" title="Personalidad (Ctrl+3)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
           Personalidad
         </button>
-        <button type="button" class="tab-btn" data-tab="tab-avatar" data-flag="sections.avatar_gestos">
+        <button type="button" class="tab-btn" data-tab="tab-avatar" data-flag="sections.avatar_gestos" title="Avatar & Gestos (Ctrl+4)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>
           Avatar &amp; Gestos
         </button>
-        <button type="button" class="tab-btn" data-tab="tab-voice" data-flag="sections.voz_audio">
+        <button type="button" class="tab-btn" data-tab="tab-voice" data-flag="sections.voz_audio" title="Voz & Audio (Ctrl+5)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
           Voz &amp; Audio
         </button>
-        <button type="button" class="tab-btn" data-tab="tab-games" data-flag="sections.minijuegos">
+        <button type="button" class="tab-btn" data-tab="tab-games" data-flag="sections.minijuegos" title="Minijuegos (Ctrl+6)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M6 12h4M8 10v4M15 11h.01M18 13h.01"/></svg>
           Minijuegos
         </button>
-        <button type="button" class="tab-btn" data-tab="tab-hub" data-flag="sections.sora_hub">
+        <button type="button" class="tab-btn" data-tab="tab-hub" data-flag="sections.sora_hub" title="Sora Hub (Ctrl+7)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
           Sora Hub
         </button>
-        <button type="button" class="tab-btn" data-tab="tab-system" data-flag="sections.ajustes_logs">
+        <button type="button" class="tab-btn" data-tab="tab-system" data-flag="sections.ajustes_logs" title="Ajustes & Logs (Ctrl+8)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           Ajustes &amp; Logs
         </button>
@@ -1634,21 +1769,25 @@
       <header class="topbar">
         <div class="topbar-group">
           <span>Avatar:</span>
-          <select id="quickAvatarSelect" style="min-width:170px; padding:6px 10px; font-size:12px;">
+          <select id="quickAvatarSelect" style="min-width:160px; padding:5px 8px; font-size:12px;">
             <option value="">Cargando modelos...</option>
           </select>
         </div>
 
-        <button type="button" id="btnQuickPersonaJump" class="persona-pill" title="Editar personalidad de Sora">
-          <span>Modo:</span>
+        <button type="button" id="btnQuickPersonaJump" class="persona-pill" title="Editar personalidad (Ctrl+3)">
+          <span>Estilo:</span>
           <span id="quickPersonaLabel">Dulce (Cute)</span>
         </button>
 
+        <button type="button" id="btnQuickCmdPalette" class="btn btn-sm" title="Paleta de comandos (Ctrl+K)">
+          Acciones <span class="kbd-hint">Ctrl+K</span>
+        </button>
+
         <div class="cam-pills">
-          <button type="button" id="btnQuickCamFull" class="btn btn-sm">Cuerpo</button>
-          <button type="button" id="btnQuickCamMedium" class="btn btn-sm">Medio</button>
-          <button type="button" id="btnQuickCamPortrait" class="btn btn-sm">Rostro</button>
-          <button type="button" id="btnQuickCamReset" class="btn btn-sm">Reset</button>
+          <button type="button" id="btnQuickCamFull" class="btn btn-sm" title="Plano completo">Cuerpo</button>
+          <button type="button" id="btnQuickCamMedium" class="btn btn-sm" title="Plano medio">Medio</button>
+          <button type="button" id="btnQuickCamPortrait" class="btn btn-sm" title="Primer plano">Rostro</button>
+          <button type="button" id="btnQuickCamReset" class="btn btn-sm" title="Restablecer cámara">Reset</button>
         </div>
       </header>
 
@@ -1659,19 +1798,22 @@
           <div class="card">
             <div class="card-header">
               <div>
-                <h3 class="card-title">Tus Soras</h3>
-                <p class="card-desc">Cada Sora nace con su modelo .vrm, voz y personalidad configurable, y evoluciona orgánicamente al hablar contigo.</p>
+                <h3 class="card-title">Tus compañeras</h3>
+                <p class="card-desc">Apariencia, voz e identidad propia con aprendizaje continuo.</p>
               </div>
               <div class="row">
-                <button type="button" id="btnTabImportSora" class="btn btn-sm">Importar (.sora.json/.sorapack)</button>
-                <button type="button" id="btnOpenSoraWizard" class="btn btn-primary btn-sm">+ Crear Sora</button>
+                <!-- MODO SALA DESACTIVADO POR EL MOMENTO (RESERVADO A FUTURO)
+                <button type="button" id="btnOpenRoomModal" class="btn btn-sm" data-flag="sections.modo_sala">👥 Modo Sala (2-3)</button>
+                -->
+                <button type="button" id="btnTabImportSora" class="btn btn-sm">Importar archivo</button>
+                <button type="button" id="btnOpenSoraWizard" class="btn btn-primary btn-sm">+ Nueva Sora</button>
               </div>
             </div>
             <div id="sorasEmptyState" class="sora-empty-hero" style="display:none;">
               <div class="sora-orb-mini">+</div>
-              <h3 style="margin:0;">Crea tu primer Sora</h3>
-              <p style="margin:0; font-size:13px; color:var(--text-muted);">Elige sus Cards de personalidad, modelo 3D .vrm y voz offline o Fish Audio en 4 pasos.</p>
-              <button type="button" id="btnCreateFirstSora" class="btn btn-primary">+ Crear tu primer Sora</button>
+              <h3 style="margin:0;">Crea tu primera Sora</h3>
+              <p style="margin:0; font-size:12.5px; color:var(--text-muted);">Elige su apariencia, voz y personalidad en 4 pasos.</p>
+              <button type="button" id="btnCreateFirstSora" class="btn btn-primary">+ Nueva Sora</button>
             </div>
             <div id="sorasGrid" class="soras-grid"></div>
           </div>
@@ -1681,6 +1823,31 @@
         <section id="tab-chat" class="tab-content active" data-flag="sections.chat_voz">
           <div id="chatWithDossier" class="chat-with-dossier">
             <div class="chat-layout">
+              <!-- MODO SALA DESACTIVADO POR EL MOMENTO (RESERVADO A FUTURO)
+              <div id="roomControlBar" class="card" data-flag="sections.modo_sala" style="display:none; padding:10px 12px; gap:8px; box-shadow:none;">
+                <div class="row" style="justify-content:space-between; flex-wrap:wrap; gap:6px;">
+                  <div class="row" style="gap:6px;">
+                    <span class="badge" style="background:rgba(236,72,153,0.18); color:var(--text-main);">👥 Sala activa</span>
+                    <span id="roomMembersBadge" style="font-size:12px; color:var(--text-muted);"></span>
+                  </div>
+                  <button type="button" id="btnRoomExit" class="btn btn-danger btn-sm" style="padding:3px 8px; font-size:11px;">Salir de Sala</button>
+                </div>
+                <div class="row" style="flex-wrap:wrap; gap:6px;">
+                  <label for="roomTargetSelect" style="font-size:11.5px;">Hablar a:</label>
+                  <select id="roomTargetSelect" style="padding:4px 8px; font-size:12px;">
+                    <option value="">Todas (turnos)</option>
+                  </select>
+                  <label for="roomRepliesSelect" style="font-size:11.5px;">Réplicas:</label>
+                  <select id="roomRepliesSelect" style="padding:4px 8px; font-size:12px;">
+                    <option value="0">Sin réplicas</option>
+                    <option value="1" selected>1 réplica entre ellas</option>
+                    <option value="2">2 réplicas entre ellas</option>
+                  </select>
+                  <input id="roomTopicInput" type="text" placeholder="Tema opcional para que platiquen..." style="flex:1; min-width:130px; padding:4px 8px; font-size:12px;" />
+                  <button type="button" id="btnRoomConverse" class="btn btn-primary btn-sm">💬 Que platiquen</button>
+                </div>
+              </div>
+              -->
               <div id="chatMessages" class="chat-box">
                 <div class="msg sys">Sora se está conectando automáticamente. Puedes hablarle o escribir aquí abajo.</div>
               </div>
@@ -2156,8 +2323,8 @@
           <div class="card">
             <div class="card-header">
               <div>
-                <h3 class="card-title">Sora Arcade — Actividades</h3>
-                <p class="card-desc">Cada minijuego se abre en su propia ventana flotante con pantalla de carga y reacciones en vivo de Sora.</p>
+                <h3 class="card-title">Sora Arcade</h3>
+                <p class="card-desc">Ventana flotante de actividades con reacciones de voz en vivo.</p>
               </div>
               <button type="button" id="btnArcadeRefreshScores" class="btn btn-sm">Actualizar marcador</button>
             </div>
@@ -2320,17 +2487,17 @@
     <div class="wizard-modal">
       <div class="card-header">
         <div>
-          <h3 class="card-title" style="font-size:18px;">Crear nuevo Sora</h3>
-          <p class="card-desc" style="margin:2px 0 0;">Configura su identidad, modelo .vrm y voz antes del sello permanente.</p>
+          <h3 class="card-title" style="font-size:16px;">Nueva Sora</h3>
+          <p class="card-desc" style="margin:2px 0 0;">Configura identidad, apariencia y voz en 4 pasos.</p>
         </div>
-        <button type="button" id="btnCloseSoraWizard" class="btn btn-sm">Cancelar</button>
+        <button type="button" id="btnCloseSoraWizard" class="btn btn-sm" title="Cerrar (Esc)">Cancelar</button>
       </div>
 
       <div class="wiz-steps-bar">
         <div class="wiz-step-pill active" data-wiz-step="1">1. Identidad</div>
-        <div class="wiz-step-pill" data-wiz-step="2">2. Modelo .vrm</div>
-        <div class="wiz-step-pill" data-wiz-step="3">3. Voz y Tutorial</div>
-        <div class="wiz-step-pill" data-wiz-step="4">4. Revisión y Sello</div>
+        <div class="wiz-step-pill" data-wiz-step="2">2. Apariencia 3D/2D</div>
+        <div class="wiz-step-pill" data-wiz-step="3">3. Voz</div>
+        <div class="wiz-step-pill" data-wiz-step="4">4. Revisión</div>
       </div>
 
       <!-- PASO 1 -->
@@ -2568,7 +2735,7 @@
           <button type="button" id="btnWizImportFolder" class="btn btn-sm">Carpeta</button>
           <button type="button" id="btnWizImportZip" class="btn btn-sm">ZIP / Live2D</button>
           <button type="button" id="btnWizImportUnity" class="btn btn-sm">UnityPackage</button>
-          <button type="button" id="btnWizPickVrm" class="btn btn-primary btn-sm">Elegir archivo (.vrm/.glb/.fbx/.model3.json)</button>
+          <button type="button" id="btnWizPickVrm" class="btn btn-primary btn-sm">Elegir archivo (.vrm/.pmx/.pmd/.glb/.fbx/.model3.json)</button>
         </div>
         <div class="wiz-preview-wrap">
           <canvas id="wizardVrmCanvas" width="260" height="280" style="display:none;"></canvas>
@@ -2671,8 +2838,8 @@
   <div id="soraBirthOverlay" class="overlay-screen hidden" style="z-index: 96;">
     <div class="boot-stage-card" style="max-width:460px;">
       <div class="birth-particles"></div>
-      <h2 id="birthTitle" class="boot-title">Invocando a tu Sora...</h2>
-      <p id="birthSubtitle" class="boot-sub">Creando Core DNA, modelo y preparando su primer saludo...</p>
+      <h2 id="birthTitle" class="boot-title">Despertando a tu compañera...</h2>
+      <p id="birthSubtitle" class="boot-sub">Preparando identidad, modelo y primer saludo...</p>
       <div id="birthGreetingBox" class="hint-box" style="display:none; text-align:left; font-size:13px; line-height:1.5;"></div>
       <div id="birthActionsRow" class="row" style="display:none; justify-content:center; width:100%; margin-top:4px;">
         <button type="button" id="btnBirthCustomize" class="btn">Sigamos personalizando</button>
@@ -2926,6 +3093,40 @@
       </div>
     </div>
   </div>
+
+  <!-- PALETA DE COMANDOS (CTRL+K) -->
+  <div id="cmdPaletteOverlay" class="overlay-screen hidden" style="z-index: 110; align-items:flex-start; padding-top:12vh;">
+    <div class="cmd-palette-box" role="dialog" aria-label="Paleta de comandos">
+      <input id="cmdPaletteInput" class="cmd-palette-input" type="text" placeholder="Escribe un comando o sección... (Esc para cerrar)" autocomplete="off" />
+      <div id="cmdPaletteList" class="cmd-palette-list"></div>
+    </div>
+  </div>
+
+  <!-- TOASTS Y MENU CONTEXTUAL -->
+  <div id="toastStack" class="toast-stack"></div>
+  <div id="ctxMenu" class="ctx-menu" role="menu"></div>
+
+  <!-- MODAL MODO SALA (MULTI-SORA) DESACTIVADO POR EL MOMENTO (RESERVADO A FUTURO)
+  <div id="soraRoomSetupModal" class="overlay-screen hidden" style="z-index: 94;" data-flag="sections.modo_sala">
+    <div class="wizard-modal" style="max-width:580px;">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title" style="font-size:18px;">Abrir Sala Multi-Sora</h3>
+          <p class="card-desc" style="margin:2px 0 0;">Elige de 2 a 3 Soras para interactuar juntas en el escritorio. Se asignan voces distintas automáticamente.</p>
+        </div>
+        <button type="button" id="btnCloseRoomModal" class="btn btn-sm">Cancelar</button>
+      </div>
+      <div id="roomSoraPickerList" style="display:flex; flex-direction:column; gap:8px; max-height:260px; overflow-y:auto;"></div>
+      <div id="roomSetupError" class="auth-error"></div>
+      <div id="roomVoicePreviewBox" class="hint-box" style="font-size:12px; line-height:1.5; white-space:pre-line;">
+        Selecciona 2 o 3 Soras para comprobar sus voces distintas y abrir sus ventanas en pantalla.
+      </div>
+      <div class="row" style="justify-content:flex-end;">
+        <button type="button" id="btnConfirmOpenRoom" class="btn btn-primary">Despertar Sala en escritorio</button>
+      </div>
+    </div>
+  </div>
+  -->
 
   <script src="./node_modules/pixi.js/dist/browser/pixi.min.js"></script>
   <script src="./games/arcade.js"></script>

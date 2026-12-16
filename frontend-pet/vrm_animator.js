@@ -2214,7 +2214,7 @@ export class VrmPoseAnimator {
       "leftUpperArm",
       RX * (0.10 + armSwingL),
       F * 0.10,
-      D * (1.16 - armClr - microArmLift + shoulderBreath * 0.35)
+      D * (1.24 - armClr - microArmLift + shoulderBreath * 0.35)
     );
     this._setBoneTarget(b, "leftLowerArm", RX * 0.08, F * (0.38 + Math.max(0, armSwingL * 1.4)), 0);
     this._setBoneTarget(b, "leftHand", -0.04, F * 0.08, D * 0.08);
@@ -2224,7 +2224,7 @@ export class VrmPoseAnimator {
       "rightUpperArm",
       RX * (0.10 + armSwingR),
       -F * 0.10,
-      -D * (1.16 - armClr - microArmLift + shoulderBreath * 0.35)
+      -D * (1.24 - armClr - microArmLift + shoulderBreath * 0.35)
     );
     this._setBoneTarget(b, "rightLowerArm", RX * 0.08, -F * (0.38 + Math.max(0, armSwingR * 1.4)), 0);
     this._setBoneTarget(b, "rightHand", -0.04, -F * 0.08, -D * 0.08);
@@ -2759,7 +2759,7 @@ export class VrmPoseAnimator {
             this._setBoneTarget(b, "rightUpperArm", RX * (0.20 + bouncySway * 0.3), -F * 0.24, -D * (1.00 - armClr * 0.6));
             this._setBoneTarget(b, "rightLowerArm", RX * 0.18, -F * (0.98 + bouncySway * 1.2), 0);
             this._setBoneTarget(b, "rightHand", 0.06, -F * 0.14, -D * 0.08);
-            this._setBoneTarget(b, "leftUpperArm", RX * (0.10 + armSwingL), F * 0.10, D * (1.15 - armClr));
+            this._setBoneTarget(b, "leftUpperArm", RX * (0.10 + armSwingL), F * 0.10, D * (1.23 - armClr));
             this._setBoneTarget(b, "leftLowerArm", RX * 0.08, F * 0.38, 0);
             this._setBoneTarget(b, "rightUpperLeg", LF * (-0.055), 0.05, -LO * 0.038);
             this._setBoneTarget(b, "rightLowerLeg", KB * 0.14, 0, 0);
@@ -2788,10 +2788,10 @@ export class VrmPoseAnimator {
             SR * (0.070 + microHeadTiltZ + idleFloat * 0.4)
           );
           if (!this.isRoamMoving) {
-            this._setBoneTarget(b, "leftUpperArm", RX * (0.16 + idleFloat * 0.4), F * 0.18, D * (1.06 - armClr * 0.6 - breathWave * 0.04));
+            this._setBoneTarget(b, "leftUpperArm", RX * (0.16 + idleFloat * 0.4), F * 0.18, D * (1.18 - armClr * 0.6 - breathWave * 0.04));
             this._setBoneTarget(b, "leftLowerArm", RX * 0.12, F * (0.64 + breathWave * 0.08), 0);
             this._setBoneTarget(b, "leftHand", 0.02, F * 0.10, D * 0.09);
-            this._setBoneTarget(b, "rightUpperArm", RX * (0.10 + armSwingR), -F * 0.10, -D * (1.15 - armClr));
+            this._setBoneTarget(b, "rightUpperArm", RX * (0.10 + armSwingR), -F * 0.10, -D * (1.23 - armClr));
             this._setBoneTarget(b, "rightLowerArm", RX * 0.08, -F * (0.40 + Math.max(0, armSwingR)), 0);
             this._setBoneTarget(b, "rightHand", -0.04, -F * 0.08, -D * 0.08);
 

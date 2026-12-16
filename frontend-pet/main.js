@@ -4,7 +4,7 @@ const net = require("net");
 const path = require("path");
 const { pathToFileURL } = require("url");
 const { execFile, spawn } = require("child_process");
-const { app, BrowserWindow, dialog, globalShortcut, ipcMain, net: electronNet, screen, shell } = require("electron");
+const { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeTheme, net: electronNet, screen, shell } = require("electron");
 const parseUnityFacialPresets = require("./unity_face_presets");
 const { SoraHubClient, validateExternalUpdateUrl } = require("./hub_client");
 const { SoraAuthStore } = require("./auth_store");
@@ -19,14 +19,21 @@ const PROJECT_ROOT = path.resolve(__dirname, "..");
 const SETTINGS_PATH = path.join(PROJECT_ROOT, "sora_settings.json");
 
 let petWindow = null;
+// MODO SALA DESACTIVADO POR EL MOMENTO (RESERVADO A FUTURO)
+// let extraPetWindows = new Map();
+// let primaryPetSoraId = "";
+const petDropIntervals = new WeakMap();
+// const pendingSpeakResolvers = new Map();
 let controlWindow = null;
 let arcadeWindow = null;
 let backendProc = null;
 let apiStandaloneProc = null;
 let ollamaProc = null;
 let currentStyle = null;
-let dropAnimInterval = null;
 let pendingDeepLinkUrl = null;
+
+// function getAllPetWindows() { ... }
+// function closeExtraPetWindows() { ... }
 let petAllowedVisible = false;
 const hubClient = new SoraHubClient(PROJECT_ROOT, (msg) => sendLog(msg));
 const authStore = new SoraAuthStore({
@@ -136,7 +143,7 @@ const PACK_STATE_NAMES = [
 function formatAvatarLabel(filename) {
   return filename
     .replace(/\.model3\.json$/i, "")
-    .replace(/\.(vrm|glb|fbx|blend|png|webp|gif|jpg|jpeg|json)$/i, "")
+    .replace(/\.(vrm|glb|gltf|fbx|blend|pmx|pmd|dae|obj|png|webp|gif|jpg|jpeg|json)$/i, "")
     .replace(/[_-]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -250,7 +257,7 @@ function runUnityPackageExtractor(pkgPath, destDir) {
   });
 }
 
-function scanVrmFiles(dir) {
+function scanVrmFiles(dir, inside3dAssetDir = false) {
   if (!dir || !fs.existsSync(dir)) return [];
   let results = [];
   try {
@@ -270,6 +277,12 @@ function scanVrmFiles(dir) {
       return results;
     }
 
+    const MODEL_3D_EXTS = new Set([".vrm", ".glb", ".gltf", ".fbx", ".blend", ".pmx", ".pmd", ".dae", ".obj"]);
+    const has3dModelHere =
+      dir !== path.resolve(PROJECT_ROOT, "avatars") &&
+      entries.some((e) => e.isFile() && MODEL_3D_EXTS.has(path.extname(e.name).toLowerCase()));
+    const suppressLooseImages = inside3dAssetDir || has3dModelHere;
+
     // 2. Detectar si esta carpeta es un Pack 2D (tiene avatar2d.json o idle.png/webp)
     const fileNames = new Set(entries.filter((e) => e.isFile()).map((e) => e.name.toLowerCase()));
     const isUnityAssetsTree =
@@ -280,7 +293,7 @@ function scanVrmFiles(dir) {
       [".png", ".webp", ".gif"].some((ext) => fileNames.has(`${s}${ext}`))
     );
 
-    if (hasPackJson || (hasIdleSprite && !isUnityAssetsTree && dir !== path.resolve(PROJECT_ROOT, "avatars"))) {
+    if (!suppressLooseImages && (hasPackJson || (hasIdleSprite && !isUnityAssetsTree && dir !== path.resolve(PROJECT_ROOT, "avatars")))) {
       const packTarget = hasPackJson ? path.join(dir, "avatar2d.json") : dir;
       results.push({
         name: `${formatAvatarLabel(path.basename(dir))} (2D Pack)`,
@@ -294,8 +307,8 @@ function scanVrmFiles(dir) {
     for (const entry of entries) {
       const fullPath = path.join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (entry.name === "_blend_cache" || entry.name === "node_modules" || entry.name === ".git") continue;
-        results = results.concat(scanVrmFiles(fullPath));
+        if (entry.name === "_blend_cache" || entry.name === "node_modules" || entry.name === ".git" || entry.name === "__MACOSX") continue;
+        results = results.concat(scanVrmFiles(fullPath, suppressLooseImages));
       } else {
         const ext = path.extname(entry.name).toLowerCase();
         if (ext === ".vrm") {
@@ -305,12 +318,26 @@ function scanVrmFiles(dir) {
             path: fullPath,
             kind: "vrm",
           });
-        } else if (ext === ".glb") {
+        } else if (ext === ".pmx") {
           results.push({
-            name: `${formatAvatarLabel(entry.name)} (3D GLB)`,
+            name: `${formatAvatarLabel(entry.name)} (MMD PMX)`,
             filename: entry.name,
             path: fullPath,
-            kind: "glb",
+            kind: "pmx",
+          });
+        } else if (ext === ".pmd") {
+          results.push({
+            name: `${formatAvatarLabel(entry.name)} (MMD PMD)`,
+            filename: entry.name,
+            path: fullPath,
+            kind: "pmd",
+          });
+        } else if (ext === ".glb" || ext === ".gltf") {
+          results.push({
+            name: `${formatAvatarLabel(entry.name)} (3D ${ext.slice(1).toUpperCase()})`,
+            filename: entry.name,
+            path: fullPath,
+            kind: ext.slice(1),
           });
         } else if (ext === ".fbx" && !entry.name.toLowerCase().includes("anim")) {
           results.push({
@@ -319,6 +346,20 @@ function scanVrmFiles(dir) {
             path: fullPath,
             kind: "fbx",
           });
+        } else if (ext === ".dae") {
+          results.push({
+            name: `${formatAvatarLabel(entry.name)} (3D DAE)`,
+            filename: entry.name,
+            path: fullPath,
+            kind: "dae",
+          });
+        } else if (ext === ".obj") {
+          results.push({
+            name: `${formatAvatarLabel(entry.name)} (3D OBJ)`,
+            filename: entry.name,
+            path: fullPath,
+            kind: "obj",
+          });
         } else if (ext === ".blend") {
           results.push({
             name: `${formatAvatarLabel(entry.name)} (Blender .blend)`,
@@ -326,7 +367,7 @@ function scanVrmFiles(dir) {
             path: fullPath,
             kind: "blend",
           });
-        } else if (IMAGE_2D_EXTS.has(ext) && !isUnityAssetsTree) {
+        } else if (IMAGE_2D_EXTS.has(ext) && !isUnityAssetsTree && !suppressLooseImages) {
           results.push({
             name: `${formatAvatarLabel(entry.name)} (2D)`,
             filename: entry.name,
@@ -349,7 +390,7 @@ function selectPreferredAvatar(found) {
   // conservamos la prioridad de formatos habitual.
   const baseName = (item) =>
     path.basename(item?.filename || item?.path || "")
-      .replace(/\.(vrm|glb|fbx|blend|model3\.json)$/i, "")
+      .replace(/\.(vrm|glb|gltf|fbx|blend|pmx|pmd|dae|obj|model3\.json)$/i, "")
       .trim()
       .toLowerCase();
   const pairedFbx = found.find(
@@ -359,7 +400,7 @@ function selectPreferredAvatar(found) {
   );
   if (pairedFbx) return pairedFbx;
 
-  const priority = { vrm: 0, live2d: 1, glb: 2, fbx: 3, blend: 4, "2d": 5 };
+  const priority = { vrm: 0, live2d: 1, glb: 2, gltf: 2, pmx: 2, fbx: 3, pmd: 3, dae: 4, blend: 4, obj: 5, "2d": 6 };
   return [...found].sort((a, b) => (priority[a.kind] ?? 9) - (priority[b.kind] ?? 9))[0];
 }
 
@@ -690,6 +731,36 @@ async function startBackend(opts) {
   });
 }
 
+function readWindowState() {
+  try {
+    const p = path.join(app.getPath("userData"), "window_state.json");
+    if (!fs.existsSync(p)) return null;
+    const st = JSON.parse(fs.readFileSync(p, "utf8"));
+    const w = Math.max(820, Number(st?.width) || 1040);
+    const h = Math.max(580, Number(st?.height) || 700);
+    if (typeof st?.x === "number" && typeof st?.y === "number") {
+      const visible = screen.getAllDisplays().some((d) => {
+        const a = d.workArea;
+        return st.x < a.x + a.width - 80 && st.x + w > a.x + 80 && st.y < a.y + a.height - 80 && st.y + h > a.y + 40;
+      });
+      if (visible) return { width: w, height: h, x: Math.round(st.x), y: Math.round(st.y), maximized: Boolean(st.maximized) };
+    }
+    return { width: w, height: h, maximized: Boolean(st?.maximized) };
+  } catch {
+    return null;
+  }
+}
+
+function saveWindowState(win) {
+  if (!win || win.isDestroyed()) return;
+  try {
+    const p = path.join(app.getPath("userData"), "window_state.json");
+    const maximized = win.isMaximized();
+    const bounds = maximized ? win.getNormalBounds() : win.getBounds();
+    fs.writeFileSync(p, JSON.stringify({ ...bounds, maximized }), "utf8");
+  } catch {}
+}
+
 function createControlWindow() {
   if (controlWindow && !controlWindow.isDestroyed()) {
     controlWindow.show();
@@ -697,21 +768,38 @@ function createControlWindow() {
     return;
   }
 
-  controlWindow = new BrowserWindow({
-    width: 980,
-    height: 700,
+  const savedWin = readWindowState();
+  const winOpts = {
+    width: savedWin?.width || 1040,
+    height: savedWin?.height || 700,
     minWidth: 820,
     minHeight: 580,
     resizable: true,
     autoHideMenuBar: true,
-    title: "Sora — Tu Compañera de Escritorio",
-    backgroundColor: "#0b0e17",
+    title: "Sora",
+    backgroundColor: "#11141b",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
     },
-  });
+  };
+  if (typeof savedWin?.x === "number" && typeof savedWin?.y === "number") {
+    winOpts.x = savedWin.x;
+    winOpts.y = savedWin.y;
+  }
+
+  controlWindow = new BrowserWindow(winOpts);
+  if (savedWin?.maximized) controlWindow.maximize();
+
+  let winSaveTimer = null;
+  const scheduleWinSave = () => {
+    if (winSaveTimer) clearTimeout(winSaveTimer);
+    winSaveTimer = setTimeout(() => saveWindowState(controlWindow), 250);
+  };
+  controlWindow.on("resize", scheduleWinSave);
+  controlWindow.on("move", scheduleWinSave);
+  controlWindow.on("close", () => saveWindowState(controlWindow));
 
   controlWindow.loadFile(path.join(__dirname, "control.html"));
   controlWindow.webContents.on("did-finish-load", async () => {
@@ -824,36 +912,32 @@ app.whenReady().then(() => {
     }
   });
 
-  ipcMain.on("set-ignore-mouse", (_e, ignore) => {
-    if (petWindow && !petWindow.isDestroyed()) {
+  ipcMain.on("set-ignore-mouse", (event, ignore) => {
+    const targetWin = BrowserWindow.fromWebContents(event.sender) || petWindow;
+    if (targetWin && !targetWin.isDestroyed()) {
       const ign = Boolean(ignore);
-      petWindow.setIgnoreMouseEvents(ign, { forward: true });
+      targetWin.setIgnoreMouseEvents(ign, { forward: true });
       if (!ign) {
-        petWindow.focus();
+        targetWin.focus();
       }
     }
   });
 
   // Rastreo suave del cursor en toda la pantalla para que la mirada VTuber/3D siga el puntero con precisión
-  let lastTrackedCursorX = -99999;
-  let lastTrackedCursorY = -99999;
-  let lastTrackedWinX = -99999;
-  let lastTrackedWinY = -99999;
+  const cursorTrackedState = new WeakMap();
   const cursorTrackInterval = setInterval(() => {
     if (!petWindow || petWindow.isDestroyed() || !petWindow.isVisible()) return;
+    const pt = screen.getCursorScreenPoint();
     try {
-      const pt = screen.getCursorScreenPoint();
       const b = petWindow.getBounds();
+      const prev = cursorTrackedState.get(petWindow) || { x: -99999, y: -99999, wx: -99999, wy: -99999 };
       if (
-        Math.abs(pt.x - lastTrackedCursorX) >= 2 ||
-        Math.abs(pt.y - lastTrackedCursorY) >= 2 ||
-        Math.abs(b.x - lastTrackedWinX) >= 2 ||
-        Math.abs(b.y - lastTrackedWinY) >= 2
+        Math.abs(pt.x - prev.x) >= 2 ||
+        Math.abs(pt.y - prev.y) >= 2 ||
+        Math.abs(b.x - prev.wx) >= 2 ||
+        Math.abs(b.y - prev.wy) >= 2
       ) {
-        lastTrackedCursorX = pt.x;
-        lastTrackedCursorY = pt.y;
-        lastTrackedWinX = b.x;
-        lastTrackedWinY = b.y;
+        cursorTrackedState.set(petWindow, { x: pt.x, y: pt.y, wx: b.x, wy: b.y });
         petWindow.webContents.send("cursor-screen-pos", {
           cursorX: pt.x,
           cursorY: pt.y,
@@ -867,13 +951,15 @@ app.whenReady().then(() => {
   }, 33);
   app.on("before-quit", () => clearInterval(cursorTrackInterval));
 
-  ipcMain.on("move-pet-window", (_e, { dx, dy }) => {
-    if (petWindow && !petWindow.isDestroyed()) {
-      if (dropAnimInterval) {
-        clearInterval(dropAnimInterval);
-        dropAnimInterval = null;
+  ipcMain.on("move-pet-window", (event, { dx, dy }) => {
+    const targetWin = BrowserWindow.fromWebContents(event.sender) || petWindow;
+    if (targetWin && !targetWin.isDestroyed()) {
+      const oldInt = petDropIntervals.get(targetWin);
+      if (oldInt) {
+        clearInterval(oldInt);
+        petDropIntervals.delete(targetWin);
       }
-      const [curX, curY] = petWindow.getPosition();
+      const [curX, curY] = targetWin.getPosition();
       const display = screen.getDisplayNearestPoint({ x: curX, y: curY });
       const workArea = display.workArea;
 
@@ -889,25 +975,27 @@ app.whenReady().then(() => {
       // NUNCA descender por debajo de la barra de tareas (targetY <= floorY)
       const targetY = Math.min(floorY, Math.max(minY, curY + dy));
 
-      petWindow.setPosition(Math.round(targetX), Math.round(targetY));
+      targetWin.setPosition(Math.round(targetX), Math.round(targetY));
     }
   });
 
-  ipcMain.on("release-pet-window", () => {
-    if (!petWindow || petWindow.isDestroyed()) return;
-    if (dropAnimInterval) {
-      clearInterval(dropAnimInterval);
-      dropAnimInterval = null;
+  ipcMain.on("release-pet-window", (event) => {
+    const targetWin = BrowserWindow.fromWebContents(event.sender) || petWindow;
+    if (!targetWin || targetWin.isDestroyed()) return;
+    const oldInt = petDropIntervals.get(targetWin);
+    if (oldInt) {
+      clearInterval(oldInt);
+      petDropIntervals.delete(targetWin);
     }
 
-    const [curX, curY] = petWindow.getPosition();
+    const [curX, curY] = targetWin.getPosition();
     const display = screen.getDisplayNearestPoint({ x: curX, y: curY });
     const workArea = display.workArea;
     const floorY = Math.round(workArea.y + workArea.height - PET_HEIGHT - TASKBAR_MARGIN);
 
     // Si ya está apoyada en la barra de tareas, asegurar posición exacta y salir
     if (curY >= floorY) {
-      petWindow.setPosition(curX, floorY);
+      targetWin.setPosition(curX, floorY);
       return;
     }
 
@@ -918,10 +1006,10 @@ app.whenReady().then(() => {
     const bounceCoeff = 0.28;
     let bounces = 0;
 
-    dropAnimInterval = setInterval(() => {
-      if (!petWindow || petWindow.isDestroyed()) {
-        clearInterval(dropAnimInterval);
-        dropAnimInterval = null;
+    const animInt = setInterval(() => {
+      if (!targetWin || targetWin.isDestroyed()) {
+        clearInterval(animInt);
+        petDropIntervals.delete(targetWin);
         return;
       }
 
@@ -933,18 +1021,149 @@ app.whenReady().then(() => {
         if (Math.abs(vy) > 6 && bounces < 2) {
           vy = -vy * bounceCoeff;
           bounces++;
-          petWindow.webContents.send("pet-landed", { impact: Math.min(1.0, Math.abs(vy) / 12) });
+          targetWin.webContents.send("pet-landed", { impact: Math.min(1.0, Math.abs(vy) / 12) });
         } else {
-          clearInterval(dropAnimInterval);
-          dropAnimInterval = null;
-          petWindow.setPosition(curX, floorY);
-          petWindow.webContents.send("pet-landed", { impact: 1.0 });
+          clearInterval(animInt);
+          petDropIntervals.delete(targetWin);
+          targetWin.setPosition(curX, floorY);
+          targetWin.webContents.send("pet-landed", { impact: 1.0 });
           return;
         }
       }
-      petWindow.setPosition(curX, Math.round(y));
+      targetWin.setPosition(curX, Math.round(y));
     }, 16);
+    petDropIntervals.set(targetWin, animInt);
   });
+
+  // MODO SALA DESACTIVADO POR EL MOMENTO (RESERVADO A FUTURO)
+  /*
+  ipcMain.on("pet-speak-done", (_e, data = {}) => {
+    const token = String(data?.token || "");
+    const resolver = pendingSpeakResolvers.get(token);
+    if (resolver) {
+      pendingSpeakResolvers.delete(token);
+      resolver();
+    }
+  });
+
+  ipcMain.handle("room-open-pets", async (event, members = []) => {
+    if (!isAllowedIpcSender(event)) return { ok: false, error: "Remitente IPC no autorizado." };
+    const cleanMembers = Array.isArray(members) ? members.slice(0, 3) : [];
+    if (cleanMembers.length < 2) return { ok: false, error: "Se requieren al menos 2 Soras." };
+
+    const keepIds = new Set(cleanMembers.slice(1).map((m) => String(m.id)));
+    for (const [sid, win] of extraPetWindows.entries()) {
+      if (!keepIds.has(sid)) {
+        try {
+          if (win && !win.isDestroyed()) win.close();
+        } catch {}
+        extraPetWindows.delete(sid);
+      }
+    }
+
+    petAllowedVisible = true;
+    const { workArea } = screen.getPrimaryDisplay();
+    const floorY = Math.round(workArea.y + workArea.height - PET_HEIGHT - TASKBAR_MARGIN);
+    const stepX = Math.round(PET_WIDTH * 0.68);
+    const rightX = Math.round(workArea.x + workArea.width - PET_WIDTH - 16);
+
+    const first = cleanMembers[0];
+    primaryPetSoraId = String(first.id);
+    if (petWindow && !petWindow.isDestroyed()) {
+      petWindow.setPosition(rightX, floorY);
+      petWindow.showInactive();
+      const firstStyle = { vrmPath: first.vrm_path || first.vrmPath || "", soraName: first.name || "Sora" };
+      currentStyle = { ...(currentStyle || {}), ...firstStyle };
+      petWindow.webContents.send("pet-style-updated", firstStyle);
+    }
+
+    for (let i = 1; i < cleanMembers.length; i++) {
+      const m = cleanMembers[i];
+      const sid = String(m.id);
+      const posX = Math.max(workArea.x, rightX - i * stepX);
+      let win = extraPetWindows.get(sid);
+      const mStyle = { vrmPath: m.vrm_path || m.vrmPath || "", soraName: m.name || "Sora" };
+
+      if (!win || win.isDestroyed()) {
+        win = new BrowserWindow({
+          width: PET_WIDTH,
+          height: PET_HEIGHT,
+          x: posX,
+          y: floorY,
+          show: true,
+          transparent: true,
+          frame: false,
+          alwaysOnTop: true,
+          skipTaskbar: true,
+          resizable: false,
+          hasShadow: false,
+          focusable: true,
+          webPreferences: {
+            preload: path.join(__dirname, "preload.js"),
+            contextIsolation: true,
+            nodeIntegration: false,
+          },
+        });
+        win.setAlwaysOnTop(true, "floating");
+        win.setIgnoreMouseEvents(true, { forward: true });
+        win.loadFile(path.join(__dirname, "index.html"), {
+          query: { soraId: sid, primary: "0", soraName: m.name || "Sora" },
+        });
+        win.webContents.once("did-finish-load", () => {
+          if (win && !win.isDestroyed()) {
+            win.webContents.send("pet-style-updated", mStyle);
+          }
+        });
+        win.on("closed", () => {
+          if (extraPetWindows.get(sid) === win) extraPetWindows.delete(sid);
+        });
+        extraPetWindows.set(sid, win);
+      } else {
+        win.setPosition(posX, floorY);
+        win.showInactive();
+        win.webContents.send("pet-style-updated", mStyle);
+      }
+    }
+    return { ok: true, count: cleanMembers.length };
+  });
+
+  ipcMain.handle("room-close-pets", (event) => {
+    if (!isAllowedIpcSender(event)) return { ok: false };
+    closeExtraPetWindows();
+    return { ok: true };
+  });
+
+  ipcMain.handle("room-dispatch-turn", async (event, turn = {}) => {
+    if (!isAllowedIpcSender(event)) return { ok: false };
+    const sid = String(turn.sora_id || turn.soraId || "");
+    const targetWin = sid && extraPetWindows.has(sid) ? extraPetWindows.get(sid) : petWindow;
+    if (!targetWin || targetWin.isDestroyed()) return { ok: false };
+
+    const token = `spk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const waitPromise = new Promise((resolve) => {
+      const t = setTimeout(() => {
+        pendingSpeakResolvers.delete(token);
+        resolve();
+      }, 15000);
+      pendingSpeakResolvers.set(token, () => {
+        clearTimeout(t);
+        resolve();
+      });
+    });
+
+    targetWin.showInactive();
+    targetWin.webContents.send("ws-send", {
+      accion: "sora_room_speak",
+      turnToken: token,
+      visualState: turn.visual_state || turn.visualState || "hablando",
+      texto: turn.text || turn.texto || "",
+      audioBase64: turn.audio_base64 || turn.audioBase64 || "",
+      soraName: turn.sora_name || turn.soraName || "",
+    });
+    await waitPromise;
+    return { ok: true };
+  });
+  */
 
   ipcMain.on("set-pet-visible", (_e, visible) => {
     petAllowedVisible = Boolean(visible);
@@ -997,10 +1216,11 @@ app.whenReady().then(() => {
 
   ipcMain.handle("pick-vrm-model", async () => {
     const res = await dialog.showOpenDialog(controlWindow, {
-      title: "Selecciona un modelo 3D (.vrm/.glb/.fbx/.blend), Live2D (.model3.json) o 2D (.png/.webp/.gif)",
+      title: "Selecciona un modelo 3D (.vrm/.pmx/.pmd/.glb/.gltf/.fbx/.dae/.obj/.blend), Live2D (.model3.json) o 2D",
       filters: [
-        { name: "Todos los Avatares", extensions: ["vrm", "glb", "fbx", "blend", "png", "webp", "gif", "jpg", "json"] },
-        { name: "Modelos 3D (VRM / GLB / FBX / Blender)", extensions: ["vrm", "glb", "fbx", "blend"] },
+        { name: "Todos los Avatares", extensions: ["vrm", "pmx", "pmd", "glb", "gltf", "fbx", "dae", "obj", "blend", "png", "webp", "gif", "jpg", "json"] },
+        { name: "Modelos 3D (VRM / PMX / PMD / GLB / GLTF / FBX / DAE / OBJ / Blender)", extensions: ["vrm", "pmx", "pmd", "glb", "gltf", "fbx", "dae", "obj", "blend"] },
+        { name: "Modelos MMD (PMX / PMD)", extensions: ["pmx", "pmd"] },
         { name: "Modelo Live2D (.model3.json)", extensions: ["json"] },
         { name: "Avatar 2D / PNGTuber", extensions: ["png", "webp", "gif", "jpg", "json"] },
       ],
@@ -1079,15 +1299,15 @@ app.whenReady().then(() => {
 
       const found = scanVrmFiles(destDir);
       if (!found.length) {
-        return { ok: false, error: "No se encontró un modelo (.model3.json, .vrm, .fbx, .glb, avatar2d.json o imagen 2D) dentro del .zip." };
+        return { ok: false, error: "No se encontró un modelo (.vrm, .pmx, .pmd, .glb, .gltf, .fbx, .dae, .obj, .model3.json o 2D) dentro del .zip." };
       }
       const preferred = selectPreferredAvatar(found);
       return { ok: true, path: preferred.path, kind: preferred.kind, name: preferred.name, count: found.length };
     }
 
-    // Modo carpeta (Live2D, Unity o Pack 2D)
+    // Modo carpeta (Live2D, MMD, Unity o Pack 2D)
     const res = await dialog.showOpenDialog(controlWindow, {
-      title: "Selecciona la carpeta del modelo (Live2D con .model3.json, 3D o Pack 2D)",
+      title: "Selecciona la carpeta del modelo (VRM, MMD PMX/PMD, FBX, Live2D o 2D)",
       properties: ["openDirectory"],
     });
     if (res.canceled || !res.filePaths.length) return { canceled: true };
@@ -1099,7 +1319,7 @@ app.whenReady().then(() => {
     }
     const found = scanVrmFiles(destDir);
     if (!found.length) {
-      return { ok: false, error: "La carpeta seleccionada no contiene un modelo compatible (.model3.json, .vrm, .fbx, .glb o sprites 2D)." };
+      return { ok: false, error: "La carpeta seleccionada no contiene un modelo compatible (.vrm, .pmx, .pmd, .glb, .fbx, .dae, .obj, .model3.json o sprites 2D)." };
     }
     const preferred = selectPreferredAvatar(found);
     return { ok: true, path: preferred.path, kind: preferred.kind, name: preferred.name, count: found.length };
@@ -1139,13 +1359,26 @@ app.whenReady().then(() => {
       }
     }
 
-    const textureFiles = findFilesByExt(searchRoot, [".png", ".jpg", ".jpeg", ".webp", ".tga"], 6);
+    const textureFiles = findFilesByExt(
+      searchRoot,
+      [".png", ".jpg", ".jpeg", ".webp", ".tga", ".bmp", ".gif", ".tif", ".tiff", ".dds", ".spa", ".sph"],
+      6
+    );
     const textureMap = {};
+    const textureRelMap = {};
     const guidToTexUrl = {};
     for (const tf of textureFiles) {
       const base = path.basename(tf).toLowerCase();
+      const relFromModel = path.relative(modelDir, tf).replace(/\\/g, "/").toLowerCase();
+      const relFromRoot = path.relative(searchRoot, tf).replace(/\\/g, "/").toLowerCase();
       const url = pathToFileURL(tf).href;
       if (!textureMap[base]) textureMap[base] = url;
+      if (relFromModel && !relFromModel.startsWith("..") && !textureRelMap[relFromModel]) {
+        textureRelMap[relFromModel] = url;
+      }
+      if (relFromRoot && !relFromRoot.startsWith("..") && !textureRelMap[relFromRoot]) {
+        textureRelMap[relFromRoot] = url;
+      }
       const metaPath = `${tf}.meta`;
       if (fs.existsSync(metaPath)) {
         try {
@@ -1153,6 +1386,17 @@ app.whenReady().then(() => {
           const m = metaTxt.match(/^guid:\s*([a-f0-9]+)/mi);
           if (m) guidToTexUrl[m[1].toLowerCase()] = url;
         } catch {}
+      }
+    }
+
+    let mtlUrl = null;
+    if (path.extname(resolvedFilePath).toLowerCase() === ".obj") {
+      const sameStemMtl = resolvedFilePath.replace(/\.obj$/i, ".mtl");
+      if (fs.existsSync(sameStemMtl)) {
+        mtlUrl = pathToFileURL(sameStemMtl).href;
+      } else {
+        const mtls = findFilesByExt(modelDir, [".mtl"], 2);
+        if (mtls.length) mtlUrl = pathToFileURL(mtls[0]).href;
       }
     }
 
@@ -1184,6 +1428,8 @@ app.whenReady().then(() => {
       url: pathToFileURL(resolvedFilePath).href,
       ext: path.extname(resolvedFilePath).toLowerCase(),
       textureMap,
+      textureRelMap,
+      mtlUrl,
       materialMap,
       facePresets,
     };
@@ -1521,6 +1767,11 @@ app.whenReady().then(() => {
       petWindow.webContents.send("pet-style-updated", { themeTokens });
     }
     return { ok: true };
+  });
+
+  ipcMain.on("set-window-theme", (event, mode) => {
+    if (!isAllowedIpcSender(event)) return;
+    nativeTheme.themeSource = mode === "light" ? "light" : "dark";
   });
 
   ipcMain.handle("hub-status", async () => {

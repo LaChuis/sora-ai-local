@@ -36,6 +36,8 @@ from brain.persona_exporter import (
 )
 from brain.personality_catalog import ARCHETYPE_CARDS, get_catalog_payload
 from brain.sora_prompt_assembler import TAG_TO_VISUAL_STATE, assemble_sora_messages, strip_emotion_tag
+# MODO SALA DESACTIVADO POR EL MOMENTO (RESERVADO A FUTURO)
+# from brain.sora_room import SoraRoomEngine
 from config import PIPER_MODELS_DIR, PROJECT_ROOT
 from core.feature_flags import FeatureFlagRegistry
 from core.settings import load_or_create_settings
@@ -56,7 +58,7 @@ def _list_bundled_vrms() -> list[dict[str, str]]:
         return []
     out: list[dict[str, str]] = []
     seen: set[str] = set()
-    for pattern in ("*.vrm", "*.model3.json", "*.glb", "*.fbx"):
+    for pattern in ("*.vrm", "*.pmx", "*.pmd", "*.model3.json", "*.glb", "*.gltf", "*.fbx", "*.dae", "*.obj"):
         for p in sorted(avatars_dir.rglob(pattern)):
             s = str(p)
             if s not in seen:
@@ -129,6 +131,16 @@ def create_sora_api_app(
     def _global_fish_key() -> str:
         settings = load_or_create_settings(PROJECT_ROOT, PROJECT_ROOT / "backend")
         return str(settings.get("tts", {}).get("fish_api_key") or tts.cfg.fish_api_key or "").strip()
+
+    # MODO SALA DESACTIVADO POR EL MOMENTO (RESERVADO A FUTURO)
+    # room_engine = SoraRoomEngine(
+    #     store,
+    #     tts,
+    #     ollama_base_url=ollama_base_url,
+    #     ollama_model=ollama_model,
+    #     num_ctx=num_ctx,
+    #     fish_key_getter=_global_fish_key,
+    # )
 
     async def get_flags(_request: Request) -> JSONResponse:
         return JSONResponse(flags.as_dict())
@@ -811,12 +823,89 @@ def create_sora_api_app(
             }
         )
 
+    # MODO SALA DESACTIVADO POR EL MOMENTO (RESERVADO A FUTURO)
+    # async def room_state_endpoint(_request: Request) -> JSONResponse:
+    #     blocked = require_flag_response("sections", "modo_sala", flags_path=system_flags_path)
+    #     if blocked is not None:
+    #         return blocked
+    #     return JSONResponse({"ok": True, "room": room_engine.get_state()})
+    #
+    # async def room_open_endpoint(request: Request) -> JSONResponse:
+    #     blocked = require_flag_response("sections", "modo_sala", flags_path=system_flags_path)
+    #     if blocked is not None:
+    #         return blocked
+    #     try:
+    #         body = await request.json()
+    #     except Exception:
+    #         return JSONResponse({"error": "JSON inválido"}, status_code=400)
+    #     sora_ids = list(body.get("sora_ids") or []) if isinstance(body, dict) else []
+    #     try:
+    #         state = room_engine.open_room(
+    #             sora_ids,
+    #             list_installed_voices(PIPER_MODELS_DIR),
+    #             kokoro_installed=_check_kokoro_installed(),
+    #             fish_api_key_configured=bool(_global_fish_key()),
+    #         )
+    #         return JSONResponse({"ok": True, "room": state})
+    #     except ValueError as exc:
+    #         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    #     except KeyError as exc:
+    #         return JSONResponse({"ok": False, "error": str(exc)}, status_code=404)
+    #
+    # async def room_close_endpoint(_request: Request) -> JSONResponse:
+    #     blocked = require_flag_response("sections", "modo_sala", flags_path=system_flags_path)
+    #     if blocked is not None:
+    #         return blocked
+    #     return JSONResponse({"ok": True, "room": room_engine.close_room()})
+    #
+    # async def room_chat_endpoint(request: Request) -> JSONResponse:
+    #     blocked = require_flag_response("sections", "modo_sala", flags_path=system_flags_path)
+    #     if blocked is not None:
+    #         return blocked
+    #     try:
+    #         body = await request.json()
+    #     except Exception:
+    #         return JSONResponse({"error": "JSON inválido"}, status_code=400)
+    #     try:
+    #         turns = await room_engine.handle_user_chat(
+    #             str(body.get("text") or ""),
+    #             target_sora_id=str(body.get("target_sora_id") or ""),
+    #             max_replies=int(body.get("max_replies", 1)),
+    #             skip_audio=bool(body.get("skip_audio", False)),
+    #         )
+    #         return JSONResponse({"ok": True, "turns": turns, "room": room_engine.get_state()})
+    #     except ValueError as exc:
+    #         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    #
+    # async def room_converse_endpoint(request: Request) -> JSONResponse:
+    #     blocked = require_flag_response("sections", "modo_sala", flags_path=system_flags_path)
+    #     if blocked is not None:
+    #         return blocked
+    #     try:
+    #         body = await request.json()
+    #     except Exception:
+    #         body = {}
+    #     try:
+    #         turns = await room_engine.converse_between_soras(
+    #             topic=str(body.get("topic") or "") if isinstance(body, dict) else "",
+    #             turns_count=int(body.get("turns", 2)) if isinstance(body, dict) else 2,
+    #             skip_audio=bool(body.get("skip_audio", False)) if isinstance(body, dict) else False,
+    #         )
+    #         return JSONResponse({"ok": True, "turns": turns, "room": room_engine.get_state()})
+    #     except ValueError as exc:
+    #         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+
     routes = [
         Route("/system/flags", read_system_flags_endpoint, methods=["GET"]),
         Route("/system/flags", update_system_flags_endpoint, methods=["PUT"]),
         Route("/games/scores", get_game_scores_endpoint, methods=["GET"]),
         Route("/games/{game_id}/score", record_game_score_endpoint, methods=["POST"]),
         Route("/soras/{id}/game-react", game_react_endpoint, methods=["POST"]),
+        # Route("/room", room_state_endpoint, methods=["GET"]),
+        # Route("/room/open", room_open_endpoint, methods=["POST"]),
+        # Route("/room/close", room_close_endpoint, methods=["POST"]),
+        # Route("/room/chat", room_chat_endpoint, methods=["POST"]),
+        # Route("/room/converse", room_converse_endpoint, methods=["POST"]),
         Route("/soras/flags", get_flags, methods=["GET"]),
         Route("/soras/catalog", get_catalog, methods=["GET"]),
         Route("/soras/preview-voice", preview_voice, methods=["POST"]),

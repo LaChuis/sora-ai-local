@@ -566,6 +566,106 @@ class TestSoraLifecycle(unittest.TestCase):
             self.assertEqual(len(rvc_calls), 1)
             self.assertTrue(len(fb_res.json()["audio_base64"]) > 20)
 
+    # MODO SALA DESACTIVADO POR EL MOMENTO (RESERVADO A FUTURO)
+    # def test_9_multi_sora_room_distinct_voices_converse_and_flag(self) -> None:
+    #     flags_file = self.user_data / "feature_flags_room.json"
+    #     # Crear 3 Soras con EXACTAMENTE la misma voz configurada para probar asignación distinta
+    #     s1 = self.store.create_sora(
+    #         name="Miku",
+    #         user_nickname="Leo",
+    #         archetype_card="burlona",
+    #         source_vrm_path=str(self.src_vrm),
+    #         voice_provider="piper",
+    #         voice_id="es_MX-claude-high|0",
+    #         fallback_voice_provider="piper",
+    #         fallback_voice_id="es_MX-claude-high|0",
+    #     )
+    #     s2 = self.store.create_sora(
+    #         name="Akane",
+    #         user_nickname="Leo",
+    #         archetype_card="tsundere",
+    #         source_vrm_path=str(self.src_vrm),
+    #         voice_provider="piper",
+    #         voice_id="es_MX-claude-high|0",
+    #         fallback_voice_provider="piper",
+    #         fallback_voice_id="es_MX-claude-high|0",
+    #     )
+    #     s3 = self.store.create_sora(
+    #         name="Roxy",
+    #         user_nickname="Leo",
+    #         archetype_card="timida",
+    #         source_vrm_path=str(self.src_vrm),
+    #         voice_provider="piper",
+    #         voice_id="es_MX-claude-high|0",
+    #         fallback_voice_provider="piper",
+    #         fallback_voice_id="es_MX-claude-high|0",
+    #     )
+    #
+    #     app = create_sora_api_app(self.store, self.tts, system_flags_path=flags_file)
+    #     client = TestClient(app)
+    #
+    #     opened = client.post("/room/open", json={"sora_ids": [s1["id"], s2["id"], s3["id"]]})
+    #     self.assertEqual(opened.status_code, 200)
+    #     members = opened.json()["room"]["members"]
+    #     self.assertEqual(len(members), 3)
+    #
+    #     # Todas las voces asignadas (principal y respaldo offline) deben ser distintas entre sí
+    #     pri_voices = {(m["voice"]["voice_provider"], m["voice"]["voice_id"]) for m in members}
+    #     off_voices = {(m["voice"]["fallback_voice_provider"], m["voice"]["fallback_voice_id"]) for m in members}
+    #     self.assertEqual(len(pri_voices), 3)
+    #     self.assertEqual(len(off_voices), 3)
+    #
+    #     with patch.object(self.tts, "_build_ephemeral_driver", side_effect=lambda prov, vid, fish_api_key="": _FakeDriver(prov)):
+    #         chat_res = client.post(
+    #             "/room/chat",
+    #             json={"text": "Hola Akane, ¿qué opinas?", "max_replies": 1},
+    #         )
+    #         self.assertEqual(chat_res.status_code, 200)
+    #         turns = chat_res.json()["turns"]
+    #         self.assertEqual(len(turns), 2)
+    #         self.assertEqual(turns[0]["sora_name"], "Akane")
+    #         self.assertNotEqual(turns[0]["sora_id"], turns[1]["sora_id"])
+    #         self.assertNotEqual(
+    #             (turns[0]["voice_provider"], turns[0]["voice_id"]),
+    #             (turns[1]["voice_provider"], turns[1]["voice_id"]),
+    #         )
+    #         self.assertTrue(len(turns[0]["audio_base64"]) > 20)
+    #         self.assertTrue(len(turns[1]["audio_base64"]) > 20)
+    #
+    #         conv_res = client.post("/room/converse", json={"topic": "videojuegos", "turns": 3})
+    #         self.assertEqual(conv_res.status_code, 200)
+    #         conv_turns = conv_res.json()["turns"]
+    #         self.assertEqual(len(conv_turns), 3)
+    #
+    #     # Feature flag modo_sala apagada bloquea endpoints de sala con 403
+    #     client.put("/system/flags", json={"sections": {"modo_sala": False}})
+    #     blocked = client.post("/room/open", json={"sora_ids": [s1["id"], s2["id"]]})
+    #     self.assertEqual(blocked.status_code, 403)
+    #     self.assertEqual(blocked.json()["code"], "FEATURE_DISABLED")
+
+    def test_10_pmx_pmd_and_multi_3d_formats_supported(self) -> None:
+        pack_dir = self.user_data / "mmd_miku"
+        (pack_dir / "tex").mkdir(parents=True, exist_ok=True)
+        (pack_dir / "tex" / "body.bmp").write_bytes(b"BM_fake")
+        for idx, ext in enumerate([".pmx", ".pmd", ".gltf", ".dae", ".obj"]):
+            src = pack_dir / f"model_{idx}{ext}"
+            src.write_bytes(b"PMX \x00\x00\x80?")
+            created = self.store.create_sora(
+                name=f"Miku{idx}",
+                user_nickname="Leo",
+                archetype_card="burlona",
+                source_vrm_path=str(src),
+                voice_provider="piper",
+                voice_id="es_MX-claude-high|0",
+                fallback_voice_provider="piper",
+                fallback_voice_id="es_MX-claude-high|0",
+            )
+            copied = Path(created["vrm_path"])
+            self.assertTrue(copied.is_file())
+            self.assertEqual(copied.suffix.lower(), ext)
+            # Verifica que la subcarpeta de texturas se preservó junto al modelo
+            self.assertTrue((copied.parent / "tex" / "body.bmp").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()
