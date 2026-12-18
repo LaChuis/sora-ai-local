@@ -90,6 +90,7 @@ asistente/
 │   ├── brain/                # Router cognitivo y clientes de Ollama
 │   ├── audio/                # Reconocimiento (Whisper) y voz (Piper TTS)
 │   ├── memory/               # Perfil, recuerdos SQLite (FTS5) y recordatorios/Pomodoro
+│   ├── integrations/         # Capa de integraciones (teclas multimedia; Spotify tras flag)
 │   ├── tools/                # FastRouter, herramientas locales y confirmación humana
 │   ├── server/               # Servidor WebSocket (ws://127.0.0.1:8765)
 │   └── tests/                # Pruebas automatizadas del backend

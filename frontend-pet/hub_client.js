@@ -798,6 +798,7 @@ const ALLOWED_UPDATE_HOSTS = new Set([
   "release-assets.githubusercontent.com",
   "fish.audio",
   "docs.fish.audio",
+  "accounts.spotify.com",
 ]);
 
 function validateExternalUpdateUrl(rawUrl) {

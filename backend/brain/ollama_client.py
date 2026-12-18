@@ -72,6 +72,7 @@ class OllamaClient:
         system_prompt_provider: SystemPromptProvider | None = None,
         tool_schema_provider: Callable[[list[str] | None], list[dict[str, Any]]] | None = None,
         sora_messages_provider: Callable[[str], tuple[list[dict[str, str]], dict[str, Any]] | None] | None = None,
+        extra_tool_hint: str = "",
     ) -> None:
         self.cfg = cfg
         self._tools = tools or []
@@ -79,6 +80,10 @@ class OllamaClient:
         self._system_prompt_provider = system_prompt_provider
         self._tool_schema_provider = tool_schema_provider
         self._sora_messages_provider = sora_messages_provider
+        pattern = _TOOL_HINT_RE.pattern
+        if extra_tool_hint:
+            pattern = f"{pattern}|(?:{extra_tool_hint})"
+        self._tool_hint_re = re.compile(pattern, re.IGNORECASE)
         self._history: list[dict[str, Any]] = []
         self._client = httpx.AsyncClient(
             base_url=cfg.base_url,
@@ -131,7 +136,7 @@ class OllamaClient:
         return self.cfg.system_prompt
 
     def needs_tools(self, user_text: str) -> bool:
-        return bool(self._tools and self._tool_executor and _TOOL_HINT_RE.search(user_text))
+        return bool(self._tools and self._tool_executor and self._tool_hint_re.search(user_text))
 
     def _resolve_tools(self, tool_domains: list[str] | None = None) -> list[dict[str, Any]]:
         if self._tool_schema_provider is not None:

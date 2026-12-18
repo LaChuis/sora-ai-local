@@ -16,7 +16,7 @@ import httpx
 import uvicorn
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import HTMLResponse, JSONResponse
 from starlette.routing import Route
 
 from audio.hf_voices import list_installed_voices
@@ -41,6 +41,7 @@ from brain.sora_prompt_assembler import TAG_TO_VISUAL_STATE, assemble_sora_messa
 from config import PIPER_MODELS_DIR, PROJECT_ROOT
 from core.feature_flags import FeatureFlagRegistry
 from core.settings import load_or_create_settings
+from integrations.inbound import InboundError
 from memory.sora_store import ImmutableSoraError, SoraStore
 from server.feature_flags import (
     FLAGS_PATH,
@@ -48,6 +49,8 @@ from server.feature_flags import (
     require_flag_response,
     update_system_flags,
 )
+from server.local_auth import check_local_token, token_matches
+from server.remote_page import render_remote_page
 
 logger = logging.getLogger(__name__)
 
@@ -125,10 +128,20 @@ def create_sora_api_app(
     system_flags_path: Path = FLAGS_PATH,
     on_activate: Callable[[str], Awaitable[None]] | None = None,
     on_deleted: Callable[[str], Awaitable[None]] | None = None,
+    integration_registry: Any = None,
+    local_api_token: str | None = None,
 ) -> Starlette:
     flags = feature_flags or FeatureFlagRegistry()
 
     def _global_fish_key() -> str:
+        try:
+            from integrations.secrets import SecretStore
+
+            secret = SecretStore().get("tts:fish_api_key")
+            if secret:
+                return secret
+        except Exception:  # noqa: BLE001
+            pass
         settings = load_or_create_settings(PROJECT_ROOT, PROJECT_ROOT / "backend")
         return str(settings.get("tts", {}).get("fish_api_key") or tts.cfg.fish_api_key or "").strip()
 
@@ -895,7 +908,185 @@ def create_sora_api_app(
     #     except ValueError as exc:
     #         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
 
+    async def _guard_integrations(request: Request, *, require_token: bool = True) -> JSONResponse | None:
+        blocked = require_flag_response("sections", "integraciones", flags_path=system_flags_path)
+        if blocked is not None:
+            return blocked
+        if integration_registry is None:
+            return JSONResponse(
+                {"ok": False, "error": "Integraciones no disponibles.", "code": "NOT_AVAILABLE"},
+                status_code=503,
+            )
+        if require_token:
+            auth_blocked = check_local_token(request, local_api_token)
+            if auth_blocked is not None:
+                return auth_blocked
+        return None
+
+    async def list_integrations_endpoint(request: Request) -> JSONResponse:
+        blocked = await _guard_integrations(request)
+        if blocked is not None:
+            return blocked
+        return JSONResponse({"ok": True, "integraciones": integration_registry.estado()})
+
+    async def update_integration_config_endpoint(request: Request) -> JSONResponse:
+        blocked = await _guard_integrations(request)
+        if blocked is not None:
+            return blocked
+        integration_id = str(request.path_params.get("id") or "").strip()
+        try:
+            body = await request.json()
+        except Exception:
+            return JSONResponse({"ok": False, "error": "JSON inválido"}, status_code=400)
+        if not isinstance(body, dict):
+            return JSONResponse({"ok": False, "error": "Cuerpo inválido"}, status_code=400)
+        habilitado = body.get("habilitado") if "habilitado" in body else None
+        if habilitado is not None and not isinstance(habilitado, bool):
+            return JSONResponse({"ok": False, "error": "habilitado debe ser booleano"}, status_code=400)
+        ajustes = body.get("ajustes")
+        if ajustes is not None and not isinstance(ajustes, dict):
+            return JSONResponse({"ok": False, "error": "ajustes debe ser un objeto"}, status_code=400)
+        try:
+            integration_registry.update_config(integration_id, habilitado=habilitado, ajustes=ajustes)
+        except KeyError:
+            return JSONResponse({"ok": False, "error": "Integración no encontrada"}, status_code=404)
+        estado = next((e for e in integration_registry.estado() if e.get("id") == integration_id), None)
+        return JSONResponse({"ok": True, "integracion": estado})
+
+    async def test_integration_endpoint(request: Request) -> JSONResponse:
+        blocked = await _guard_integrations(request)
+        if blocked is not None:
+            return blocked
+        integration_id = str(request.path_params.get("id") or "").strip()
+        result = await integration_registry.test_integration(integration_id)
+        if result is None:
+            return JSONResponse({"ok": False, "error": "Integración no encontrada"}, status_code=404)
+        return JSONResponse({"ok": bool(result.get("ok", False)), "resultado": result})
+
+    async def integration_auth_start_endpoint(request: Request) -> JSONResponse:
+        blocked = await _guard_integrations(request)
+        if blocked is not None:
+            return blocked
+        integration_id = str(request.path_params.get("id") or "").strip()
+        result = await integration_registry.start_auth(integration_id)
+        if result is None:
+            return JSONResponse({"ok": False, "error": "Integración no encontrada"}, status_code=404)
+        return JSONResponse(result, status_code=200 if result.get("ok", True) else 400)
+
+    async def integration_auth_callback_endpoint(request: Request) -> JSONResponse:
+        # El navegador vuelve del proveedor OAuth sin cabecera de token; la integración valida "state".
+        blocked = await _guard_integrations(request, require_token=False)
+        if blocked is not None:
+            return blocked
+        integration_id = str(request.path_params.get("id") or "").strip()
+        params = {str(k): str(v) for k, v in request.query_params.items()}
+        result = await integration_registry.handle_auth_callback(integration_id, params)
+        if result is None:
+            return JSONResponse({"ok": False, "error": "Integración no encontrada"}, status_code=404)
+        return JSONResponse(result, status_code=200 if result.get("ok", True) else 400)
+
+    async def delete_integration_credentials_endpoint(request: Request) -> JSONResponse:
+        blocked = await _guard_integrations(request)
+        if blocked is not None:
+            return blocked
+        integration_id = str(request.path_params.get("id") or "").strip()
+        removed = await integration_registry.delete_credentials(integration_id)
+        if removed is None:
+            return JSONResponse({"ok": False, "error": "Integración no encontrada"}, status_code=404)
+        return JSONResponse({"ok": True, "secretos_eliminados": removed})
+
+    async def post_integration_command_endpoint(request: Request) -> JSONResponse:
+        blocked = await _guard_integrations(request)
+        if blocked is not None:
+            return blocked
+        try:
+            body = await request.json()
+        except Exception:
+            return JSONResponse({"ok": False, "error": "JSON inválido"}, status_code=400)
+        if not isinstance(body, dict):
+            return JSONResponse({"ok": False, "error": "Cuerpo inválido"}, status_code=400)
+        texto = str(body.get("texto") or "").strip()
+        if not texto:
+            return JSONResponse({"ok": False, "error": "texto requerido"}, status_code=400)
+        origen = str(body.get("origen") or "externo")
+        hablar = bool(body.get("hablar", True))
+        try:
+            reply = await integration_registry.submit_inbound(texto, origen=origen, hablar=hablar)
+        except InboundError as exc:
+            return JSONResponse({"ok": False, "error": str(exc)}, status_code=503)
+        except Exception as exc:  # noqa: BLE001
+            return JSONResponse({"ok": False, "error": f"Error procesando solicitud: {exc}"}, status_code=500)
+        return JSONResponse({"ok": True, "respuesta": reply})
+
+    def _alexa_error_response(text: str, status_code: int) -> JSONResponse:
+        return JSONResponse(
+            {
+                "version": "1.0",
+                "response": {
+                    "outputSpeech": {"type": "PlainText", "text": text},
+                    "shouldEndSession": True,
+                },
+            },
+            status_code=status_code,
+        )
+
+    async def alexa_utterance_endpoint(request: Request) -> JSONResponse:
+        blocked = require_flag_response("integrations", "alexa", flags_path=system_flags_path)
+        if blocked is not None:
+            return blocked
+        if integration_registry is None:
+            return _alexa_error_response("El puente de Alexa no está disponible.", 503)
+        token = request.headers.get("x-sora-token") or str(request.query_params.get("token") or "")
+        if not token_matches(local_api_token, token):
+            return _alexa_error_response("Token requerido.", 401)
+        try:
+            body = await request.json()
+        except Exception:
+            return _alexa_error_response("Solicitud inválida.", 400)
+        if not isinstance(body, dict):
+            return _alexa_error_response("Solicitud inválida.", 400)
+        integ = integration_registry.get("alexa")
+        handler_fn = getattr(integ, "handle_request", None) if integ is not None else None
+        if not callable(handler_fn):
+            return _alexa_error_response("El puente de Alexa no está activo.", 503)
+        try:
+            response = await handler_fn(body)
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("Error procesando solicitud de Alexa")
+            return _alexa_error_response(f"Ocurrió un error procesando la solicitud: {exc}", 500)
+        if not isinstance(response, dict):
+            return _alexa_error_response("Respuesta inválida del puente de Alexa.", 500)
+        return JSONResponse(response)
+
+    async def integration_remote_page_endpoint(request: Request) -> JSONResponse | HTMLResponse:
+        # Página para navegador/móvil: el token llega por query porque una navegación no envía cabeceras.
+        blocked = require_flag_response("sections", "integraciones", flags_path=system_flags_path)
+        if blocked is not None:
+            return blocked
+        if integration_registry is None:
+            return JSONResponse(
+                {"ok": False, "error": "Integraciones no disponibles.", "code": "NOT_AVAILABLE"},
+                status_code=503,
+            )
+        token = str(request.query_params.get("token") or "")
+        if not token_matches(local_api_token, token):
+            return HTMLResponse(
+                "<html><body style='font-family:sans-serif;padding:32px'><h2>Sora Remoto</h2>"
+                "<p>Token inválido. Abre esta página con ?token=TU_TOKEN_LOCAL.</p></body></html>",
+                status_code=401,
+            )
+        return HTMLResponse(render_remote_page(token))
+
     routes = [
+        Route("/integrations", list_integrations_endpoint, methods=["GET"]),
+        Route("/integrations/alexa/utterance", alexa_utterance_endpoint, methods=["POST"]),
+        Route("/integrations/remote", integration_remote_page_endpoint, methods=["GET"]),
+        Route("/integrations/commands", post_integration_command_endpoint, methods=["POST"]),
+        Route("/integrations/{id}/config", update_integration_config_endpoint, methods=["PUT"]),
+        Route("/integrations/{id}/test", test_integration_endpoint, methods=["POST"]),
+        Route("/integrations/{id}/auth/start", integration_auth_start_endpoint, methods=["POST"]),
+        Route("/integrations/{id}/auth/callback", integration_auth_callback_endpoint, methods=["GET"]),
+        Route("/integrations/{id}/credentials", delete_integration_credentials_endpoint, methods=["DELETE"]),
         Route("/system/flags", read_system_flags_endpoint, methods=["GET"]),
         Route("/system/flags", update_system_flags_endpoint, methods=["PUT"]),
         Route("/games/scores", get_game_scores_endpoint, methods=["GET"]),

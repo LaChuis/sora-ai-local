@@ -1744,7 +1744,11 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
           Sora Hub
         </button>
-        <button type="button" class="tab-btn" data-tab="tab-system" data-flag="sections.ajustes_logs" title="Ajustes & Logs (Ctrl+8)">
+        <button type="button" class="tab-btn" data-tab="tab-integrations" data-flag="sections.integraciones" title="Integraciones (Ctrl+8)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2V9M9 21H5a2 2 0 0 1-2-2V9m0 0h18"/></svg>
+          Integraciones
+        </button>
+        <button type="button" class="tab-btn" data-tab="tab-system" data-flag="sections.ajustes_logs" title="Ajustes & Logs (Ctrl+9)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           Ajustes &amp; Logs
         </button>
@@ -2388,6 +2392,25 @@
               <button type="button" id="btnHubRefreshCatalog" class="btn btn-primary btn-sm">Buscar</button>
             </div>
             <div id="hubCatalogGrid" class="hub-grid"></div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB INTEGRACIONES ==================== -->
+        <section id="tab-integrations" class="tab-content" data-flag="sections.integraciones">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Integraciones</h3>
+                <p class="card-desc">Conexiones externas (música, hogar inteligente, controles). Cada integración añade sus propias herramientas a Sora.</p>
+              </div>
+              <button type="button" id="btnRefreshIntegrations" class="btn btn-sm">Actualizar</button>
+            </div>
+            <div id="spotifyNowPlaying" style="display:none; font-size:12.5px; color:var(--text-main); margin-bottom:8px;"></div>
+            <div id="integrationsList" class="list-box"></div>
+            <div id="integrationsEmpty" style="display:none; font-size:12.5px; color:var(--text-muted); line-height:1.5;">
+              Aún no hay integraciones instaladas. Cuando se registre una integración en el backend aparecerá aquí.
+            </div>
+            <div id="integrationsHint" style="font-size:12px; color:var(--text-muted); margin-top:8px;"></div>
           </div>
         </section>
 

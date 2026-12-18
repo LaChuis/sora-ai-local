@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld("controlAPI", {
   load2dAvatar: (filePath) => ipcRenderer.invoke("load-2d-avatar", filePath),
   loadLive2dModel: (filePath) => ipcRenderer.invoke("load-live2d-model", filePath),
   sorasApi: (req) => ipcRenderer.invoke("soras-api", req),
+  integrationsApi: (req) => ipcRenderer.invoke("integrations-api", req),
   // MODO SALA DESACTIVADO POR EL MOMENTO (RESERVADO A FUTURO)
   // roomOpenPets: (members) => ipcRenderer.invoke("room-open-pets", members),
   // roomClosePets: () => ipcRenderer.invoke("room-close-pets"),

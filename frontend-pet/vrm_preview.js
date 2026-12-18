@@ -140,7 +140,7 @@ function framePreviewCamera() {
     if (headNode) {
       const p = new THREE.Vector3();
       headNode.getWorldPosition(p);
-      localHeadY = Math.max(0.8, p.y - (avatarRoot?.position.y || 0));
+      localHeadY = Math.max(0.55, p.y - (avatarRoot?.position.y || 0));
     }
     let localFeetY = 0.0;
     if (lFoot && rFoot) {
@@ -152,8 +152,12 @@ function framePreviewCamera() {
     }
 
     const restHalfWidth = currentVrm.scene.userData?.restHalfWidth || 0.46;
-    const nominalHeight = Math.max(1.42, localHeadY + 0.36 - localFeetY);
-    const nominalWidth = Math.max(1.12, restHalfWidth * 2.15, nominalHeight * 0.62);
+    const restTopY = currentVrm.scene.userData?.restTopY;
+    const topBoundY = Number.isFinite(restTopY) && restTopY > 0.45
+      ? Math.max(localHeadY + 0.16, restTopY + 0.08)
+      : (localHeadY + 0.36);
+    const nominalHeight = Math.max(0.88, topBoundY - localFeetY);
+    const nominalWidth = Math.max(0.70, restHalfWidth * 2.15, nominalHeight * 0.62);
     const distH = (nominalHeight / 2) / Math.tan(vFovRad / 2);
     const distW = (nominalWidth / 2) / (Math.tan(vFovRad / 2) * aspect);
     const dist = Math.max(distH, distW);
@@ -499,6 +503,45 @@ async function loadModel(filePath) {
             }
           }
         }
+        const v0 = parser.json?.extensions?.VRM;
+        if (v0) {
+          if (!v0.specVersion) v0.specVersion = "0.0";
+          const groups = v0.blendShapeMaster?.blendShapeGroups;
+          if (Array.isArray(groups)) {
+            const seenPresets = new Map();
+            const deduped = [];
+            for (const g of groups) {
+              const pKey = String(g?.presetName || "").trim().toLowerCase();
+              if (!pKey || pKey === "unknown") {
+                deduped.push(g);
+                continue;
+              }
+              if (!seenPresets.has(pKey)) {
+                seenPresets.set(pKey, g);
+                deduped.push(g);
+              } else {
+                const prev = seenPresets.get(pKey);
+                const seenBinds = new Set((prev.binds || []).map((b) => `${b.mesh}:${b.index}`));
+                for (const bd of (g.binds || [])) {
+                  const bk = `${bd.mesh}:${bd.index}`;
+                  if (!seenBinds.has(bk)) {
+                    (prev.binds = prev.binds || []).push(bd);
+                    seenBinds.add(bk);
+                  }
+                }
+                const seenMats = new Set((prev.materialValues || []).map((mv) => `${mv.materialName}:${mv.propertyName}`));
+                for (const mv of (g.materialValues || [])) {
+                  const mk = `${mv.materialName}:${mv.propertyName}`;
+                  if (!seenMats.has(mk)) {
+                    (prev.materialValues = prev.materialValues || []).push(mv);
+                    seenMats.add(mk);
+                  }
+                }
+              }
+            }
+            v0.blendShapeMaster.blendShapeGroups = deduped;
+          }
+        }
         return null;
       },
     }));
@@ -508,6 +551,18 @@ async function loadModel(filePath) {
     if (seq !== loadSeq) return { ok: false, cancelled: true };
     const vrm = gltf.userData.vrm;
     if (!vrm) return { ok: false, error: "El archivo no contiene un modelo VRM válido." };
+
+    try { VRMUtils.removeUnnecessaryVertices?.(gltf.scene); } catch {}
+    try { VRMUtils.combineSkeletons?.(gltf.scene); } catch {}
+    let maxMorphCount = 0;
+    vrm.scene.traverse((o) => {
+      if (o.isMesh && o.geometry?.morphAttributes?.position) {
+        maxMorphCount = Math.max(maxMorphCount, o.geometry.morphAttributes.position.length);
+      }
+    });
+    if (maxMorphCount > 64 && typeof VRMUtils?.combineMorphs === "function") {
+      try { VRMUtils.combineMorphs(vrm); } catch {}
+    }
 
     if (vrm.scene && Array.isArray(gltf.parser?.json?.meshes)) {
       vrm.scene.userData.gltfMeshes = gltf.parser.json.meshes;
@@ -535,7 +590,15 @@ async function loadModel(filePath) {
     try {
       vrm.scene.updateMatrixWorld(true);
       const rawBox = new THREE.Box3().setFromObject(vrm.scene);
-      vrm.scene.userData.restHalfWidth = THREE.MathUtils.clamp((rawBox.max.x - rawBox.min.x) * 0.42, 0.44, 0.68);
+      if (Number.isFinite(rawBox.min.y) && Math.abs(rawBox.min.y) > 0.02) {
+        vrm.scene.position.y -= rawBox.min.y;
+        vrm.scene.updateMatrixWorld(true);
+      }
+      const rawHeight = rawBox.max.y - rawBox.min.y;
+      vrm.scene.userData.restHalfWidth = THREE.MathUtils.clamp((rawBox.max.x - rawBox.min.x) * 0.42, 0.30, 0.68);
+      if (Number.isFinite(rawHeight) && rawHeight > 0.45) {
+        vrm.scene.userData.restTopY = rawHeight;
+      }
     } catch {
       vrm.scene.userData.restHalfWidth = 0.48;
     }

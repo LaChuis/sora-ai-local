@@ -400,6 +400,15 @@ function handleIncomingWsEvent(data) {
     updateActiveSoraEvolutionUI(data.sora_evolution, data.sora_id);
   }
 
+  if (Array.isArray(data.integraciones)) {
+    renderIntegrationsList(data.integraciones);
+  }
+  if (data.integracion_evento) {
+    const ev = data.integracion_evento;
+    appendLog(`Integración ${ev.origen || ""}: ${ev.tipo || "evento"}`);
+    updateIntegrationEvent(ev);
+  }
+
   if (data.tts_status) {
     const st = data.tts_status;
     const badge = document.getElementById("ttsActiveBadge");
@@ -1043,6 +1052,222 @@ coworkerToggleCheck?.addEventListener("change", () => {
       : "Modo asistente continuo desactivado."
   );
 });
+
+// --- INTEGRACIONES ---
+let integrationsState = [];
+
+function setIntegrationsHint(msg) {
+  const el = document.getElementById("integrationsHint");
+  if (el) el.textContent = msg || "";
+}
+
+function updateIntegrationEvent(ev) {
+  const el = document.getElementById("spotifyNowPlaying");
+  if (!el || !ev) return;
+  if (ev.origen === "spotify" && ev.tipo === "track_changed" && ev.datos) {
+    const d = ev.datos;
+    const artists = d.artists ? ` - ${d.artists}` : "";
+    const state = d.is_playing === false ? " (en pausa)" : "";
+    el.textContent = `Ahora suena en Spotify: ${d.track || "Desconocido"}${artists}${state}`;
+    el.style.display = "";
+  } else if (ev.origen === "spotify" && ev.tipo === "playback_stopped") {
+    el.textContent = "Spotify: sin reproducción activa.";
+    el.style.display = "";
+  }
+}
+
+function renderIntegrationsList(items) {
+  integrationsState = Array.isArray(items) ? items : [];
+  const listEl = document.getElementById("integrationsList");
+  const emptyEl = document.getElementById("integrationsEmpty");
+  if (!listEl) return;
+  listEl.innerHTML = "";
+  if (emptyEl) emptyEl.style.display = integrationsState.length ? "none" : "";
+  for (const it of integrationsState) {
+    const card = document.createElement("div");
+    card.className = "card";
+    card.style.marginBottom = "10px";
+    card.style.padding = "12px";
+
+    const head = document.createElement("div");
+    head.className = "row";
+    head.style.justifyContent = "space-between";
+
+    const title = document.createElement("div");
+    const name = document.createElement("div");
+    name.style.fontWeight = "600";
+    name.textContent = it.nombre || it.id;
+    const sub = document.createElement("div");
+    sub.style.fontSize = "12px";
+    sub.style.color = "var(--text-muted)";
+    const statusLabel = it.error
+      ? `Error: ${it.error}`
+      : it.configurado
+        ? (it.conectado ? "Conectado" : "Listo (sin conexión activa)")
+        : "Sin configurar";
+    sub.textContent = `${it.habilitado ? "Habilitada" : "Deshabilitada"} · ${statusLabel}${it.requiere_internet ? " · Requiere internet" : ""}`;
+    title.append(name, sub);
+
+    const toggleWrap = document.createElement("label");
+    toggleWrap.style.display = "flex";
+    toggleWrap.style.alignItems = "center";
+    toggleWrap.style.gap = "6px";
+    toggleWrap.style.fontSize = "12px";
+    const toggle = document.createElement("input");
+    toggle.type = "checkbox";
+    toggle.checked = Boolean(it.habilitado);
+    toggle.addEventListener("change", async () => {
+      const res = await window.controlAPI?.integrationsApi?.({
+        method: "PUT",
+        path: `/integrations/${encodeURIComponent(it.id)}/config`,
+        body: { habilitado: Boolean(toggle.checked) },
+      });
+      if (res?.ok) {
+        appendLog(`Integración ${it.nombre || it.id}: ${toggle.checked ? "habilitada" : "deshabilitada"}.`);
+        await loadIntegrations();
+      } else {
+        toggle.checked = !toggle.checked;
+        appendLog(`No se pudo actualizar ${it.id}: ${res?.error || "error"}`);
+      }
+    });
+    toggleWrap.append(toggle, document.createTextNode("Habilitar"));
+    head.append(title, toggleWrap);
+    card.append(head);
+
+    const detalles = it.detalles || {};
+    if (detalles.ayuda) {
+      const help = document.createElement("div");
+      help.style.fontSize = "12px";
+      help.style.color = "var(--text-muted)";
+      help.style.marginTop = "6px";
+      help.style.lineHeight = "1.45";
+      help.textContent = detalles.ayuda;
+      card.append(help);
+    }
+    if (detalles.redirect_uri) {
+      const redirect = document.createElement("div");
+      redirect.style.fontSize = "12px";
+      redirect.style.marginTop = "6px";
+      redirect.textContent = `Redirect URI: ${detalles.redirect_uri}`;
+      card.append(redirect);
+    }
+    if (Array.isArray(detalles.campos_config) && detalles.campos_config.length) {
+      const configRow = document.createElement("div");
+      configRow.className = "row";
+      configRow.style.marginTop = "8px";
+      const inputs = {};
+      for (const campo of detalles.campos_config) {
+        const label = document.createElement("label");
+        label.style.fontSize = "12px";
+        label.textContent = campo.etiqueta || campo.clave;
+        const input = document.createElement("input");
+        input.type = campo.tipo === "password" ? "password" : "text";
+        input.value = String((detalles.valores || {})[campo.clave] || "");
+        input.style.flex = "1";
+        input.style.minWidth = "180px";
+        inputs[campo.clave] = input;
+        configRow.append(label, input);
+      }
+      const btnSaveCfg = document.createElement("button");
+      btnSaveCfg.type = "button";
+      btnSaveCfg.className = "btn btn-sm";
+      btnSaveCfg.textContent = "Guardar configuración";
+      btnSaveCfg.addEventListener("click", async () => {
+        const ajustes = {};
+        for (const [k, inp] of Object.entries(inputs)) ajustes[k] = String(inp.value || "").trim();
+        const res = await window.controlAPI?.integrationsApi?.({
+          method: "PUT",
+          path: `/integrations/${encodeURIComponent(it.id)}/config`,
+          body: { ajustes },
+        });
+        if (res?.ok) {
+          appendLog(`Configuración de ${it.nombre || it.id} guardada.`);
+          setIntegrationsHint("");
+          await loadIntegrations();
+        } else {
+          setIntegrationsHint(res?.error || "No se pudo guardar la configuración.");
+        }
+      });
+      configRow.append(btnSaveCfg);
+      card.append(configRow);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "row";
+    actions.style.marginTop = "8px";
+    if (it.auth_disponible) {
+      const btnAuth = document.createElement("button");
+      btnAuth.type = "button";
+      btnAuth.className = "btn btn-primary btn-sm";
+      btnAuth.textContent = it.configurado ? "Reconectar" : "Conectar";
+      btnAuth.addEventListener("click", async () => {
+        const res = await window.controlAPI?.integrationsApi?.({
+          method: "POST",
+          path: `/integrations/${encodeURIComponent(it.id)}/auth/start`,
+        });
+        if (res?.ok && res.data?.url) {
+          if (!res.data.abierto) window.controlAPI?.openExternalUrl?.(res.data.url);
+          setIntegrationsHint(res.data.mensaje || "Completa el inicio de sesión en tu navegador.");
+        } else if (!res?.ok) {
+          setIntegrationsHint(res?.error || "No se pudo iniciar la conexión.");
+        } else {
+          if (res.data?.mensaje) setIntegrationsHint(res.data.mensaje);
+          await loadIntegrations();
+        }
+      });
+      actions.append(btnAuth);
+    }
+    const btnTest = document.createElement("button");
+    btnTest.type = "button";
+    btnTest.className = "btn btn-sm";
+    btnTest.textContent = "Probar";
+    btnTest.addEventListener("click", async () => {
+      const res = await window.controlAPI?.integrationsApi?.({
+        method: "POST",
+        path: `/integrations/${encodeURIComponent(it.id)}/test`,
+      });
+      const msg = res?.data?.resultado?.mensaje || res?.error || "Sin respuesta";
+      setIntegrationsHint(`${it.nombre || it.id}: ${msg}`);
+    });
+    actions.append(btnTest);
+    if (it.configurado) {
+      const btnDisc = document.createElement("button");
+      btnDisc.type = "button";
+      btnDisc.className = "btn btn-danger btn-sm";
+      btnDisc.textContent = "Desconectar";
+      btnDisc.addEventListener("click", async () => {
+        const res = await window.controlAPI?.integrationsApi?.({
+          method: "DELETE",
+          path: `/integrations/${encodeURIComponent(it.id)}/credentials`,
+        });
+        if (res?.ok) {
+          appendLog(`Credenciales de ${it.nombre || it.id} eliminadas.`);
+          await loadIntegrations();
+        } else {
+          setIntegrationsHint(res?.error || "No se pudieron borrar las credenciales.");
+        }
+      });
+      actions.append(btnDisc);
+    }
+    card.append(actions);
+    listEl.appendChild(card);
+  }
+}
+
+async function loadIntegrations() {
+  if (!resolveSystemFlag("sections.integraciones")) return;
+  const res = await window.controlAPI?.integrationsApi?.({ method: "GET", path: "/integrations" });
+  if (res?.ok && Array.isArray(res.data?.integraciones)) {
+    renderIntegrationsList(res.data.integraciones);
+    setIntegrationsHint("");
+  } else if (res?.status === 401 || res?.status === 503 || res?.status === 0) {
+    setIntegrationsHint(res?.error || "El motor de Sora aún no está iniciado.");
+  } else if (!res?.ok) {
+    setIntegrationsHint(res?.error || "No se pudo consultar las integraciones.");
+  }
+}
+
+document.getElementById("btnRefreshIntegrations")?.addEventListener("click", () => loadIntegrations());
 
 async function loadSystemSettings() {
   try {
@@ -4001,6 +4226,9 @@ async function initSoraLifecycleUI() {
   // Pipeline ordenado con feature flags independientes
   await initSystemFeatureFlags();
   try {
+    await loadIntegrations();
+  } catch {}
+  try {
     await loadSoraCatalog();
   } catch {
     SORA_FLAGS.sora_catalog = false;
@@ -4222,7 +4450,7 @@ document.addEventListener("keydown", (e) => {
     else closeCommandPalette();
     return;
   }
-  if ((e.ctrlKey || e.metaKey) && /^[1-8]$/.test(e.key) && document.body.classList.contains("workspace-active")) {
+  if ((e.ctrlKey || e.metaKey) && /^[1-9]$/.test(e.key) && document.body.classList.contains("workspace-active")) {
     const visibleTabs = [...document.querySelectorAll(".tab-btn")].filter((b) => b.style.display !== "none");
     const target = visibleTabs[Number(e.key) - 1];
     if (target) {

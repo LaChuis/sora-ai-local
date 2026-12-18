@@ -17,6 +17,7 @@ const PET_HEIGHT = 540;
 const TASKBAR_MARGIN = 6;
 const PROJECT_ROOT = path.resolve(__dirname, "..");
 const SETTINGS_PATH = path.join(PROJECT_ROOT, "sora_settings.json");
+const LOCAL_API_TOKEN_PATH = path.join(PROJECT_ROOT, "backend", "memory", "integrations", "api.token");
 
 let petWindow = null;
 // MODO SALA DESACTIVADO POR EL MOMENTO (RESERVADO A FUTURO)
@@ -1905,6 +1906,43 @@ app.whenReady().then(() => {
       const fetchOpts = {
         method,
         headers: { "Content-Type": "application/json", Accept: "application/json" },
+      };
+      if (req.body !== undefined && method !== "GET" && method !== "DELETE") {
+        fetchOpts.body = JSON.stringify(req.body);
+      }
+      const res = await electronNet.fetch(url, fetchOpts);
+      const text = await res.text();
+      let data = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        data = { raw: text };
+      }
+      return { ok: res.ok, status: res.status, data, error: res.ok ? null : data.error || `HTTP ${res.status}` };
+    } catch (err) {
+      return { ok: false, status: 0, data: {}, error: err?.message || "Backend Sora no disponible" };
+    }
+  });
+
+  ipcMain.handle("integrations-api", async (event, req = {}) => {
+    if (!isAllowedIpcSender(event)) {
+      return { ok: false, status: 403, error: "Remitente IPC no autorizado." };
+    }
+    const method = String(req.method || "GET").toUpperCase();
+    const ep = String(req.path || "/integrations").startsWith("/") ? String(req.path) : `/${req.path}`;
+    const apiPort = process.env.SORA_API_PORT || "8766";
+    const url = `http://127.0.0.1:${apiPort}${ep}`;
+    let token = "";
+    try {
+      token = fs.readFileSync(LOCAL_API_TOKEN_PATH, "utf8").trim();
+    } catch {}
+    if (!token) {
+      return { ok: false, status: 0, data: {}, error: "Token local no disponible. Inicia el motor de Sora." };
+    }
+    try {
+      const fetchOpts = {
+        method,
+        headers: { "Content-Type": "application/json", Accept: "application/json", "X-Sora-Token": token },
       };
       if (req.body !== undefined && method !== "GET" && method !== "DELETE") {
         fetchOpts.body = JSON.stringify(req.body);

@@ -7,14 +7,16 @@ import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from pathlib import Path
 
 from audio.filler_manager import FillerManager
 from brain.architect_client import ArchitectBrain
 from brain.ollama_client import OllamaClient, OllamaError
 from brain.semantic_router import RoutingDecision, SemanticRouter
+from integrations.policy import REMOTE_DOMAINS, is_remote_turn
 from memory.companion_store import CompanionStore
-from tools.fast_router import try_fast_intent
+from tools.fast_router import try_fast_intent_async
 from tools.local_tools import LocalTools
 
 logger = logging.getLogger(__name__)
@@ -166,7 +168,7 @@ class CognitiveOrchestrator:
         t0 = time.perf_counter()
 
         # 0. Atajo determinista (<5 ms)
-        fast_reply = try_fast_intent(user_text, self.tools)
+        fast_reply = await try_fast_intent_async(user_text, self.tools)
         if fast_reply is not None:
             logger.info("FastRouter (%.2fs): %s", time.perf_counter() - t0, fast_reply)
             visual_state, clean_fast = self._parse_emotion(fast_reply, user_text)
@@ -178,6 +180,17 @@ class CognitiveOrchestrator:
         # 1. Nivel 0: Corteza Prefrontal (Router Semántico JSON)
         t_router = time.perf_counter()
         decision: RoutingDecision = await self.router.classify(user_text)
+        if is_remote_turn():
+            allowed = [dom for dom in decision.requiere_herramientas if dom in REMOTE_DOMAINS]
+            if not any(dom != "none" for dom in allowed) and self.fast_brain.needs_tools(user_text):
+                allowed = sorted(dom for dom in REMOTE_DOMAINS if dom != "none")
+            decision = replace(
+                decision,
+                complejidad_logica=min(decision.complejidad_logica, 4),
+                requiere_herramientas=allowed or ["none"],
+                ruta_seleccionada="NIVEL_1_RAPIDO",
+                respuesta_filler="",
+            )
         router_ms = (time.perf_counter() - t_router) * 1000.0
         logger.info(
             "[PERF] Router Nivel 0 (%.0fms) -> %s (complejidad=%d, tools=%s)",
@@ -248,20 +261,9 @@ class CognitiveOrchestrator:
         async def run_heavy() -> str:
             if decision.ruta_seleccionada == "NIVEL_3_ARQUITECTO":
                 # En Nivel 3 siempre mantenemos acceso real a herramientas
+                known_domains = self.tools.known_domains()
                 if (
-                    any(
-                        t in decision.requiere_herramientas
-                        for t in (
-                            "filesystem_code",
-                            "terminal_runner",
-                            "os_control",
-                            "browser_use",
-                            "vision_screen",
-                            "documents",
-                            "app_control",
-                            "task_planner",
-                        )
-                    )
+                    any(t in known_domains for t in decision.requiere_herramientas)
                     or self.fast_brain.needs_tools(user_text)
                     or self.architect.cfg.mode == "local_ollama"
                 ):

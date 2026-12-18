@@ -25,6 +25,7 @@ DEFAULT_SYSTEM_FLAGS: dict[str, Any] = {
         "modo_sala": False,  # Desactivado por el momento (reservado a futuro)
         "sora_hub": True,
         "ajustes_logs": True,
+        "integraciones": True,
     },
     "games": {
         "minesweeper": True,
@@ -43,7 +44,13 @@ DEFAULT_SYSTEM_FLAGS: dict[str, Any] = {
         "musica_lofi": True,
         "estado_pc": True,
     },
+    "integrations": {
+        "spotify": False,  # Desactivado por el momento: requiere Spotify Premium para controlar reproducción
+        "alexa": False,  # Desactivado hasta publicar la skill y el canal HTTPS (túnel o relay)
+    },
 }
+
+_FLAG_GROUPS: tuple[str, ...] = ("sections", "games", "quick_actions", "integrations")
 
 
 def get_system_flags(flags_path: Path = FLAGS_PATH) -> dict[str, Any]:
@@ -54,7 +61,7 @@ def get_system_flags(flags_path: Path = FLAGS_PATH) -> dict[str, Any]:
             if isinstance(raw, dict):
                 if raw.get("mode") in ("hide", "lock"):
                     out["mode"] = raw["mode"]
-                for group in ("sections", "games", "quick_actions"):
+                for group in _FLAG_GROUPS:
                     if isinstance(raw.get(group), dict):
                         for k, v in raw[group].items():
                             out[group][str(k)] = bool(v)
@@ -67,7 +74,7 @@ def update_system_flags(patch: dict[str, Any], flags_path: Path = FLAGS_PATH) ->
     current = get_system_flags(flags_path)
     if patch.get("mode") in ("hide", "lock"):
         current["mode"] = patch["mode"]
-    for group in ("sections", "games", "quick_actions"):
+    for group in _FLAG_GROUPS:
         if isinstance(patch.get(group), dict):
             for k, v in patch[group].items():
                 current[group][str(k)] = bool(v)

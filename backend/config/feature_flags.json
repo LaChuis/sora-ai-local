@@ -9,7 +9,8 @@
     "minijuegos": true,
     "modo_sala": false,
     "sora_hub": true,
-    "ajustes_logs": true
+    "ajustes_logs": true,
+    "integraciones": true
   },
   "games": {
     "minesweeper": true,
@@ -27,5 +28,9 @@
     "ver_ventanas": true,
     "musica_lofi": true,
     "estado_pc": true
+  },
+  "integrations": {
+    "spotify": false,
+    "alexa": false
   }
 }

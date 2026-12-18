@@ -19,6 +19,19 @@ def _load_settings() -> dict[str, Any]:
     return load_or_create_settings(PROJECT_ROOT, BASE_DIR)
 
 
+def _secret_or_setting(secret_name: str, fallback: str) -> str:
+    """Lee un secreto del almacén cifrado (DPAPI) antes de caer al JSON de ajustes."""
+    try:
+        from integrations.secrets import SecretStore
+
+        value = SecretStore().get(secret_name)
+        if value:
+            return value
+    except Exception:
+        pass
+    return fallback
+
+
 _S = _load_settings()
 _OL = _S.get("ollama", {})
 _AR = _S.get("architect", {})
@@ -111,7 +124,9 @@ class TTSConfig:
     anime_tts_voice: str = os.environ.get("ANIME_TTS_VOICE", str(_TT.get("anime_tts_voice", "megumin")))
     anime_tts_model: str = str(_TT.get("anime_tts_model", "tts-1"))
     anime_ref_audio: str = str(_TT.get("anime_ref_audio", ""))
-    fish_api_key: str = os.environ.get("FISH_API_KEY", str(_TT.get("fish_api_key", "")))
+    fish_api_key: str = os.environ.get("FISH_API_KEY") or _secret_or_setting(
+        "tts:fish_api_key", str(_TT.get("fish_api_key", ""))
+    )
     fish_voice_id: str = os.environ.get("FISH_VOICE_ID", str(_TT.get("fish_voice_id", "")))
     fish_model: str = str(_TT.get("fish_model", "s3-pro-free"))
     rvc_enabled: bool = (

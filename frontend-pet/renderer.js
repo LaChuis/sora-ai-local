@@ -464,8 +464,12 @@ function updateCameraAndFraming() {
     } else {
       // Modo Cuerpo Completo (Default): Suelo apoyado exactamente en la barra de tareas
       // Calculamos ancho real del avatar + margen para coletas/brazos para evitar cortes contra los bordes
-      const nominalHeight = Math.max(1.38, localHeadY + 0.38 - localFeetY);
-      const nominalWidth = Math.max(1.18, restHalfWidth * 2.25, nominalHeight * 0.64);
+      const restTopY = currentVrm.scene?.userData?.restTopY;
+      const topBoundY = Number.isFinite(restTopY) && restTopY > 0.45
+        ? Math.max(localHeadY + 0.16, restTopY + 0.08)
+        : (localHeadY + 0.38);
+      const nominalHeight = Math.max(0.88, topBoundY - localFeetY);
+      const nominalWidth = Math.max(0.72, restHalfWidth * 2.25, nominalHeight * 0.64);
 
       const distH = (nominalHeight / 2) / Math.tan(vFovRad / 2);
       const distW = (nominalWidth / 2) / (Math.tan(vFovRad / 2) * aspect);
@@ -1175,7 +1179,7 @@ async function loadVrmFromPath(filePath) {
     }
 
     const loader = new GLTFLoader();
-    // Restaura targetNames desde primitives[0].extras.targetNames para modelos exportados con UniVRM 0.x / Blender
+    // Restaura targetNames y sanea exportadores VRM 0.x antiguos (VRoid 0.12, UniVRM 0.44, Playbox)
     loader.register((parser) => ({
       name: "VRMTargetNamesRestorer",
       beforeRoot() {
@@ -1186,6 +1190,45 @@ async function loadVrmFromPath(filePath) {
             if (!m.extras.targetNames && m.primitives?.[0]?.extras?.targetNames) {
               m.extras.targetNames = m.primitives[0].extras.targetNames;
             }
+          }
+        }
+        const v0 = parser.json?.extensions?.VRM;
+        if (v0) {
+          if (!v0.specVersion) v0.specVersion = "0.0";
+          const groups = v0.blendShapeMaster?.blendShapeGroups;
+          if (Array.isArray(groups)) {
+            const seenPresets = new Map();
+            const deduped = [];
+            for (const g of groups) {
+              const pKey = String(g?.presetName || "").trim().toLowerCase();
+              if (!pKey || pKey === "unknown") {
+                deduped.push(g);
+                continue;
+              }
+              if (!seenPresets.has(pKey)) {
+                seenPresets.set(pKey, g);
+                deduped.push(g);
+              } else {
+                const prev = seenPresets.get(pKey);
+                const seenBinds = new Set((prev.binds || []).map((b) => `${b.mesh}:${b.index}`));
+                for (const bd of (g.binds || [])) {
+                  const bk = `${bd.mesh}:${bd.index}`;
+                  if (!seenBinds.has(bk)) {
+                    (prev.binds = prev.binds || []).push(bd);
+                    seenBinds.add(bk);
+                  }
+                }
+                const seenMats = new Set((prev.materialValues || []).map((mv) => `${mv.materialName}:${mv.propertyName}`));
+                for (const mv of (g.materialValues || [])) {
+                  const mk = `${mv.materialName}:${mv.propertyName}`;
+                  if (!seenMats.has(mk)) {
+                    (prev.materialValues = prev.materialValues || []).push(mv);
+                    seenMats.add(mk);
+                  }
+                }
+              }
+            }
+            v0.blendShapeMaster.blendShapeGroups = deduped;
           }
         }
         return null;
@@ -1213,6 +1256,18 @@ async function loadVrmFromPath(filePath) {
             return;
           }
 
+          try { VRMUtils.removeUnnecessaryVertices?.(gltf.scene); } catch {}
+          try { VRMUtils.combineSkeletons?.(gltf.scene); } catch {}
+          let maxMorphCount = 0;
+          vrm.scene.traverse((o) => {
+            if (o.isMesh && o.geometry?.morphAttributes?.position) {
+              maxMorphCount = Math.max(maxMorphCount, o.geometry.morphAttributes.position.length);
+            }
+          });
+          if (maxMorphCount > 64 && typeof VRMUtils?.combineMorphs === "function") {
+            try { VRMUtils.combineMorphs(vrm); } catch {}
+          }
+
           if (vrm.scene && Array.isArray(gltf.parser?.json?.meshes)) {
             vrm.scene.userData.gltfMeshes = gltf.parser.json.meshes;
           }
@@ -1227,7 +1282,7 @@ async function loadVrmFromPath(filePath) {
           vrm.scene.userData.restHipsPosition = restHips ? restHips.position.clone() : new THREE.Vector3(0, 0.70, 0);
           vrm.scene.traverse((obj) => {
             obj.frustumCulled = false;
-            if (!isMmd && obj.isMesh && obj.material) {
+            if (obj.isMesh && obj.material) {
               const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
               for (const m of mats) {
                 if (m.outlineWidthMultiply !== undefined) {
@@ -1243,9 +1298,17 @@ async function loadVrmFromPath(filePath) {
           try {
             vrm.scene.updateMatrixWorld(true);
             const rawBox = new THREE.Box3().setFromObject(vrm.scene);
+            if (Number.isFinite(rawBox.min.y) && Math.abs(rawBox.min.y) > 0.02) {
+              vrm.scene.position.y -= rawBox.min.y;
+              vrm.scene.updateMatrixWorld(true);
+            }
             const rawWidth = rawBox.max.x - rawBox.min.x;
+            const rawHeight = rawBox.max.y - rawBox.min.y;
             // Excluimos el exceso de envergadura de brazos en T-pose (multiplicador 0.42), conservando ancho de coletas/faldas
-            vrm.scene.userData.restHalfWidth = THREE.MathUtils.clamp(rawWidth * 0.42, 0.44, 0.68);
+            vrm.scene.userData.restHalfWidth = THREE.MathUtils.clamp(rawWidth * 0.42, 0.30, 0.68);
+            if (Number.isFinite(rawHeight) && rawHeight > 0.45) {
+              vrm.scene.userData.restTopY = rawHeight;
+            }
           } catch {
             vrm.scene.userData.restHalfWidth = 0.48;
           }
