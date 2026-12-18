@@ -1,6 +1,9 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
+import { ColladaLoader } from "three/addons/loaders/ColladaLoader.js";
+import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
+import { MTLLoader } from "three/addons/loaders/MTLLoader.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import { VRMAnimationLoaderPlugin, createVRMAnimationClip } from "@pixiv/three-vrm-animation";
 import { VrmPoseAnimator } from "./vrm_animator.js";
@@ -8,6 +11,7 @@ import { AudioEnvelope } from "./anim/audio.js";
 import { Avatar2DRenderer } from "./anim/avatar2d.js";
 import { Live2DRenderer } from "./anim/live2d.js";
 import { MorphExpressionController } from "./anim/morph_expressions.js";
+import { loadPmxOrPmdModel } from "./anim/pmx_loader.js";
 import { createUniversalVrmAdapter } from "./anim/rig_adapter.js";
 import { isDollLimbZone } from "./anim/doll_ik.js";
 
@@ -44,6 +48,12 @@ function showDialog(text, durationMs = 8000) {
     dialogBubble.classList.add("hidden");
   }, durationMs);
 }
+
+// MODO SALA DESACTIVADO POR EL MOMENTO (RESERVADO A FUTURO)
+// const petParams = new URLSearchParams(window.location.search);
+// const PET_SORA_ID = petParams.get("soraId") || "";
+// const IS_PRIMARY_PET = petParams.get("primary") !== "0";
+// let PET_SORA_NAME = petParams.get("soraName") || "";
 
 let WS_URL = "ws://127.0.0.1:8765";
 const IDLE_HIDE_DELAY_MS = 6000;
@@ -99,6 +109,10 @@ const EXPRESSIVE_EMOTION_STATES = new Set([
   "llorar",
   "berrinche",
   "dormida",
+  "festejo_paz",
+  "saludo",
+  "bostezo",
+  "estirarse",
 ]);
 
 let style = {
@@ -207,6 +221,7 @@ avatarRoot.add(hitboxMesh);
 
 let currentVrm = null;
 let loadedVrmPath = "";
+let avatarLoadSeq = 0;
 let fallbackRig = null;
 let genericBoneRig = null;
 const vrmAnimator = new VrmPoseAnimator();
@@ -449,8 +464,12 @@ function updateCameraAndFraming() {
     } else {
       // Modo Cuerpo Completo (Default): Suelo apoyado exactamente en la barra de tareas
       // Calculamos ancho real del avatar + margen para coletas/brazos para evitar cortes contra los bordes
-      const nominalHeight = Math.max(1.38, localHeadY + 0.38 - localFeetY);
-      const nominalWidth = Math.max(1.18, restHalfWidth * 2.25, nominalHeight * 0.64);
+      const restTopY = currentVrm.scene?.userData?.restTopY;
+      const topBoundY = Number.isFinite(restTopY) && restTopY > 0.45
+        ? Math.max(localHeadY + 0.16, restTopY + 0.08)
+        : (localHeadY + 0.38);
+      const nominalHeight = Math.max(0.88, topBoundY - localFeetY);
+      const nominalWidth = Math.max(0.72, restHalfWidth * 2.25, nominalHeight * 0.64);
 
       const distH = (nominalHeight / 2) / Math.tan(vFovRad / 2);
       const distW = (nominalWidth / 2) / (Math.tan(vFovRad / 2) * aspect);
@@ -863,7 +882,16 @@ function isLive2dModelPath(filePath) {
 function isGeneric3dModelPath(filePath) {
   if (!filePath) return false;
   const lower = filePath.toLowerCase();
-  return lower.endsWith(".fbx") || lower.endsWith(".glb") || lower.endsWith(".blend");
+  return (
+    lower.endsWith(".fbx") ||
+    lower.endsWith(".glb") ||
+    lower.endsWith(".gltf") ||
+    lower.endsWith(".blend") ||
+    lower.endsWith(".pmx") ||
+    lower.endsWith(".pmd") ||
+    lower.endsWith(".dae") ||
+    lower.endsWith(".obj")
+  );
 }
 
 function is2dAvatarPath(filePath) {
@@ -875,6 +903,7 @@ function is2dAvatarPath(filePath) {
 }
 
 async function loadVrmFromPath(filePath) {
+  const loadSeq = ++avatarLoadSeq;
   if (!filePath) {
     avatar2d.clear();
     live2d.clear();
@@ -889,7 +918,9 @@ async function loadVrmFromPath(filePath) {
   if (isLive2dModelPath(filePath)) {
     try {
       const desc = await window.petAPI?.loadLive2dModel?.(filePath);
+      if (loadSeq !== avatarLoadSeq) return;
       const res = await live2d.loadModel(desc);
+      if (loadSeq !== avatarLoadSeq || res?.cancelled) return;
       if (res?.ok) {
         avatar2d.clear();
         clearAvatarRoot();
@@ -907,8 +938,10 @@ async function loadVrmFromPath(filePath) {
         showDialog(`No se pudo cargar Live2D: ${res?.error || "error desconocido"}`, 5000);
       }
     } catch (err) {
+      if (loadSeq !== avatarLoadSeq) return;
       console.warn("No se pudo cargar modelo Live2D:", err);
     }
+    if (loadSeq !== avatarLoadSeq) return;
     if (!avatarRoot && !avatar2d.active) buildFallback3DAvatar();
     showSora();
     return;
@@ -917,7 +950,9 @@ async function loadVrmFromPath(filePath) {
   if (is2dAvatarPath(filePath)) {
     try {
       const desc = await window.petAPI?.load2dAvatar?.(filePath);
+      if (loadSeq !== avatarLoadSeq) return;
       const ok = await avatar2d.loadFromDescriptor(desc);
+      if (loadSeq !== avatarLoadSeq) return;
       if (ok) {
         live2d.clear();
         clearAvatarRoot();
@@ -930,8 +965,10 @@ async function loadVrmFromPath(filePath) {
         return;
       }
     } catch (err) {
+      if (loadSeq !== avatarLoadSeq) return;
       console.warn("No se pudo cargar como avatar 2D:", err);
     }
+    if (loadSeq !== avatarLoadSeq) return;
     buildFallback3DAvatar();
     showSora();
     return;
@@ -949,22 +986,42 @@ async function loadVrmFromPath(filePath) {
 
       const manager = new THREE.LoadingManager();
       const texMap = info.textureMap || {};
+      const texRelMap = info.textureRelMap || {};
       manager.setURLModifier((reqUrl) => {
         if (!reqUrl || reqUrl.startsWith("data:") || reqUrl.startsWith("blob:") || reqUrl.startsWith("file:")) {
           return reqUrl;
         }
-        const cleanBase = reqUrl.split(/[\\/]/).pop()?.split("?")[0]?.toLowerCase();
+        const cleanRel = reqUrl.replace(/\\/g, "/").replace(/^\.\//, "").split("?")[0].toLowerCase();
+        if (cleanRel && texRelMap[cleanRel]) return texRelMap[cleanRel];
+        const cleanBase = cleanRel.split("/").pop();
         if (cleanBase && texMap[cleanBase]) return texMap[cleanBase];
         return reqUrl;
       });
 
       let root = null;
-      if (info.ext === ".fbx") {
+      const isMmd = info.ext === ".pmx" || info.ext === ".pmd";
+      if (isMmd) {
+        root = await loadPmxOrPmdModel(info.url, info);
+      } else if (info.ext === ".fbx") {
         root = await new FBXLoader(manager).loadAsync(info.url);
+      } else if (info.ext === ".dae") {
+        const dae = await new ColladaLoader(manager).loadAsync(info.url);
+        root = dae.scene;
+      } else if (info.ext === ".obj") {
+        const objLoader = new OBJLoader(manager);
+        if (info.mtlUrl) {
+          try {
+            const mtl = await new MTLLoader(manager).loadAsync(info.mtlUrl);
+            mtl.preload();
+            objLoader.setMaterials(mtl);
+          } catch {}
+        }
+        root = await objLoader.loadAsync(info.url);
       } else {
         const gltf = await new GLTFLoader(manager).loadAsync(info.url);
         root = gltf.scene;
       }
+      if (loadSeq !== avatarLoadSeq) return;
 
       clearAvatarRoot();
       const matMap = info.materialMap || {};
@@ -997,10 +1054,8 @@ async function loadVrmFromPath(filePath) {
         if (obj.isBone) {
           const bname = (obj.name || "").toLowerCase();
           if (/(left_?upper_?arm|upperarm_?l|leftarm|arm_?l|l_?upperarm|shoulder\.l|upper_arm\.l)/i.test(bname)) {
-            obj.rotation.z += 1.16;
             if (!bonesFound.armL) bonesFound.armL = obj;
           } else if (/(right_?upper_?arm|upperarm_?r|rightarm|arm_?r|r_?upperarm|shoulder\.r|upper_arm\.r)/i.test(bname)) {
-            obj.rotation.z -= 1.16;
             if (!bonesFound.armR) bonesFound.armR = obj;
           } else if (!bonesFound.hips && /\bhips?\b|pelvis/i.test(bname)) {
             bonesFound.hips = obj;
@@ -1015,7 +1070,7 @@ async function loadVrmFromPath(filePath) {
           }
         }
 
-        if (obj.isMesh && obj.material) {
+        if (!isMmd && obj.isMesh && obj.material) {
           const origMats = Array.isArray(obj.material) ? obj.material : [obj.material];
           const fixedMats = origMats.map((m) => {
             const key = (m.name || "").trim().toLowerCase();
@@ -1074,10 +1129,26 @@ async function loadVrmFromPath(filePath) {
           root.userData.restHalfWidth = 0.48;
         }
         vrmAnimator.attachVrm(adapter, scene, camera, typeof style.scale === "number" ? style.scale : 1.0);
+        vrmAnimator.setModelFacePresets?.(info.facePresets || []);
         vrmAnimator.triggerAppear();
         reloadAnimationsForModel(adapter);
-        console.log(`[PET] Modelo ${info.ext.toUpperCase()} conectado al animador humanoide universal (${boundCount} blendshapes).`);
+        const detectedMorphCount = vrmAnimator.facialRigProfile?.allMorphs?.size ?? boundCount;
+        const facialProfile = vrmAnimator.facialRigProfile?.archetype || "procedural";
+        const facePresetCount = Array.isArray(info.facePresets) ? info.facePresets.length : 0;
+        console.log(
+          `[PET] Modelo ${info.ext.toUpperCase()} conectado al animador humanoide universal ` +
+          `(${detectedMorphCount} blendshapes detectados; perfil ${facialProfile}; ` +
+          `${facePresetCount} poses faciales nativas).`
+        );
       } else {
+        if (bonesFound.armL) {
+          bonesFound.armL.rotation.z += 1.16;
+          genericBoneRig.baseRot.armL = bonesFound.armL.rotation.clone();
+        }
+        if (bonesFound.armR) {
+          bonesFound.armR.rotation.z -= 1.16;
+          genericBoneRig.baseRot.armR = bonesFound.armR.rotation.clone();
+        }
         console.log(`[PET] Modelo ${info.ext.toUpperCase()} cargado en modo básico (${boundCount} blendshapes faciales).`);
       }
 
@@ -1108,7 +1179,7 @@ async function loadVrmFromPath(filePath) {
     }
 
     const loader = new GLTFLoader();
-    // Restaura targetNames desde primitives[0].extras.targetNames para modelos exportados con UniVRM 0.x / Blender
+    // Restaura targetNames y sanea exportadores VRM 0.x antiguos (VRoid 0.12, UniVRM 0.44, Playbox)
     loader.register((parser) => ({
       name: "VRMTargetNamesRestorer",
       beforeRoot() {
@@ -1119,6 +1190,45 @@ async function loadVrmFromPath(filePath) {
             if (!m.extras.targetNames && m.primitives?.[0]?.extras?.targetNames) {
               m.extras.targetNames = m.primitives[0].extras.targetNames;
             }
+          }
+        }
+        const v0 = parser.json?.extensions?.VRM;
+        if (v0) {
+          if (!v0.specVersion) v0.specVersion = "0.0";
+          const groups = v0.blendShapeMaster?.blendShapeGroups;
+          if (Array.isArray(groups)) {
+            const seenPresets = new Map();
+            const deduped = [];
+            for (const g of groups) {
+              const pKey = String(g?.presetName || "").trim().toLowerCase();
+              if (!pKey || pKey === "unknown") {
+                deduped.push(g);
+                continue;
+              }
+              if (!seenPresets.has(pKey)) {
+                seenPresets.set(pKey, g);
+                deduped.push(g);
+              } else {
+                const prev = seenPresets.get(pKey);
+                const seenBinds = new Set((prev.binds || []).map((b) => `${b.mesh}:${b.index}`));
+                for (const bd of (g.binds || [])) {
+                  const bk = `${bd.mesh}:${bd.index}`;
+                  if (!seenBinds.has(bk)) {
+                    (prev.binds = prev.binds || []).push(bd);
+                    seenBinds.add(bk);
+                  }
+                }
+                const seenMats = new Set((prev.materialValues || []).map((mv) => `${mv.materialName}:${mv.propertyName}`));
+                for (const mv of (g.materialValues || [])) {
+                  const mk = `${mv.materialName}:${mv.propertyName}`;
+                  if (!seenMats.has(mk)) {
+                    (prev.materialValues = prev.materialValues || []).push(mv);
+                    seenMats.add(mk);
+                  }
+                }
+              }
+            }
+            v0.blendShapeMaster.blendShapeGroups = deduped;
           }
         }
         return null;
@@ -1144,6 +1254,18 @@ async function loadVrmFromPath(filePath) {
             buildFallback3DAvatar();
             showSora();
             return;
+          }
+
+          try { VRMUtils.removeUnnecessaryVertices?.(gltf.scene); } catch {}
+          try { VRMUtils.combineSkeletons?.(gltf.scene); } catch {}
+          let maxMorphCount = 0;
+          vrm.scene.traverse((o) => {
+            if (o.isMesh && o.geometry?.morphAttributes?.position) {
+              maxMorphCount = Math.max(maxMorphCount, o.geometry.morphAttributes.position.length);
+            }
+          });
+          if (maxMorphCount > 64 && typeof VRMUtils?.combineMorphs === "function") {
+            try { VRMUtils.combineMorphs(vrm); } catch {}
           }
 
           if (vrm.scene && Array.isArray(gltf.parser?.json?.meshes)) {
@@ -1176,9 +1298,17 @@ async function loadVrmFromPath(filePath) {
           try {
             vrm.scene.updateMatrixWorld(true);
             const rawBox = new THREE.Box3().setFromObject(vrm.scene);
+            if (Number.isFinite(rawBox.min.y) && Math.abs(rawBox.min.y) > 0.02) {
+              vrm.scene.position.y -= rawBox.min.y;
+              vrm.scene.updateMatrixWorld(true);
+            }
             const rawWidth = rawBox.max.x - rawBox.min.x;
+            const rawHeight = rawBox.max.y - rawBox.min.y;
             // Excluimos el exceso de envergadura de brazos en T-pose (multiplicador 0.42), conservando ancho de coletas/faldas
-            vrm.scene.userData.restHalfWidth = THREE.MathUtils.clamp(rawWidth * 0.42, 0.44, 0.68);
+            vrm.scene.userData.restHalfWidth = THREE.MathUtils.clamp(rawWidth * 0.42, 0.30, 0.68);
+            if (Number.isFinite(rawHeight) && rawHeight > 0.45) {
+              vrm.scene.userData.restTopY = rawHeight;
+            }
           } catch {
             vrm.scene.userData.restHalfWidth = 0.48;
           }
@@ -1364,9 +1494,6 @@ function connectWebSocket() {
           backendState = data.estado;
           customBadgeText =
             typeof data.texto === "string" && data.estado === "escuchando" ? data.texto : "";
-          if (backendState === "idle" || backendState === "escuchando") {
-            audioLevel = 0;
-          }
           updateStateUI();
         } else if (typeof data.texto === "string" && data.estado === "escuchando") {
           customBadgeText = data.texto;
@@ -1576,9 +1703,70 @@ function applyTestAnimation(animName) {
   }
 }
 
+async function playBirthGreeting({ visualState = "saludo", texto = "", audioBase64 = "" } = {}) {
+  showSora();
+  backendState = visualState || "saludo";
+  if (texto) showDialog(texto, 7500);
+  updateStateUI();
+
+  const finishSpeak = () => {
+    audioLevel = 0;
+    ttsActive = false;
+    backendState = "idle";
+    updateStateUI();
+  };
+
+  if (audioBase64) {
+    try {
+      const bin = atob(audioBase64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx();
+      const buffer = await ctx.decodeAudioData(bytes.buffer);
+      const source = ctx.createBufferSource();
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      source.buffer = buffer;
+      source.connect(analyser);
+      analyser.connect(ctx.destination);
+
+      ttsActive = true;
+      const dataArr = new Uint8Array(analyser.frequencyBinCount);
+      let rafId = 0;
+      const pump = () => {
+        analyser.getByteTimeDomainData(dataArr);
+        let sum = 0;
+        for (let i = 0; i < dataArr.length; i++) {
+          const v = (dataArr[i] - 128) / 128;
+          sum += v * v;
+        }
+        audioLevel = Math.min(1, Math.sqrt(sum / dataArr.length) * 4.5);
+        lastAudioPacketAt = performance.now();
+        rafId = requestAnimationFrame(pump);
+      };
+      source.onended = () => {
+        cancelAnimationFrame(rafId);
+        ctx.close().catch(() => {});
+        finishSpeak();
+      };
+      pump();
+      source.start(0);
+      return;
+    } catch (err) {
+      console.warn("No se pudo reproducir audio base64:", err);
+    }
+  }
+  setTimeout(finishSpeak, 2400);
+}
+
 window.petAPI.onWsCommand((payload) => {
   if (payload?.accion === "test_animacion") {
     applyTestAnimation(payload.animacion);
+    return;
+  }
+  if (payload?.accion === "sora_birth_greeting") {
+    playBirthGreeting(payload);
     return;
   }
   if (activeWs && activeWs.readyState === WebSocket.OPEN) {
@@ -1586,7 +1774,32 @@ window.petAPI.onWsCommand((payload) => {
   }
 });
 
+function applyPetThemeTokens(tokens) {
+  const root = document.documentElement;
+  if (!tokens) {
+    root.style.removeProperty("--pet-surface");
+    root.style.removeProperty("--pet-border");
+    root.style.removeProperty("--pet-text");
+    root.style.removeProperty("--pet-muted");
+    root.style.removeProperty("--pet-accent");
+    root.style.removeProperty("--pet-radius");
+    return;
+  }
+  if (tokens.color_surface) root.style.setProperty("--pet-surface", tokens.color_surface);
+  if (tokens.color_text) root.style.setProperty("--pet-text", tokens.color_text);
+  if (tokens.color_text_muted) root.style.setProperty("--pet-muted", tokens.color_text_muted);
+  if (tokens.color_accent || tokens.color_primary) {
+    root.style.setProperty("--pet-accent", tokens.color_accent || tokens.color_primary);
+  }
+  if (typeof tokens.border_radius_px === "number") {
+    root.style.setProperty("--pet-radius", `${tokens.border_radius_px}px`);
+  }
+}
+
 window.petAPI.onStyleUpdate((nextStyle) => {
+  if (nextStyle.themeTokens !== undefined) {
+    applyPetThemeTokens(nextStyle.themeTokens);
+  }
   if (nextStyle.toggleDebugHud !== undefined) {
     isDebugVisible = Boolean(nextStyle.toggleDebugHud);
     if (debugHud) debugHud.classList.toggle("hidden", !isDebugVisible);
@@ -2514,7 +2727,15 @@ function animate(currentTime = 0) {
       : (vrmAnimator?.zoneReactionTimer > 0 && vrmAnimator?.zoneReaction)
       ? vrmAnimator.zoneReaction
       : backendState;
-  morphController.update(dt, morphState, smoothLevel, audioFrame, isBlink, vrmAnimator?.face?.output || null);
+  // Los perfiles faciales especializados escriben sus morphs dentro de
+  // VrmPoseAnimator. Evitar una segunda pasada genérica impide duplicar formas
+  // equivalentes (por ejemplo, los visemas japoneses y VRC de Miku NT).
+  const hasDedicatedMorphProfile =
+    Boolean(currentVrm?.isUniversalAdapter) &&
+    vrmAnimator?.facialRigProfile?.archetype !== "STANDARD_VRM";
+  if (!hasDedicatedMorphProfile) {
+    morphController.update(dt, morphState, smoothLevel, audioFrame, isBlink, null);
+  }
   renderer.render(scene, camera);
 }
 
@@ -2566,47 +2787,27 @@ async function bootstrapInitialAvatar() {
     const rt = await window.petAPI?.getRuntimeConfig?.();
     if (rt && rt.wsUrl) WS_URL = rt.wsUrl;
   } catch {}
-  buildFallback3DAvatar();
   connectWebSocket();
   updateStateUI();
-  showSora();
   requestAnimationFrame(animate);
 
   try {
     const rawSaved = localStorage.getItem("sora_style_v2");
     const saved = rawSaved ? JSON.parse(rawSaved) : {};
 
-    // Clampeo y sanitización estricta para permitir escala mini (0.35x) y evitar encuadres rotos
     style.scale = Math.min(1.35, Math.max(0.35, typeof saved.scale === "number" ? saved.scale : 1.0));
     style.zoom = Math.min(1.35, Math.max(0.85, typeof saved.zoom === "number" ? saved.zoom : 1.0));
     style.offsetY = Math.abs(saved.offsetY || 0) > 0.25 ? 0.0 : (saved.offsetY || 0.0);
     style.cameraMode = saved.cameraMode || "full";
-    style.autoHide = false; // Por defecto SIEMPRE visible en pantalla
+    style.autoHide = false;
 
     if (saved.hairColor) style.hairColor = saved.hairColor;
     if (saved.eyeColor) style.eyeColor = saved.eyeColor;
     if (saved.accentColor) style.accentColor = saved.accentColor;
 
-    let targetPath = saved.vrmPath;
-    if (!targetPath && window.petAPI?.getDefaultVrmPath) {
-      targetPath = await window.petAPI.getDefaultVrmPath();
-    }
-    if (!targetPath && window.petAPI?.listAvatars) {
-      const list = await window.petAPI.listAvatars();
-      if (list && list.length > 0) targetPath = list[0].path;
-    }
-
-    if (targetPath) {
-      style.vrmPath = targetPath;
-      await loadVrmFromPath(targetPath);
-    } else {
-      updateCameraAndFraming();
-      showSora();
-    }
-  } catch (err) {
-    console.warn("Fallo durante el arranque autónomo:", err);
     updateCameraAndFraming();
-    showSora();
+  } catch (err) {
+    console.warn("Fallo durante inicialización de visor:", err);
   }
 }
 

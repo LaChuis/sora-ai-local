@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import multiprocessing
+import os
 import re
 from typing import Any
 
@@ -11,15 +13,35 @@ from audio.chime import ensure_wake_chime_wav
 from audio.stt import SpeechToTextListener
 from audio.tts import PiperTTSEngine
 from brain.architect_client import ArchitectBrain
+from brain.evolution_worker import EvolutionWorker
 from brain.ollama_client import OllamaClient, OllamaError
 from brain.orchestrator import CognitiveOrchestrator
 from brain.semantic_router import SemanticRouter
+from brain.sora_prompt_assembler import TAG_TO_VISUAL_STATE, assemble_sora_messages, strip_emotion_tag
 from brain.vram_manager import unload_all_models
 from config import BASE_DIR, config
-from core.telemetry import finish_turn, start_turn
+from core.win_hardening import attach_self_to_kill_on_close_job
+from integrations.alexa import AlexaIntegration
+from integrations.events import EventBus
+from integrations.external import (
+    BlePresenceIntegration,
+    BroadlinkIrIntegration,
+    SerialBridgeIntegration,
+)
+from integrations.inbound import InboundChannel
+from integrations.media_keys import MediaKeysIntegration
+from integrations.policy import reset_remote_mode, set_remote_mode
+from integrations.registry import IntegrationRegistry
+from integrations.secrets import SecretStore
+from integrations.spotify import SpotifyIntegration
+from integrations.tuya import TuyaIntegration
 from memory.memory_store import MemoryStore
 from memory.reminder_manager import ReminderManager
+from memory.sora_store import SoraStore, resolve_user_data_dir
 from os_adapters.audio_ducking import AudioDucker
+from server.feature_flags import is_flag_enabled
+from server.http_api import create_sora_api_app, start_uvicorn_task
+from server.local_auth import get_or_create_api_token
 from server.ws_server import PetWebSocketServer
 from tools.confirmation_manager import ConfirmationManager
 from tools.local_tools import LocalTools
@@ -29,6 +51,8 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
+# Silenciar trazas de sondeo TCP vacío (checkWsServerUp) sobre el puerto WebSocket
+logging.getLogger("websockets.server").setLevel(logging.CRITICAL)
 logger = logging.getLogger("sora")
 
 
@@ -64,8 +88,79 @@ async def run_assistant() -> None:
     loop = asyncio.get_running_loop()
 
     memory = MemoryStore(config.memory.memory_dir)
+    sora_store = SoraStore(resolve_user_data_dir(config.memory.memory_dir))
+    active_sora_id: str | None = None
+
+    def provide_sora_messages(user_text: str) -> tuple[list[dict[str, str]], dict[str, Any]] | None:
+        if not active_sora_id:
+            return None
+        sora = sora_store.get_sora(active_sora_id)
+        if sora is None:
+            return None
+        history = sora_store.get_recent_messages(active_sora_id, limit=12)
+        msgs = assemble_sora_messages(
+            sora,
+            sora.get("evolution"),
+            history,
+            user_text,
+            max_history_messages=config.ollama.max_history_messages,
+            user_profile=sora_store.get_user_profile(),
+            user_facts=sora_store.list_user_facts(limit=10),
+        )
+        return msgs, sora["core_dna"].get("llm_params", {})
+
     reminders = ReminderManager(config.memory.memory_dir)
     confirmations = ConfirmationManager(default_timeout=30.0)
+    integration_events = EventBus()
+    integration_inbound = InboundChannel()
+    integration_registry = IntegrationRegistry(
+        secrets=SecretStore(),
+        confirmations=confirmations,
+        event_bus=integration_events,
+        inbound=integration_inbound,
+    )
+    # Spotify queda listo pero desactivado por defecto (requiere cuenta Premium para controlar reproducción).
+    if is_flag_enabled("integrations", "spotify"):
+        integration_registry.register(
+            SpotifyIntegration(
+                config=integration_registry.config,
+                secrets=integration_registry.secrets,
+                api_port=int(os.environ.get("SORA_API_PORT", "8766")),
+            )
+        )
+    integration_registry.register(MediaKeysIntegration())
+    # Alexa queda lista pero desactivada por defecto hasta publicar la skill y el túnel/relay.
+    alexa_integration: AlexaIntegration | None = None
+    if is_flag_enabled("integrations", "alexa"):
+        alexa_integration = AlexaIntegration(
+            config=integration_registry.config,
+            secrets=integration_registry.secrets,
+        )
+        integration_registry.register(alexa_integration)
+    integration_registry.register(
+        TuyaIntegration(
+            config=integration_registry.config,
+            secrets=integration_registry.secrets,
+        )
+    )
+    integration_registry.register(
+        BroadlinkIrIntegration(
+            config=integration_registry.config,
+            secrets=integration_registry.secrets,
+        )
+    )
+    integration_registry.register(
+        SerialBridgeIntegration(
+            config=integration_registry.config,
+            secrets=integration_registry.secrets,
+        )
+    )
+    integration_registry.register(
+        BlePresenceIntegration(
+            config=integration_registry.config,
+            secrets=integration_registry.secrets,
+        )
+    )
     architect = ArchitectBrain(
         cfg=config.architect,
         ollama_base_url=config.ollama.base_url,
@@ -88,6 +183,7 @@ async def run_assistant() -> None:
             "vision": config.features.vision,
             "documents": config.features.documents,
         },
+        integrations=integration_registry,
     )
     fast_brain = OllamaClient(
         cfg=config.ollama,
@@ -95,12 +191,14 @@ async def run_assistant() -> None:
         tool_executor=tools.execute_async,
         system_prompt_provider=memory.build_system_prompt,
         tool_schema_provider=tools.get_schemas,
+        sora_messages_provider=provide_sora_messages,
+        extra_tool_hint=integration_registry.tool_hints(),
     )
     router = SemanticRouter(
         base_url=config.ollama.base_url,
         model=config.ollama.router_model,
         keep_alive=config.ollama.keep_alive,
-        think=config.ollama.think,
+        domains_provider=tools.known_domains,
     )
     orchestrator = CognitiveOrchestrator(
         router=router,
@@ -159,9 +257,11 @@ async def run_assistant() -> None:
             recuerdos=memory.companion.memories,
         )
 
+    last_text_turn: tuple[str, float] = ("", 0.0)
+
     async def on_client_command(data: dict[str, Any]) -> None:
         nonlocal wake_word_enabled, awaiting_command, speech_started_in_window
-        nonlocal mic_muted, restore_mute_after_turn, gaming_mode, coworker_continuous_mic
+        nonlocal mic_muted, restore_mute_after_turn, gaming_mode, coworker_continuous_mic, last_text_turn
         action = data.get("accion")
         if action == "activar":
             # Toggle Alt+S: Si ya está en modo continuo, lo apaga; si está apagado, lo abre permanentemente
@@ -223,6 +323,17 @@ async def run_assistant() -> None:
             active_engine = await asyncio.to_thread(tts.set_engine, motor)
             logger.info("Motor TTS activo: %s (solicitado=%s)", active_engine, motor)
             await ws_server.broadcast_state("idle", texto=f"Motor de voz: {active_engine}")
+        elif action == "configurar_tts":
+            cfg_payload = data.get("config") if isinstance(data.get("config"), dict) else data
+            status = await asyncio.to_thread(tts.configure_hot, cfg_payload)
+            rvc_tag = f" + RVC ({status['rvc_mode']})" if status.get("rvc_active") else ""
+            logger.info(
+                "TTS actualizado en vivo: activo=%s (solicitado=%s)%s",
+                status["active_engine"],
+                status["requested_engine"],
+                rvc_tag,
+            )
+            await ws_server.broadcast_extra(tts_status=status)
         elif action == "modo_audifonos":
             headphones_mode = bool(data.get("activo", False))
             logger.info("Modo Audífonos (barge-in por voz): %s", "ACTIVO" if headphones_mode else "DESACTIVADO")
@@ -241,9 +352,19 @@ async def run_assistant() -> None:
             else:
                 logger.info("Modo Gaming desactivado.")
                 await ws_server.broadcast_state("idle")
+        elif action == "activar_sora":
+            sid = str(data.get("sora_id", "")).strip()
+            if sid:
+                await activate_sora_session(sid)
         elif action in ("enviar_texto", "chat"):
             raw_text = str(data.get("texto", "")).strip()
             if raw_text:
+                import time as _time
+                now_ts = _time.monotonic()
+                if raw_text == last_text_turn[0] and (now_ts - last_text_turn[1]) < 0.85:
+                    logger.info("Texto duplicado inmediato ignorado: %s", raw_text)
+                    return
+                last_text_turn = (raw_text, now_ts)
                 logger.info("Texto recibido desde interfaz: %s", raw_text)
                 await ws_server.broadcast_state("chat_usuario", texto=raw_text)
                 handled, _approved = confirmations.try_resolve_from_text(raw_text)
@@ -278,6 +399,63 @@ async def run_assistant() -> None:
             if rec_texto:
                 memory.companion.add_user_memory(rec_texto)
                 await broadcast_companion_state()
+        elif action == "eliminar_recuerdo_waifu":
+            rec_texto = str(data.get("texto", "")).strip()
+            if rec_texto:
+                memory.companion.remove_user_memory(rec_texto)
+                await broadcast_companion_state()
+        elif action == "modificar_companera":
+            memory.companion.set_companion_stats(
+                affection=data.get("afecto"),
+                mood=data.get("humor"),
+                energy=data.get("energia"),
+            )
+            await broadcast_companion_state()
+        elif action == "obtener_personalidad":
+            await ws_server.broadcast_extra(personalidad=memory.personality.get_state())
+            await broadcast_companion_state()
+        elif action == "integracion_estado":
+            await ws_server.broadcast_extra(integraciones=integration_registry.estado())
+        elif action == "actualizar_personalidad":
+            patch = data.get("personalidad") if isinstance(data.get("personalidad"), dict) else data
+            updated = memory.personality.update(patch)
+            if data.get("reset_chat", True):
+                fast_brain._history.clear()
+            await ws_server.broadcast_extra(personalidad=updated)
+            if data.get("saludar") and updated.get("first_mes"):
+                greeting = str(updated["first_mes"])
+                await ws_server.broadcast_state("saludo", texto=greeting)
+                await ws_server.broadcast_state("chat_respuesta", texto=greeting)
+                asyncio.create_task(tts.speak(greeting))
+        elif action == "aplicar_pack_hub":
+            manifest = data.get("manifest")
+            if isinstance(manifest, dict):
+                try:
+                    updated = memory.personality.apply_sora_pack(manifest)
+                    card_data = (manifest.get("card") or {}).get("data") or manifest.get("data") or {}
+                    ext = card_data.get("extensions") if isinstance(card_data.get("extensions"), dict) else {}
+                    tama = ext.get("sora_tamagotchi")
+                    if isinstance(tama, dict) and isinstance(tama.get("initial_stats"), dict):
+                        st = tama["initial_stats"]
+                        memory.companion.set_companion_stats(
+                            affection=st.get("bond"),
+                            energy=st.get("energy"),
+                        )
+                    svoice = ext.get("sora_voice")
+                    if isinstance(svoice, dict) and svoice.get("engine") in ("piper", "kokoro"):
+                        vcfg: dict[str, Any] = {"engine": svoice["engine"]}
+                        if svoice["engine"] == "kokoro" and svoice.get("preset_id"):
+                            vcfg["kokoro_voice"] = svoice["preset_id"]
+                        await asyncio.to_thread(tts.configure_hot, vcfg)
+                    fast_brain._history.clear()
+                    await ws_server.broadcast_extra(personalidad=updated)
+                    await broadcast_companion_state()
+                    greeting = str(updated.get("first_mes") or "").strip()
+                    if greeting:
+                        await ws_server.broadcast_state("saludo", texto=greeting)
+                        await ws_server.broadcast_state("chat_respuesta", texto=greeting)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Error aplicando sora_pack de Sora Hub: %s", exc)
 
     ws_server = PetWebSocketServer(config.ws, on_client_command=on_client_command)
 
@@ -308,45 +486,116 @@ async def run_assistant() -> None:
             finally:
                 await ws_server.broadcast_state("idle")
 
-    async def process_user_turn(user_text: str, source: str = "voz") -> str:
+    async def on_stream_emotion_tag(raw_tag: str) -> None:
+        from brain.orchestrator import _VALID_EMOTIONS
+
+        key = raw_tag.strip().lower()
+        visual = TAG_TO_VISUAL_STATE.get(key) or _VALID_EMOTIONS.get(key, "hablando")
+        await ws_server.broadcast_extra(emotion_tag=f"[{key}]")
+        await publish_state(visual, None)
+
+    async def on_sora_evolved(sid: str, evolution: dict[str, Any]) -> None:
+        if sid == active_sora_id:
+            await ws_server.broadcast_extra(sora_evolution=evolution, sora_id=sid)
+
+    evolution_worker = EvolutionWorker(
+        store=sora_store,
+        ollama_base_url=config.ollama.base_url,
+        model=config.ollama.model,
+        num_ctx=config.ollama.num_ctx,
+        keep_alive=config.ollama.keep_alive,
+        on_evolved=on_sora_evolved,
+    )
+
+    async def activate_sora_session(sid: str) -> None:
+        nonlocal active_sora_id
+        sora = sora_store.get_sora(sid)
+        if sora is None:
+            return
+        active_sora_id = sid
+        fast_brain._history.clear()
+        v_updates: dict[str, object] = {"engine": sora["voice_provider"]}
+        if sora["voice_provider"] == "piper":
+            v_updates["voice"] = sora["voice_id"]
+        elif sora["voice_provider"] == "kokoro":
+            v_updates["kokoro_voice"] = sora["voice_id"]
+        elif sora["voice_provider"] == "fish_audio":
+            v_updates["fish_voice_id"] = sora["voice_id"]
+            if sora["fallback_voice_provider"] == "piper":
+                v_updates["voice"] = sora["fallback_voice_id"]
+        await asyncio.to_thread(tts.configure_hot, v_updates)
+        await ws_server.broadcast_extra(sora_activated=sora)
+
+    async def on_sora_deleted(sid: str) -> None:
+        nonlocal active_sora_id
+        if active_sora_id == sid:
+            active_sora_id = None
+            fast_brain._history.clear()
+
+    sora_api_app = create_sora_api_app(
+        sora_store,
+        tts,
+        ollama_base_url=config.ollama.base_url,
+        ollama_model=config.ollama.model,
+        num_ctx=config.ollama.num_ctx,
+        on_activate=activate_sora_session,
+        on_deleted=on_sora_deleted,
+        integration_registry=integration_registry,
+        local_api_token=get_or_create_api_token(config.memory.memory_dir / "integrations" / "api.token"),
+    )
+    api_server: Any = None
+    api_task: asyncio.Task[None] | None = None
+
+    async def process_user_turn(user_text: str, source: str = "voz", speak: bool = True) -> str:
         nonlocal awaiting_command, speech_started_in_window, mic_muted, restore_mute_after_turn, coworker_continuous_mic
         async with turn_lock:
             cancel_awaiting_timer()
-            metrics = start_turn(source=source)
             logger.info("[TURNO %s] Usuario: %s", source.upper(), user_text)
             await ws_server.broadcast_state("pensando", user_message=user_text)
             ducker.duck()
 
-            # Si NO estamos en modo compañero continuo, pausamos el mic temporalmente durante el turno
             if stt is not None and not coworker_continuous_mic:
                 stt.set_microphone(False)
 
+            turn_sora_id = active_sora_id
             reply_result = ""
+
+            async def _silent_speak(_text: str) -> None:
+                return None
+
+            speak_text_fn = tts.speak if speak else _silent_speak
+            speak_stream_fn = (
+                (lambda: tts.speak_stream(fast_brain.chat_stream(user_text, on_emotion_tag=on_stream_emotion_tag)))
+                if speak
+                else None
+            )
+            play_wav_fn = tts.play_wav_file if speak else None
+
             try:
                 reply_result = await orchestrator.handle_turn(
                     user_text=user_text,
                     publish_state=publish_state,
-                    speak_text=tts.speak,
-                    speak_stream=lambda: tts.speak_stream(fast_brain.chat_stream(user_text)),
-                    play_wav=tts.play_wav_file,
+                    speak_text=speak_text_fn,
+                    speak_stream=speak_stream_fn,
+                    play_wav=play_wav_fn,
                 )
-                # Notificar respuesta completa para los clientes de chat
                 await ws_server.broadcast_state("chat_respuesta", texto=reply_result)
+                if turn_sora_id:
+                    tag, clean = strip_emotion_tag(reply_result)
+                    sora_store.append_chat_message(turn_sora_id, "user", user_text)
+                    sora_store.append_chat_message(turn_sora_id, "assistant", clean, emotion_tag=tag)
+                    sora_store.touch_last_active(turn_sora_id)
+                    evolution_worker.notify_turn(turn_sora_id, user_text)
             except OllamaError as exc:
                 logger.error("Fallo del cerebro local: %s", exc)
-                metrics.ok = False
-                metrics.error = f"OllamaError: {exc}"
                 reply_result = "No pude comunicarme bien con el modelo local de Ollama."
-                await ws_server.broadcast_state("confundido", texto=reply_result)
+                await ws_server.broadcast_state("confundido", texto=reply_result, es_error=True)
                 await asyncio.sleep(2.0)
             except Exception as exc:  # noqa: BLE001
                 logger.exception("Error procesando turno del usuario")
-                metrics.ok = False
-                metrics.error = f"{type(exc).__name__}: {exc}"
                 reply_result = f"Ocurrió un error inesperado: {exc}"
-                await ws_server.broadcast_state("confundido", texto=reply_result)
+                await ws_server.broadcast_state("confundido", texto=reply_result, es_error=True)
             finally:
-                finish_turn(metrics, reply_result)
                 ducker.restore()
                 cancel_awaiting_timer()
                 speech_started_in_window = False
@@ -372,6 +621,17 @@ async def run_assistant() -> None:
                     logger.info("[ESTADO] -> idle")
                     await ws_server.broadcast_state("idle")
             return reply_result
+
+    async def handle_inbound_request(texto: str, origen: str, hablar: bool) -> str:
+        token = set_remote_mode(True)
+        try:
+            return await process_user_turn(texto, source=f"integracion:{origen}", speak=hablar)
+        finally:
+            reset_remote_mode(token)
+
+    integration_inbound.set_handler(handle_inbound_request)
+    if alexa_integration is not None:
+        alexa_integration.set_submitter(handle_inbound_request)
 
     async def on_listening() -> None:
         nonlocal speech_started_in_window
@@ -448,6 +708,8 @@ async def run_assistant() -> None:
                 await asyncio.sleep(900)  # Cada 15 minutos
                 if gaming_mode or mic_muted:
                     continue
+                if not memory.personality.get_state().get("allow_proactive", True):
+                    continue
                 active_title = await asyncio.to_thread(get_active_window_title)
                 initiative = memory.companion.check_heartbeat_initiative(active_title)
                 if initiative:
@@ -502,19 +764,59 @@ async def run_assistant() -> None:
                 stt.set_microphone(True)
             await ws_server.broadcast_state("idle")
 
+    async def on_integration_event(event: Any) -> None:
+        payload = event.to_dict() if hasattr(event, "to_dict") else dict(event)
+        await ws_server.broadcast_extra(integracion_evento=payload)
+        if not getattr(event, "requiere_voz", False):
+            return
+        frase = str(getattr(event, "texto_voz", "") or "").strip()
+        if not frase or gaming_mode:
+            return
+        async with turn_lock:
+            await ws_server.broadcast_state("chat_respuesta", texto=frase)
+            if stt is not None:
+                stt.set_microphone(False)
+            try:
+                await tts.speak(frase)
+            finally:
+                if stt is not None and not mic_muted and not gaming_mode:
+                    stt.set_microphone(True)
+                await ws_server.broadcast_state("idle")
+
+    integration_events.set_handler(on_integration_event)
+
     reminder_task: asyncio.Task[None] | None = None
+    integrations_task: asyncio.Task[None] | None = None
+
+    def _report_boot_stage(stage: str, pct: int, message: str) -> None:
+        print(f"SORA_BOOT_STAGE:{stage}:{pct}:{message}", flush=True)
 
     try:
+        _report_boot_stage("ws", 28, "Abriendo canal neuronal WebSocket...")
         await ws_server.start()
+        api_port = int(os.environ.get("SORA_API_PORT", "8766"))
+        api_host = os.environ.get("SORA_HTTP_HOST", config.ws.host)
+        api_server, api_task = start_uvicorn_task(sora_api_app, host=api_host, port=api_port)
+        _report_boot_stage("ollama", 45, "Verificando modelo local de lenguaje...")
+        await ws_server.broadcast_extra(boot_stage="ollama", boot_progress=45, boot_message="Verificando modelo local de lenguaje...")
         await fast_brain.health_check()
+        _report_boot_stage("tts", 65, "Cargando motor de voz de Sora...")
+        await ws_server.broadcast_extra(boot_stage="tts", boot_progress=65, boot_message="Cargando motor de voz de Sora...")
         await asyncio.to_thread(tts.load)
+        initial_sora_id = os.environ.get("SORA_ACTIVE_ID", "").strip()
+        if initial_sora_id:
+            await activate_sora_session(initial_sora_id)
         # Pre-generar muletillas de voz en segundo plano para latencia 0 en tareas pesadas
         asyncio.create_task(asyncio.to_thread(orchestrator.filler_manager.ensure_fillers, tts))
+        _report_boot_stage("stt", 85, "Calibrando escucha y reconocimiento de voz...")
+        await ws_server.broadcast_extra(boot_stage="stt", boot_progress=85, boot_message="Calibrando escucha y reconocimiento de voz...")
         await stt.start()
         guardian_task = asyncio.create_task(guardian.monitor_loop())
         heartbeat_task = asyncio.create_task(companion_heartbeat_loop())
         reminder_task = asyncio.create_task(reminders.monitor_loop(on_reminder_due))
-        await ws_server.broadcast_state("idle")
+        integrations_task = asyncio.create_task(integration_registry.start_all())
+        _report_boot_stage("ready", 100, "Sora lista para acompañarte")
+        await ws_server.broadcast_state("idle", ready=True, boot_stage="ready", boot_progress=100, boot_message="Sora lista para acompañarte")
 
         logger.info(
             "Modo de escucha -> activacion_por_nombre=%s | ventana_espera=%.0fs",
@@ -590,11 +892,28 @@ async def run_assistant() -> None:
         if reminder_task is not None:
             reminder_task.cancel()
             await asyncio.gather(reminder_task, return_exceptions=True)
+        if integrations_task is not None:
+            integrations_task.cancel()
+            await asyncio.gather(integrations_task, return_exceptions=True)
+        try:
+            await integration_registry.stop_all()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Error deteniendo integraciones: %s", exc)
         stt.shutdown()
+        if api_server is not None:
+            api_server.should_exit = True
+        if api_task is not None:
+            await asyncio.gather(api_task, return_exceptions=True)
+        await evolution_worker.close()
         await orchestrator.close()
         await ws_server.stop()
 
 
 if __name__ == "__main__":
-    # Obligatorio en Windows para multiprocessing interno de RealtimeSTT
+    # Obligatorio en Windows para multiprocessing interno de RealtimeSTT + limpieza atómica
+    multiprocessing.freeze_support()
+    try:
+        attach_self_to_kill_on_close_job()
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("No se pudo adjuntar Job Object: %s", exc)
     asyncio.run(run_assistant())

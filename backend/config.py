@@ -14,17 +14,22 @@ PROJECT_ROOT = BASE_DIR.parent
 MODELS_DIR = BASE_DIR / "models"
 PIPER_MODELS_DIR = MODELS_DIR / "piper"
 
-try:
-    from dotenv import load_dotenv
-except ImportError:  # python-dotenv es opcional en tiempo de ejecución
-    load_dotenv = None  # type: ignore[assignment]
-
-if load_dotenv is not None:
-    load_dotenv(PROJECT_ROOT / ".env", override=False)
-
 
 def _load_settings() -> dict[str, Any]:
     return load_or_create_settings(PROJECT_ROOT, BASE_DIR)
+
+
+def _secret_or_setting(secret_name: str, fallback: str) -> str:
+    """Lee un secreto del almacén cifrado (DPAPI) antes de caer al JSON de ajustes."""
+    try:
+        from integrations.secrets import SecretStore
+
+        value = SecretStore().get(secret_name)
+        if value:
+            return value
+    except Exception:
+        pass
+    return fallback
 
 
 _S = _load_settings()
@@ -54,16 +59,11 @@ class OllamaConfig:
     router_model: str = os.environ.get("SORA_ROUTER_MODEL", str(_OL.get("router_model", "qwen3:4b")))
     model: str = os.environ.get("SORA_FAST_MODEL", str(_OL.get("model", "qwen3:4b")))
     heavy_model: str = os.environ.get("SORA_HEAVY_MODEL", str(_OL.get("heavy_model", "qwen3:4b")))
-    vision_model: str = os.environ.get("SORA_VISION_MODEL", str(_OL.get("vision_model", "qwen2.5vl:7b")))
+    vision_model: str = os.environ.get("SORA_VISION_MODEL", str(_OL.get("vision_model", "qwen2.5-vl:7b")))
     timeout_seconds: float = float(_OL.get("timeout_seconds", 180.0))
     keep_alive: str = os.environ.get("OLLAMA_KEEP_ALIVE", str(_OL.get("keep_alive", "5m")))
     num_ctx: int = int(os.environ.get("SORA_NUM_CTX", str(_OL.get("num_ctx", 4096))))
     max_history_messages: int = int(_OL.get("max_history_messages", 6))
-    think: bool = (
-        os.environ["OLLAMA_THINK"] == "1"
-        if "OLLAMA_THINK" in os.environ
-        else bool(_OL.get("think", False))
-    )
     system_prompt: str = (
         "Eres Sora, una asistente virtual personal 100% local que vive en el escritorio del usuario. "
         "Responde siempre en español natural, directo y breve (máximo 2 o 3 frases cortas cuando converses), "
@@ -79,11 +79,6 @@ class ArchitectConfig:
     api_base_url: str = os.environ.get("ARCHITECT_API_URL", str(_AR.get("api_base_url", "https://api.deepseek.com/v1")))
     api_model: str = os.environ.get("ARCHITECT_API_MODEL", str(_AR.get("api_model", "deepseek-reasoner")))
     api_key_env: str = str(_AR.get("api_key_env", "DEEPSEEK_API_KEY"))
-    think: bool = (
-        os.environ["ARCHITECT_THINK"] == "1"
-        if "ARCHITECT_THINK" in os.environ
-        else bool(_AR.get("think", False))
-    )
 
 
 @dataclass(frozen=True)
@@ -117,25 +112,55 @@ _VOICE_PITCH = float(_VOICE_PARTS[1]) if len(_VOICE_PARTS) > 1 else 0.0
 
 @dataclass(frozen=True)
 class TTSConfig:
-    engine: str = os.environ.get("TTS_ENGINE", str(_TT.get("engine", "piper")))
+    engine: str = (
+        lambda e: "piper" if e == "edge" else e
+    )(os.environ.get("TTS_ENGINE", str(_TT.get("engine", "piper"))).strip().lower())
     model_path: Path = PIPER_MODELS_DIR / f"{_VOICE_NAME}.onnx"
     config_path: Path = PIPER_MODELS_DIR / f"{_VOICE_NAME}.onnx.json"
-    edge_voice: str = os.environ.get("EDGE_TTS_VOICE", str(_TT.get("edge_voice", "es-MX-DaliaNeural")))
     kokoro_voice: str = os.environ.get("KOKORO_VOICE", str(_TT.get("kokoro_voice", "ef_dora")))
+    anime_tts_url: str = os.environ.get(
+        "ANIME_TTS_URL", str(_TT.get("anime_tts_url", "http://127.0.0.1:8000/v1/audio/speech"))
+    )
+    anime_tts_voice: str = os.environ.get("ANIME_TTS_VOICE", str(_TT.get("anime_tts_voice", "megumin")))
+    anime_tts_model: str = str(_TT.get("anime_tts_model", "tts-1"))
+    anime_ref_audio: str = str(_TT.get("anime_ref_audio", ""))
+    fish_api_key: str = os.environ.get("FISH_API_KEY") or _secret_or_setting(
+        "tts:fish_api_key", str(_TT.get("fish_api_key", ""))
+    )
+    fish_voice_id: str = os.environ.get("FISH_VOICE_ID", str(_TT.get("fish_voice_id", "")))
+    fish_model: str = str(_TT.get("fish_model", "s3-pro-free"))
+    rvc_enabled: bool = (
+        os.environ["VOICE_TIMBRE_ENABLED"] == "1"
+        if "VOICE_TIMBRE_ENABLED" in os.environ
+        else bool(_TT.get("rvc_enabled", False))
+    )
+    rvc_model: str = str(_TT.get("rvc_model", ""))
+    rvc_index: str = str(_TT.get("rvc_index", ""))
+    rvc_pitch: int = int(os.environ.get("VOICE_PITCH_SHIFT", str(_TT.get("rvc_pitch", 0))))
+    rvc_api_url: str = os.environ.get("RVC_API_URL", str(_TT.get("rvc_api_url", "")))
     speaker_id: int | None = None
     pitch_semitones: float = _VOICE_PITCH
-    first_chunk_min_chars: int = int(_TT.get("first_chunk_min_chars", 10))
+    first_chunk_min_chars: int = int(_TT.get("first_chunk_min_chars", 8))
     next_chunk_min_chars: int = int(_TT.get("next_chunk_min_chars", 20))
     audio_ducking: bool = bool(_TT.get("audio_ducking", True))
 
 
 @dataclass(frozen=True)
 class VoiceTimbreConfig:
-    enabled: bool = os.environ.get("VOICE_TIMBRE_ENABLED", "0") == "1"
-    model_path: Path = BASE_DIR / "models" / "rvc" / "companion_voice.pth"
-    index_path: Path = BASE_DIR / "models" / "rvc" / "companion_voice.index"
-    pitch_shift: int = int(os.environ.get("VOICE_PITCH_SHIFT", "0"))
-    device: str = os.environ.get("VOICE_DEVICE", "cpu")
+    enabled: bool = bool(_TT.get("rvc_enabled", os.environ.get("VOICE_TIMBRE_ENABLED", "0") == "1"))
+    model_path: Path = (
+        Path(_TT["rvc_model"])
+        if _TT.get("rvc_model")
+        else BASE_DIR / "models" / "rvc" / "companion_voice.pth"
+    )
+    index_path: Path = (
+        Path(_TT["rvc_index"])
+        if _TT.get("rvc_index")
+        else BASE_DIR / "models" / "rvc" / "companion_voice.index"
+    )
+    pitch_shift: int = int(os.environ.get("VOICE_PITCH_SHIFT", str(_TT.get("rvc_pitch", 0))))
+    api_url: str = os.environ.get("RVC_API_URL", str(_TT.get("rvc_api_url", "")))
+    device: str = os.environ.get("VOICE_DEVICE", "auto")
 
 
 @dataclass(frozen=True)

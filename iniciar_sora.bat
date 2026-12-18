@@ -2,11 +2,10 @@
 title Sora AI Local - Asistente Personal
 cd /d "%~dp0"
 
-echo ==========================================================
-echo              SORA AI LOCAL - ASISTENTE PERSONAL
-echo ==========================================================
+if exist "%~dp0frontend-pet\node_modules\electron\dist\electron.exe" (
+    start "" /d "%~dp0frontend-pet" "%~dp0frontend-pet\node_modules\electron\dist\electron.exe" .
+    exit /b 0
+)
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0iniciar_sora.ps1"
-
-pause
-
+wscript.exe //nologo "%~dp0iniciar_sora_silencioso.vbs"
+exit /b 0

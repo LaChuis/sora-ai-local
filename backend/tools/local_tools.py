@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote_plus
 
+from integrations.policy import REMOTE_DOMAINS, is_remote_turn
+from integrations.registry import redact_args
 from memory.memory_store import MemoryStore
 from memory.reminder_manager import ReminderManager
 from tools.catalogs import (
@@ -32,6 +34,7 @@ from tools.confirmation_manager import (
     ConfirmationManager,
     is_dangerous_command,
     is_dangerous_web_task,
+    is_hard_blocked_command,
 )
 from tools.document_tools import (
     crear_documento_word,
@@ -104,18 +107,20 @@ class LocalTools:
         workspace_dir: Path,
         ollama_base_url: str = "http://127.0.0.1:11434",
         ollama_model: str = "qwen3:4b",
-        vision_model: str = "qwen2.5vl:7b",
+        vision_model: str = "qwen2.5-vl:7b",
         architect: Any = None,
         reminders: ReminderManager | None = None,
         confirmations: ConfirmationManager | None = None,
         preferred_browser: str = "auto",
         enabled_features: dict[str, bool] | None = None,
+        integrations: Any = None,
     ) -> None:
         self.memory = memory
         self.reminders = reminders or ReminderManager(memory.memory_dir)
         self.confirmations = confirmations
         self.preferred_browser = preferred_browser
         self.enabled_features = dict(enabled_features or {})
+        self.integrations = integrations
         self.workspace_dir = workspace_dir
         self.ollama_base_url = ollama_base_url
         self.ollama_model = ollama_model
@@ -131,19 +136,60 @@ class LocalTools:
             return True
         return bool(self.enabled_features.get(feat, True))
 
+    def _integration_schemas(self) -> list[dict[str, Any]]:
+        if self.integrations is None:
+            return []
+        try:
+            return list(self.integrations.schemas())
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("No se pudieron obtener schemas de integraciones: %s", exc)
+            return []
+
+    def _domain_map(self) -> dict[str, tuple[str, ...]]:
+        mapping: dict[str, tuple[str, ...]] = dict(TOOL_DOMAINS)
+        if self.integrations is not None:
+            try:
+                mapping.update(self.integrations.dominios_por_tool())
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("No se pudieron obtener dominios de integraciones: %s", exc)
+        return mapping
+
+    def _is_remote_allowed(self, name: str) -> bool:
+        domains = self._domain_map().get(name, ())
+        return any(dom in REMOTE_DOMAINS for dom in domains)
+
+    def known_domains(self) -> set[str]:
+        domains: set[str] = set()
+        for doms in self._domain_map().values():
+            domains.update(doms)
+        if self.integrations is not None:
+            try:
+                domains.update(self.integrations.dominios())
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("No se pudieron obtener dominios de integraciones: %s", exc)
+        if is_remote_turn():
+            domains = {dom for dom in domains if dom in REMOTE_DOMAINS}
+        return domains
+
     def get_schemas(self, domains: list[str] | None = None) -> list[dict[str, Any]]:
         """Filtra schemas por dominio solicitado y capacidades activas en sora_settings.json."""
         all_schemas = [s for s in self._raw_schemas() if self.is_tool_enabled(s["function"]["name"])]
+        all_schemas.extend(self._integration_schemas())
+        if is_remote_turn():
+            all_schemas = [s for s in all_schemas if self._is_remote_allowed(s["function"]["name"])]
         if not domains:
             return all_schemas
         clean_domains = {d for d in domains if d and d != "none"}
         if not clean_domains:
             return all_schemas
+        domain_map = self._domain_map()
         filtered = [
             s
             for s in all_schemas
-            if any(dom in clean_domains for dom in TOOL_DOMAINS.get(s["function"]["name"], ()))
+            if any(dom in clean_domains for dom in domain_map.get(s["function"]["name"], ()))
         ]
+        if not filtered:
+            logger.warning("Dominios %s sin herramientas; se exponen todas.", sorted(clean_domains))
         return filtered or all_schemas
 
     @property
@@ -779,21 +825,43 @@ class LocalTools:
             },
         ]
 
+    async def _guard_command_execution(self, cmd: str) -> str | None:
+        blocked, block_reason = is_hard_blocked_command(cmd)
+        if blocked:
+            return f"Comando bloqueado por seguridad del sistema ({block_reason})."
+        dangerous, reason = is_dangerous_command(cmd)
+        if dangerous:
+            if self.confirmations is None:
+                return f"Comando bloqueado por falta de confirmación humana ({reason})."
+            approved, msg = await self.confirmations.request_confirmation(
+                action_type="comando",
+                summary=f"Ejecutar comando crítico ({reason})",
+                details=cmd,
+            )
+            if not approved:
+                return f"Acción cancelada por seguridad ({reason}): {msg}"
+        return None
+
     async def execute_async(self, name: str, arguments: dict[str, Any]) -> str:
         if not self.is_tool_enabled(name):
             return f"La capacidad '{name}' está desactivada en la configuración del usuario."
+        if is_remote_turn() and not self._is_remote_allowed(name):
+            return "Esa herramienta no está permitida en una petición remota."
 
-        if name == "ejecutar_comando" and self.confirmations is not None:
+        if self.integrations is not None:
+            try:
+                integration_result = await self.integrations.try_execute(name, arguments)
+            except Exception as exc:  # noqa: BLE001
+                logger.exception("Error despachando integración para '%s'", name)
+                return f"Error ejecutando integración {name}: {exc}"
+            if integration_result is not None:
+                return integration_result
+
+        if name == "ejecutar_comando":
             cmd = str(arguments.get("comando", ""))
-            dangerous, reason = is_dangerous_command(cmd)
-            if dangerous:
-                approved, msg = await self.confirmations.request_confirmation(
-                    action_type="comando",
-                    summary=f"Ejecutar comando crítico ({reason})",
-                    details=cmd,
-                )
-                if not approved:
-                    return f"Acción cancelada por seguridad ({reason}): {msg}"
+            err = await self._guard_command_execution(cmd)
+            if err:
+                return err
 
         if name == "agendar_en_web":
             tarea = str(arguments.get("tarea", ""))
@@ -807,7 +875,7 @@ class LocalTools:
                     )
                     if not approved:
                         return f"Acción web cancelada por seguridad ({reason}): {msg}"
-            logger.info("Ejecutando herramienta web '%s' con args=%s", name, arguments)
+            logger.info("Ejecutando herramienta web '%s' con args=%s", name, redact_args(arguments))
             try:
                 return await run_web_task(
                     tarea=str(arguments.get("tarea", "")),
@@ -820,7 +888,7 @@ class LocalTools:
                 logger.exception("Error ejecutando agendar_en_web")
                 return f"Error en navegación web: {exc}"
         if name == "capturar_y_analizar_pantalla":
-            logger.info("Ejecutando visión en tiempo real con args=%s", arguments)
+            logger.info("Ejecutando visión en tiempo real con args=%s", redact_args(arguments))
             try:
                 return await capturar_y_analizar_pantalla(
                     pregunta=str(arguments.get("pregunta", "Describe qué ves en pantalla.")),
@@ -834,7 +902,11 @@ class LocalTools:
         if name == "ejecutar_y_autocorregir":
             if self.architect is None:
                 return "El cerebro Arquitecto Senior no está configurado para autocorrección."
-            logger.info("Ejecutando bucle self-healing con args=%s", arguments)
+            cmd_test = str(arguments.get("comando_prueba", ""))
+            err = await self._guard_command_execution(cmd_test)
+            if err:
+                return err
+            logger.info("Ejecutando bucle self-healing con args=%s", redact_args(arguments))
             try:
                 return await auto_heal_command(
                     workspace_dir=self.workspace_dir,
@@ -846,7 +918,7 @@ class LocalTools:
                 logger.exception("Error ejecutando ejecutar_y_autocorregir")
                 return f"Error en autocorrección: {exc}"
         if name == "ejecutar_plan_de_tareas":
-            logger.info("Ejecutando plan de tareas complejas con args=%s", arguments)
+            logger.info("Ejecutando plan de tareas complejas con args=%s", redact_args(arguments))
             async def _notificar(msg: str, idx: int, total: int) -> None:
                 if self.publish_state:
                     try:
@@ -865,7 +937,7 @@ class LocalTools:
         return await asyncio.to_thread(self.execute, name, arguments)
 
     def execute(self, name: str, arguments: dict[str, Any]) -> str:
-        logger.info("Ejecutando herramienta '%s' con args=%s", name, arguments)
+        logger.info("Ejecutando herramienta '%s' con args=%s", name, redact_args(arguments))
         if not self.is_tool_enabled(name):
             return f"La capacidad '{name}' está desactivada en la configuración del usuario."
         try:
@@ -1090,10 +1162,10 @@ class LocalTools:
                     continue
             resolved = shutil.which(candidate)
             if resolved:
-                subprocess.Popen([resolved], shell=False)
+                subprocess.Popen([resolved], shell=False, creationflags=NO_WINDOW)
                 return f"Aplicación abierta correctamente: {clean}"
             if Path(candidate).exists():
-                subprocess.Popen([candidate], shell=False)
+                subprocess.Popen([candidate], shell=False, creationflags=NO_WINDOW)
                 return f"Aplicación abierta correctamente: {clean}"
 
         # Índice cacheado de Menú Inicio de Windows (adaptable a cualquier software instalado)
@@ -1104,10 +1176,12 @@ class LocalTools:
 
         # Último intento vía shell Start-Process en Windows
         proc = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", f"Start-Process '{clean}'"],
+            ["C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile", "-NonInteractive", "-Command", f"Start-Process '{clean}'"],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=10,
             creationflags=NO_WINDOW,
         )
@@ -1184,11 +1258,21 @@ class LocalTools:
             return "Comando vacío."
 
         proc = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd],
+            [
+                "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                cmd,
+            ],
             cwd=str(self.workspace_dir),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=20,
             creationflags=NO_WINDOW,
         )

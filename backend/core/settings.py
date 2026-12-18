@@ -117,11 +117,22 @@ def build_default_settings(base_dir: Path) -> dict[str, Any]:
             "headphones_mode": False,
         },
         "tts": {
-            "engine": "piper",  # "piper" | "edge" | "kokoro"
-            "voice": f"{default_voice}|0",
-            "edge_voice": "es-MX-DaliaNeural",
+            "engine": "piper",  # "piper" | "kokoro" | "anime_local" | "fish_audio"
+            "voice": "es_MX-claude-high|0",
             "kokoro_voice": "ef_dora",
-            "first_chunk_min_chars": 10,
+            "anime_tts_url": "http://127.0.0.1:8000/v1/audio/speech",
+            "anime_tts_voice": "megumin",
+            "anime_tts_model": "tts-1",
+            "anime_ref_audio": "",
+            "fish_api_key": "",
+            "fish_voice_id": "",
+            "fish_model": "s1",
+            "rvc_enabled": False,
+            "rvc_model": "",
+            "rvc_index": "",
+            "rvc_pitch": 0,
+            "rvc_api_url": "",
+            "first_chunk_min_chars": 8,
             "next_chunk_min_chars": 20,
             "audio_ducking": True,
         },
@@ -147,6 +158,10 @@ def build_default_settings(base_dir: Path) -> dict[str, Any]:
         },
         "paths": {
             "workspace_dir": str(base_dir.parent / "workspace_proyectos"),
+        },
+        "hub": {
+            "api_base_url": "http://127.0.0.1:8787",
+            "web_base_url": "http://localhost:4321",
         },
     }
 

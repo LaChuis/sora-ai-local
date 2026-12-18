@@ -4,7 +4,10 @@ const net = require("net");
 const path = require("path");
 const { pathToFileURL } = require("url");
 const { execFile, spawn } = require("child_process");
-const { app, BrowserWindow, dialog, globalShortcut, ipcMain, screen } = require("electron");
+const { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeTheme, net: electronNet, screen, shell } = require("electron");
+const parseUnityFacialPresets = require("./unity_face_presets");
+const { SoraHubClient, validateExternalUpdateUrl } = require("./hub_client");
+const { SoraAuthStore } = require("./auth_store");
 
 app.commandLine.appendSwitch("disable-gpu-shader-disk-cache");
 app.commandLine.appendSwitch("no-sandbox");
@@ -14,12 +17,88 @@ const PET_HEIGHT = 540;
 const TASKBAR_MARGIN = 6;
 const PROJECT_ROOT = path.resolve(__dirname, "..");
 const SETTINGS_PATH = path.join(PROJECT_ROOT, "sora_settings.json");
+const LOCAL_API_TOKEN_PATH = path.join(PROJECT_ROOT, "backend", "memory", "integrations", "api.token");
 
 let petWindow = null;
+// MODO SALA DESACTIVADO POR EL MOMENTO (RESERVADO A FUTURO)
+// let extraPetWindows = new Map();
+// let primaryPetSoraId = "";
+const petDropIntervals = new WeakMap();
+// const pendingSpeakResolvers = new Map();
 let controlWindow = null;
+let arcadeWindow = null;
 let backendProc = null;
+let apiStandaloneProc = null;
+let ollamaProc = null;
 let currentStyle = null;
-let dropAnimInterval = null;
+let pendingDeepLinkUrl = null;
+
+// function getAllPetWindows() { ... }
+// function closeExtraPetWindows() { ... }
+let petAllowedVisible = false;
+const hubClient = new SoraHubClient(PROJECT_ROOT, (msg) => sendLog(msg));
+const authStore = new SoraAuthStore({
+  accountsPath: path.join(PROJECT_ROOT, "backend", "memory", "local_accounts.json"),
+  profilePath: path.join(PROJECT_ROOT, "backend", "memory", "perfil_usuario.json"),
+});
+
+function buildCleanEnv(extraEnv = {}) {
+  const env = { ...process.env, ...extraEnv };
+  delete env.ELECTRON_RUN_AS_NODE;
+  return env;
+}
+
+function spawnHidden(executablePath, args = [], options = {}) {
+  if (process.platform === "win32" && /\.(bat|cmd)$/i.test(executablePath)) {
+    throw new Error(
+      `No ejecutes ${executablePath} directamente. Usa el .exe real o cmd.exe /d /s /c.`
+    );
+  }
+  const stdio =
+    options.stdio && options.stdio !== "inherit"
+      ? options.stdio
+      : ["ignore", "pipe", "pipe"];
+  if (Array.isArray(stdio) && stdio.includes("inherit")) {
+    throw new Error("stdio no puede contener 'inherit' en Windows si se requiere CREATE_NO_WINDOW.");
+  }
+  return spawn(executablePath, args, {
+    ...options,
+    cwd: options.cwd,
+    env: buildCleanEnv(options.env),
+    shell: false,
+    detached: false,
+    windowsHide: true,
+    stdio,
+  });
+}
+
+function getVenvPython() {
+  const py = path.join(PROJECT_ROOT, ".venv", "Scripts", "python.exe");
+  if (fs.existsSync(py)) return py;
+  return "python";
+}
+
+function extractSoraDeepLink(argv = []) {
+  return (argv || []).find((a) => typeof a === "string" && a.startsWith("sora://")) || null;
+}
+
+function handleSoraDeepLink(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== "string") return;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "sora:") return;
+    const modId = parsed.searchParams.get("mod_id") || "";
+    const payload = { url: rawUrl, action: parsed.hostname || "install", modId };
+    if (controlWindow && !controlWindow.isDestroyed()) {
+      if (controlWindow.isMinimized()) controlWindow.restore();
+      controlWindow.show();
+      controlWindow.focus();
+      controlWindow.webContents.send("hub-deep-link", payload);
+    } else {
+      pendingDeepLinkUrl = rawUrl;
+    }
+  } catch {}
+}
 
 function readSettingsFile() {
   try {
@@ -65,7 +144,7 @@ const PACK_STATE_NAMES = [
 function formatAvatarLabel(filename) {
   return filename
     .replace(/\.model3\.json$/i, "")
-    .replace(/\.(vrm|glb|fbx|blend|png|webp|gif|jpg|jpeg|json)$/i, "")
+    .replace(/\.(vrm|glb|gltf|fbx|blend|pmx|pmd|dae|obj|png|webp|gif|jpg|jpeg|json)$/i, "")
     .replace(/[_-]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -158,8 +237,7 @@ function convertBlendToGlb(blendPath) {
 
 function runUnityPackageExtractor(pkgPath, destDir) {
   return new Promise((resolve) => {
-    const venvPython = path.join(PROJECT_ROOT, ".venv", "Scripts", "python.exe");
-    const pythonExe = fs.existsSync(venvPython) ? venvPython : "python";
+    const pythonExe = getVenvPython();
     const scriptPath = path.join(PROJECT_ROOT, "backend", "tools", "extract_unitypackage.py");
     execFile(
       pythonExe,
@@ -180,7 +258,7 @@ function runUnityPackageExtractor(pkgPath, destDir) {
   });
 }
 
-function scanVrmFiles(dir) {
+function scanVrmFiles(dir, inside3dAssetDir = false) {
   if (!dir || !fs.existsSync(dir)) return [];
   let results = [];
   try {
@@ -200,6 +278,12 @@ function scanVrmFiles(dir) {
       return results;
     }
 
+    const MODEL_3D_EXTS = new Set([".vrm", ".glb", ".gltf", ".fbx", ".blend", ".pmx", ".pmd", ".dae", ".obj"]);
+    const has3dModelHere =
+      dir !== path.resolve(PROJECT_ROOT, "avatars") &&
+      entries.some((e) => e.isFile() && MODEL_3D_EXTS.has(path.extname(e.name).toLowerCase()));
+    const suppressLooseImages = inside3dAssetDir || has3dModelHere;
+
     // 2. Detectar si esta carpeta es un Pack 2D (tiene avatar2d.json o idle.png/webp)
     const fileNames = new Set(entries.filter((e) => e.isFile()).map((e) => e.name.toLowerCase()));
     const isUnityAssetsTree =
@@ -210,7 +294,7 @@ function scanVrmFiles(dir) {
       [".png", ".webp", ".gif"].some((ext) => fileNames.has(`${s}${ext}`))
     );
 
-    if (hasPackJson || (hasIdleSprite && !isUnityAssetsTree && dir !== path.resolve(PROJECT_ROOT, "avatars"))) {
+    if (!suppressLooseImages && (hasPackJson || (hasIdleSprite && !isUnityAssetsTree && dir !== path.resolve(PROJECT_ROOT, "avatars")))) {
       const packTarget = hasPackJson ? path.join(dir, "avatar2d.json") : dir;
       results.push({
         name: `${formatAvatarLabel(path.basename(dir))} (2D Pack)`,
@@ -224,8 +308,8 @@ function scanVrmFiles(dir) {
     for (const entry of entries) {
       const fullPath = path.join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (entry.name === "_blend_cache" || entry.name === "node_modules" || entry.name === ".git") continue;
-        results = results.concat(scanVrmFiles(fullPath));
+        if (entry.name === "_blend_cache" || entry.name === "node_modules" || entry.name === ".git" || entry.name === "__MACOSX") continue;
+        results = results.concat(scanVrmFiles(fullPath, suppressLooseImages));
       } else {
         const ext = path.extname(entry.name).toLowerCase();
         if (ext === ".vrm") {
@@ -235,12 +319,26 @@ function scanVrmFiles(dir) {
             path: fullPath,
             kind: "vrm",
           });
-        } else if (ext === ".glb") {
+        } else if (ext === ".pmx") {
           results.push({
-            name: `${formatAvatarLabel(entry.name)} (3D GLB)`,
+            name: `${formatAvatarLabel(entry.name)} (MMD PMX)`,
             filename: entry.name,
             path: fullPath,
-            kind: "glb",
+            kind: "pmx",
+          });
+        } else if (ext === ".pmd") {
+          results.push({
+            name: `${formatAvatarLabel(entry.name)} (MMD PMD)`,
+            filename: entry.name,
+            path: fullPath,
+            kind: "pmd",
+          });
+        } else if (ext === ".glb" || ext === ".gltf") {
+          results.push({
+            name: `${formatAvatarLabel(entry.name)} (3D ${ext.slice(1).toUpperCase()})`,
+            filename: entry.name,
+            path: fullPath,
+            kind: ext.slice(1),
           });
         } else if (ext === ".fbx" && !entry.name.toLowerCase().includes("anim")) {
           results.push({
@@ -249,6 +347,20 @@ function scanVrmFiles(dir) {
             path: fullPath,
             kind: "fbx",
           });
+        } else if (ext === ".dae") {
+          results.push({
+            name: `${formatAvatarLabel(entry.name)} (3D DAE)`,
+            filename: entry.name,
+            path: fullPath,
+            kind: "dae",
+          });
+        } else if (ext === ".obj") {
+          results.push({
+            name: `${formatAvatarLabel(entry.name)} (3D OBJ)`,
+            filename: entry.name,
+            path: fullPath,
+            kind: "obj",
+          });
         } else if (ext === ".blend") {
           results.push({
             name: `${formatAvatarLabel(entry.name)} (Blender .blend)`,
@@ -256,7 +368,7 @@ function scanVrmFiles(dir) {
             path: fullPath,
             kind: "blend",
           });
-        } else if (IMAGE_2D_EXTS.has(ext) && !isUnityAssetsTree) {
+        } else if (IMAGE_2D_EXTS.has(ext) && !isUnityAssetsTree && !suppressLooseImages) {
           results.push({
             name: `${formatAvatarLabel(entry.name)} (2D)`,
             filename: entry.name,
@@ -268,6 +380,29 @@ function scanVrmFiles(dir) {
     }
   } catch {}
   return results;
+}
+
+function selectPreferredAvatar(found) {
+  if (!Array.isArray(found) || found.length === 0) return null;
+
+  // Algunos paquetes incluyen el mismo personaje como VRM y FBX. Preferimos
+  // el FBX en ese caso: suele conservar más blendshapes (p. ej. Miku NT: 85
+  // en FBX frente a 16 morph targets en su exportación VRM). Si no hay pareja,
+  // conservamos la prioridad de formatos habitual.
+  const baseName = (item) =>
+    path.basename(item?.filename || item?.path || "")
+      .replace(/\.(vrm|glb|gltf|fbx|blend|pmx|pmd|dae|obj|model3\.json)$/i, "")
+      .trim()
+      .toLowerCase();
+  const pairedFbx = found.find(
+    (item) =>
+      item.kind === "fbx" &&
+      found.some((other) => other.kind === "vrm" && baseName(other) === baseName(item))
+  );
+  if (pairedFbx) return pairedFbx;
+
+  const priority = { vrm: 0, live2d: 1, glb: 2, gltf: 2, pmx: 2, fbx: 3, pmd: 3, dae: 4, blend: 4, obj: 5, "2d": 6 };
+  return [...found].sort((a, b) => (priority[a.kind] ?? 9) - (priority[b.kind] ?? 9))[0];
 }
 
 function deepMerge(target, source) {
@@ -291,6 +426,12 @@ function sendLog(msg) {
 function sendStatus(running) {
   if (controlWindow && !controlWindow.isDestroyed()) {
     controlWindow.webContents.send("backend-status", running);
+  }
+}
+
+function sendBootProgress(stage, progress, message, isError = false) {
+  if (controlWindow && !controlWindow.isDestroyed()) {
+    controlWindow.webContents.send("boot-progress", { stage, progress, message, isError });
   }
 }
 
@@ -328,87 +469,252 @@ function checkOllamaUp() {
 }
 
 async function ensureOllama() {
-  if (await checkOllamaUp()) return true;
+  if (await checkOllamaUp()) {
+    sendBootProgress("ollama", 20, "Ollama local conectado.");
+    return true;
+  }
 
   const { ollamaBaseUrl } = getRuntimeConfig();
   const localAppData = process.env.LOCALAPPDATA || "";
   const ollamaExe = path.join(localAppData, "Programs", "Ollama", "ollama.exe");
   const exe = fs.existsSync(ollamaExe) ? ollamaExe : "ollama";
 
+  sendBootProgress("ollama", 12, "Iniciando servidor local de Ollama...");
   sendLog("Iniciando servidor local de Ollama...");
   try {
-    const proc = spawn(exe, ["serve"], { detached: true, stdio: "ignore", windowsHide: true });
-    proc.unref();
+    let ollamaHost = "127.0.0.1:11434";
+    try {
+      ollamaHost = new URL(ollamaBaseUrl).host || ollamaHost;
+    } catch {}
+    ollamaProc = spawnHidden(exe, ["serve"], {
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { OLLAMA_HOST: ollamaHost },
+    });
+    ollamaProc.stdout?.on("data", () => {});
+    ollamaProc.stderr?.on("data", () => {});
+    ollamaProc.on("close", () => {
+      ollamaProc = null;
+    });
   } catch (err) {
     sendLog(`No se pudo iniciar Ollama: ${err.message}`);
+    sendBootProgress("error", 12, `No se pudo iniciar Ollama: ${err.message}`, true);
     return false;
   }
 
   for (let i = 0; i < 15; i++) {
     await new Promise((r) => setTimeout(r, 1000));
+    sendBootProgress("ollama", Math.min(22, 13 + i), "Esperando respuesta de Ollama...");
     if (await checkOllamaUp()) {
       sendLog(`Ollama activo en ${ollamaBaseUrl}.`);
+      sendBootProgress("ollama", 24, "Ollama listo.");
       return true;
     }
   }
   sendLog(`Ollama no respondió a tiempo en ${ollamaBaseUrl}.`);
+  sendBootProgress("error", 20, `Ollama no respondió a tiempo en ${ollamaBaseUrl}.`, true);
   return false;
 }
 
-function stopBackend() {
-  if (backendProc && !backendProc.killed) {
+function readAppPackageVersion() {
+  try {
+    const pkgPath = path.join(app.getAppPath(), "package.json");
+    if (fs.existsSync(pkgPath)) {
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+      if (pkg?.version) return String(pkg.version).trim();
+    }
+  } catch {}
+  return app.getVersion() || "1.0.0";
+}
+
+function isAllowedIpcSender(event) {
+  const frameUrl = event?.senderFrame?.url || "";
+  if (!frameUrl) return false;
+  try {
+    const parsed = new URL(frameUrl);
+    if (parsed.protocol === "file:" || parsed.protocol === "app:") return true;
+    if (!app.isPackaged && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")) {
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+function checkApiServerUp() {
+  const port = process.env.SORA_API_PORT || "8766";
+  return new Promise((resolve) => {
+    const req = http.get(`http://127.0.0.1:${port}/soras`, { timeout: 900 }, (res) => {
+      res.resume();
+      resolve(res.statusCode === 200);
+    });
+    req.on("error", () => resolve(false));
+    req.on("timeout", () => {
+      req.destroy();
+      resolve(false);
+    });
+  });
+}
+
+async function stopApiStandalone() {
+  if (apiStandaloneProc && apiStandaloneProc.pid && !apiStandaloneProc.killed) {
     try {
-      spawn("taskkill", ["/PID", String(backendProc.pid), "/T", "/F"], { windowsHide: true });
+      apiStandaloneProc.stdin?.end();
+    } catch {}
+    try {
+      spawnHidden("C:\\Windows\\System32\\taskkill.exe", ["/F", "/T", "/PID", String(apiStandaloneProc.pid)], {
+        stdio: "ignore",
+      });
+    } catch {}
+    apiStandaloneProc = null;
+    await new Promise((r) => setTimeout(r, 180));
+  }
+}
+
+let apiStandaloneStartPromise = null;
+
+async function startApiStandalone() {
+  if (await checkApiServerUp()) return true;
+  if (backendProc && !backendProc.killed) return false;
+  if (apiStandaloneStartPromise) return apiStandaloneStartPromise;
+
+  apiStandaloneStartPromise = (async () => {
+    const pythonExe = getVenvPython();
+    const apiPy = path.join(PROJECT_ROOT, "backend", "server", "api_standalone.py");
+    if (pythonExe === "python" || !fs.existsSync(pythonExe) || !fs.existsSync(apiPy)) {
+      return false;
+    }
+
+    if (!apiStandaloneProc || apiStandaloneProc.killed) {
+      apiStandaloneProc = spawnHidden(pythonExe, ["-u", apiPy], {
+        cwd: PROJECT_ROOT,
+        stdio: ["pipe", "pipe", "pipe"],
+        env: {
+          PYTHONUNBUFFERED: "1",
+          PYTHONIOENCODING: "utf-8",
+          PYTHONUTF8: "1",
+          ANONYMIZED_TELEMETRY: "false",
+          NO_PROXY: "127.0.0.1,localhost,::1",
+          SORA_USER_DATA_DIR: app.getPath("userData"),
+          SORA_API_PORT: "8766",
+        },
+      });
+      apiStandaloneProc.stdout?.on("data", () => {});
+      apiStandaloneProc.stderr?.on("data", (d) => sendLog(String(d).trim()));
+      apiStandaloneProc.on("close", () => {
+        apiStandaloneProc = null;
+      });
+    }
+
+    for (let i = 0; i < 120; i++) {
+      if (await checkApiServerUp()) return true;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    return false;
+  })();
+
+  try {
+    return await apiStandaloneStartPromise;
+  } finally {
+    apiStandaloneStartPromise = null;
+  }
+}
+
+function stopBackend() {
+  if (backendProc && backendProc.pid && !backendProc.killed) {
+    try {
+      backendProc.stdin?.end();
+    } catch {}
+    try {
+      spawnHidden("C:\\Windows\\System32\\taskkill.exe", ["/F", "/T", "/PID", String(backendProc.pid)], {
+        stdio: "ignore",
+      });
     } catch {}
     backendProc = null;
   }
   sendStatus(false);
+  sendBootProgress("stopped", 0, "Motor detenido.", false);
 }
 
 async function startBackend(opts) {
+  await stopApiStandalone();
   const cfg = getRuntimeConfig();
   const isWsUp = await checkWsServerUp();
   if (backendProc || isWsUp) {
     sendLog(`Sora ya está en ejecución (servidor WebSocket activo en ${cfg.wsUrl}).`);
     sendStatus(true);
+    sendBootProgress("ready", 100, "Sora lista para acompañarte.");
+    petAllowedVisible = true;
+    if (petWindow && !petWindow.isDestroyed()) {
+      petWindow.showInactive();
+    }
     return;
   }
 
   const voice = typeof opts === "string" ? opts : opts?.voice || cfg.defaultVoice;
   const wakeWordEnabled = typeof opts === "object" && opts?.wakeWordEnabled === false ? "0" : "1";
+  const soraId = typeof opts === "object" && opts?.soraId ? String(opts.soraId) : "";
 
+  sendBootProgress("ollama", 8, "Preparando entorno local de Sora...");
   const ok = await ensureOllama();
   if (!ok) {
     sendStatus(false);
     return;
   }
 
-  const pythonExe = path.join(PROJECT_ROOT, ".venv", "Scripts", "python.exe");
+  const pythonExe = getVenvPython();
   const mainPy = path.join(PROJECT_ROOT, "backend", "main.py");
 
-  if (!fs.existsSync(pythonExe)) {
-    sendLog(`No se encontró Python en: ${pythonExe}`);
+  if (pythonExe === "python" || !fs.existsSync(pythonExe)) {
+    sendLog(`No se encontró Python del entorno virtual en .venv\\Scripts.`);
+    sendBootProgress("error", 24, "No se encontró el entorno virtual .venv de Sora.", true);
     sendStatus(false);
     return;
   }
 
+  sendBootProgress("spawn", 25, "Despertando núcleo neuronal y avatar...");
   sendLog(`Iniciando Sora (voz=${voice}, activacionPorNombre=${wakeWordEnabled})...`);
-  backendProc = spawn(pythonExe, [mainPy], {
+  backendProc = spawnHidden(pythonExe, ["-u", mainPy], {
     cwd: PROJECT_ROOT,
+    stdio: ["pipe", "pipe", "pipe"],
     env: {
-      ...process.env,
       PIPER_VOICE: voice,
       WAKE_WORD_ENABLED: wakeWordEnabled,
       PYTHONUNBUFFERED: "1",
+      PYTHONIOENCODING: "utf-8",
+      PYTHONUTF8: "1",
+      ANONYMIZED_TELEMETRY: "false",
+      NO_PROXY: "127.0.0.1,localhost,::1",
+      SORA_USER_DATA_DIR: app.getPath("userData"),
+      SORA_API_PORT: "8766",
+      SORA_ACTIVE_ID: soraId,
     },
-    windowsHide: true,
   });
 
   sendStatus(true);
 
+  let stdoutBuffer = "";
   backendProc.stdout.on("data", (chunk) => {
-    const text = chunk.toString("utf8").trim();
-    if (text) sendLog(text);
+    stdoutBuffer += chunk.toString("utf8");
+    const lines = stdoutBuffer.split(/\r?\n/);
+    stdoutBuffer = lines.pop() || "";
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      if (line.startsWith("SORA_BOOT_STAGE:")) {
+        const parts = line.split(":");
+        const stage = parts[1] || "boot";
+        const pct = Number(parts[2] || 50);
+        const msg = parts.slice(3).join(":") || "Cargando...";
+        sendBootProgress(stage, Number.isFinite(pct) ? pct : 50, msg, false);
+        if (stage === "ready") {
+          petAllowedVisible = true;
+          if (petWindow && !petWindow.isDestroyed()) {
+            petWindow.showInactive();
+          }
+        }
+        continue;
+      }
+      sendLog(line);
+    }
   });
 
   backendProc.stderr.on("data", (chunk) => {
@@ -420,7 +726,40 @@ async function startBackend(opts) {
     sendLog(`Backend finalizado (código ${code}).`);
     backendProc = null;
     sendStatus(false);
+    if (code !== 0 && code !== null) {
+      sendBootProgress("error", 0, `El motor terminó inesperadamente (código ${code}).`, true);
+    }
   });
+}
+
+function readWindowState() {
+  try {
+    const p = path.join(app.getPath("userData"), "window_state.json");
+    if (!fs.existsSync(p)) return null;
+    const st = JSON.parse(fs.readFileSync(p, "utf8"));
+    const w = Math.max(820, Number(st?.width) || 1040);
+    const h = Math.max(580, Number(st?.height) || 700);
+    if (typeof st?.x === "number" && typeof st?.y === "number") {
+      const visible = screen.getAllDisplays().some((d) => {
+        const a = d.workArea;
+        return st.x < a.x + a.width - 80 && st.x + w > a.x + 80 && st.y < a.y + a.height - 80 && st.y + h > a.y + 40;
+      });
+      if (visible) return { width: w, height: h, x: Math.round(st.x), y: Math.round(st.y), maximized: Boolean(st.maximized) };
+    }
+    return { width: w, height: h, maximized: Boolean(st?.maximized) };
+  } catch {
+    return null;
+  }
+}
+
+function saveWindowState(win) {
+  if (!win || win.isDestroyed()) return;
+  try {
+    const p = path.join(app.getPath("userData"), "window_state.json");
+    const maximized = win.isMaximized();
+    const bounds = maximized ? win.getNormalBounds() : win.getBounds();
+    fs.writeFileSync(p, JSON.stringify({ ...bounds, maximized }), "utf8");
+  } catch {}
 }
 
 function createControlWindow() {
@@ -430,29 +769,55 @@ function createControlWindow() {
     return;
   }
 
-  controlWindow = new BrowserWindow({
-    width: 580,
-    height: 820,
-    minWidth: 500,
-    minHeight: 680,
+  const savedWin = readWindowState();
+  const winOpts = {
+    width: savedWin?.width || 1040,
+    height: savedWin?.height || 700,
+    minWidth: 820,
+    minHeight: 580,
     resizable: true,
     autoHideMenuBar: true,
-    title: "Sora - Panel de Control",
-    backgroundColor: "#0d0f13",
+    title: "Sora",
+    backgroundColor: "#11141b",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
     },
-  });
+  };
+  if (typeof savedWin?.x === "number" && typeof savedWin?.y === "number") {
+    winOpts.x = savedWin.x;
+    winOpts.y = savedWin.y;
+  }
+
+  controlWindow = new BrowserWindow(winOpts);
+  if (savedWin?.maximized) controlWindow.maximize();
+
+  let winSaveTimer = null;
+  const scheduleWinSave = () => {
+    if (winSaveTimer) clearTimeout(winSaveTimer);
+    winSaveTimer = setTimeout(() => saveWindowState(controlWindow), 250);
+  };
+  controlWindow.on("resize", scheduleWinSave);
+  controlWindow.on("move", scheduleWinSave);
+  controlWindow.on("close", () => saveWindowState(controlWindow));
 
   controlWindow.loadFile(path.join(__dirname, "control.html"));
   controlWindow.webContents.on("did-finish-load", async () => {
     const isUp = Boolean(backendProc && !backendProc.killed) || (await checkWsServerUp());
     sendStatus(isUp);
+    if (pendingDeepLinkUrl) {
+      const link = pendingDeepLinkUrl;
+      pendingDeepLinkUrl = null;
+      handleSoraDeepLink(link);
+    }
   });
   controlWindow.on("closed", () => {
     controlWindow = null;
+    if (arcadeWindow && !arcadeWindow.isDestroyed()) {
+      arcadeWindow.close();
+      arcadeWindow = null;
+    }
     stopBackend();
     if (petWindow && !petWindow.isDestroyed()) petWindow.close();
   });
@@ -468,6 +833,7 @@ function createPetWindow() {
     height: PET_HEIGHT,
     x: posX,
     y: posY,
+    show: false,
     transparent: true,
     frame: false,
     alwaysOnTop: true,
@@ -491,35 +857,32 @@ function createPetWindow() {
   });
 
   petWindow.webContents.on("did-finish-load", async () => {
-    if (currentStyle) {
-      petWindow.webContents.send("pet-style-updated", currentStyle);
-    } else {
-      const avatars = scanVrmFiles(path.resolve(PROJECT_ROOT, "avatars"));
-      const defaultVrm = avatars.length > 0 ? avatars[0].path : "";
-      currentStyle = {
-        vrmPath: defaultVrm,
-        cameraMode: "full",
-        scale: 1.0,
-        offsetY: 0.0,
-        zoom: 1.0,
-        autoHide: false,
-      };
+    if (currentStyle?.vrmPath) {
       petWindow.webContents.send("pet-style-updated", currentStyle);
     }
   });
 }
 
+if (process.defaultApp && process.argv.length >= 2) {
+  app.setAsDefaultProtocolClient("sora", process.execPath, [path.resolve(process.argv[1])]);
+} else {
+  app.setAsDefaultProtocolClient("sora");
+}
+pendingDeepLinkUrl = extractSoraDeepLink(process.argv);
+
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
+  app.on("second-instance", (_event, commandLine) => {
+    const deep = extractSoraDeepLink(commandLine);
+    if (deep) handleSoraDeepLink(deep);
     if (controlWindow && !controlWindow.isDestroyed()) {
       if (controlWindow.isMinimized()) controlWindow.restore();
       controlWindow.show();
       controlWindow.focus();
     }
-    if (petWindow && !petWindow.isDestroyed()) {
+    if (petAllowedVisible && petWindow && !petWindow.isDestroyed()) {
       petWindow.showInactive();
     }
   });
@@ -528,9 +891,10 @@ if (!gotSingleInstanceLock) {
 app.whenReady().then(() => {
   createPetWindow();
   createControlWindow();
+  startApiStandalone().catch(() => {});
 
   globalShortcut.register("Alt+S", () => {
-    if (petWindow && !petWindow.isDestroyed()) {
+    if (petAllowedVisible && petWindow && !petWindow.isDestroyed()) {
       petWindow.showInactive();
       petWindow.webContents.send("ws-send", { accion: "activar" });
       sendLog("Atajo Alt+S detectado: Sora escuchando.");
@@ -549,36 +913,32 @@ app.whenReady().then(() => {
     }
   });
 
-  ipcMain.on("set-ignore-mouse", (_e, ignore) => {
-    if (petWindow && !petWindow.isDestroyed()) {
+  ipcMain.on("set-ignore-mouse", (event, ignore) => {
+    const targetWin = BrowserWindow.fromWebContents(event.sender) || petWindow;
+    if (targetWin && !targetWin.isDestroyed()) {
       const ign = Boolean(ignore);
-      petWindow.setIgnoreMouseEvents(ign, { forward: true });
+      targetWin.setIgnoreMouseEvents(ign, { forward: true });
       if (!ign) {
-        petWindow.focus();
+        targetWin.focus();
       }
     }
   });
 
   // Rastreo suave del cursor en toda la pantalla para que la mirada VTuber/3D siga el puntero con precisión
-  let lastTrackedCursorX = -99999;
-  let lastTrackedCursorY = -99999;
-  let lastTrackedWinX = -99999;
-  let lastTrackedWinY = -99999;
+  const cursorTrackedState = new WeakMap();
   const cursorTrackInterval = setInterval(() => {
     if (!petWindow || petWindow.isDestroyed() || !petWindow.isVisible()) return;
+    const pt = screen.getCursorScreenPoint();
     try {
-      const pt = screen.getCursorScreenPoint();
       const b = petWindow.getBounds();
+      const prev = cursorTrackedState.get(petWindow) || { x: -99999, y: -99999, wx: -99999, wy: -99999 };
       if (
-        Math.abs(pt.x - lastTrackedCursorX) >= 2 ||
-        Math.abs(pt.y - lastTrackedCursorY) >= 2 ||
-        Math.abs(b.x - lastTrackedWinX) >= 2 ||
-        Math.abs(b.y - lastTrackedWinY) >= 2
+        Math.abs(pt.x - prev.x) >= 2 ||
+        Math.abs(pt.y - prev.y) >= 2 ||
+        Math.abs(b.x - prev.wx) >= 2 ||
+        Math.abs(b.y - prev.wy) >= 2
       ) {
-        lastTrackedCursorX = pt.x;
-        lastTrackedCursorY = pt.y;
-        lastTrackedWinX = b.x;
-        lastTrackedWinY = b.y;
+        cursorTrackedState.set(petWindow, { x: pt.x, y: pt.y, wx: b.x, wy: b.y });
         petWindow.webContents.send("cursor-screen-pos", {
           cursorX: pt.x,
           cursorY: pt.y,
@@ -592,13 +952,15 @@ app.whenReady().then(() => {
   }, 33);
   app.on("before-quit", () => clearInterval(cursorTrackInterval));
 
-  ipcMain.on("move-pet-window", (_e, { dx, dy }) => {
-    if (petWindow && !petWindow.isDestroyed()) {
-      if (dropAnimInterval) {
-        clearInterval(dropAnimInterval);
-        dropAnimInterval = null;
+  ipcMain.on("move-pet-window", (event, { dx, dy }) => {
+    const targetWin = BrowserWindow.fromWebContents(event.sender) || petWindow;
+    if (targetWin && !targetWin.isDestroyed()) {
+      const oldInt = petDropIntervals.get(targetWin);
+      if (oldInt) {
+        clearInterval(oldInt);
+        petDropIntervals.delete(targetWin);
       }
-      const [curX, curY] = petWindow.getPosition();
+      const [curX, curY] = targetWin.getPosition();
       const display = screen.getDisplayNearestPoint({ x: curX, y: curY });
       const workArea = display.workArea;
 
@@ -614,25 +976,27 @@ app.whenReady().then(() => {
       // NUNCA descender por debajo de la barra de tareas (targetY <= floorY)
       const targetY = Math.min(floorY, Math.max(minY, curY + dy));
 
-      petWindow.setPosition(Math.round(targetX), Math.round(targetY));
+      targetWin.setPosition(Math.round(targetX), Math.round(targetY));
     }
   });
 
-  ipcMain.on("release-pet-window", () => {
-    if (!petWindow || petWindow.isDestroyed()) return;
-    if (dropAnimInterval) {
-      clearInterval(dropAnimInterval);
-      dropAnimInterval = null;
+  ipcMain.on("release-pet-window", (event) => {
+    const targetWin = BrowserWindow.fromWebContents(event.sender) || petWindow;
+    if (!targetWin || targetWin.isDestroyed()) return;
+    const oldInt = petDropIntervals.get(targetWin);
+    if (oldInt) {
+      clearInterval(oldInt);
+      petDropIntervals.delete(targetWin);
     }
 
-    const [curX, curY] = petWindow.getPosition();
+    const [curX, curY] = targetWin.getPosition();
     const display = screen.getDisplayNearestPoint({ x: curX, y: curY });
     const workArea = display.workArea;
     const floorY = Math.round(workArea.y + workArea.height - PET_HEIGHT - TASKBAR_MARGIN);
 
     // Si ya está apoyada en la barra de tareas, asegurar posición exacta y salir
     if (curY >= floorY) {
-      petWindow.setPosition(curX, floorY);
+      targetWin.setPosition(curX, floorY);
       return;
     }
 
@@ -643,10 +1007,10 @@ app.whenReady().then(() => {
     const bounceCoeff = 0.28;
     let bounces = 0;
 
-    dropAnimInterval = setInterval(() => {
-      if (!petWindow || petWindow.isDestroyed()) {
-        clearInterval(dropAnimInterval);
-        dropAnimInterval = null;
+    const animInt = setInterval(() => {
+      if (!targetWin || targetWin.isDestroyed()) {
+        clearInterval(animInt);
+        petDropIntervals.delete(targetWin);
         return;
       }
 
@@ -658,22 +1022,154 @@ app.whenReady().then(() => {
         if (Math.abs(vy) > 6 && bounces < 2) {
           vy = -vy * bounceCoeff;
           bounces++;
-          petWindow.webContents.send("pet-landed", { impact: Math.min(1.0, Math.abs(vy) / 12) });
+          targetWin.webContents.send("pet-landed", { impact: Math.min(1.0, Math.abs(vy) / 12) });
         } else {
-          clearInterval(dropAnimInterval);
-          dropAnimInterval = null;
-          petWindow.setPosition(curX, floorY);
-          petWindow.webContents.send("pet-landed", { impact: 1.0 });
+          clearInterval(animInt);
+          petDropIntervals.delete(targetWin);
+          targetWin.setPosition(curX, floorY);
+          targetWin.webContents.send("pet-landed", { impact: 1.0 });
           return;
         }
       }
-      petWindow.setPosition(curX, Math.round(y));
+      targetWin.setPosition(curX, Math.round(y));
     }, 16);
+    petDropIntervals.set(targetWin, animInt);
   });
 
+  // MODO SALA DESACTIVADO POR EL MOMENTO (RESERVADO A FUTURO)
+  /*
+  ipcMain.on("pet-speak-done", (_e, data = {}) => {
+    const token = String(data?.token || "");
+    const resolver = pendingSpeakResolvers.get(token);
+    if (resolver) {
+      pendingSpeakResolvers.delete(token);
+      resolver();
+    }
+  });
+
+  ipcMain.handle("room-open-pets", async (event, members = []) => {
+    if (!isAllowedIpcSender(event)) return { ok: false, error: "Remitente IPC no autorizado." };
+    const cleanMembers = Array.isArray(members) ? members.slice(0, 3) : [];
+    if (cleanMembers.length < 2) return { ok: false, error: "Se requieren al menos 2 Soras." };
+
+    const keepIds = new Set(cleanMembers.slice(1).map((m) => String(m.id)));
+    for (const [sid, win] of extraPetWindows.entries()) {
+      if (!keepIds.has(sid)) {
+        try {
+          if (win && !win.isDestroyed()) win.close();
+        } catch {}
+        extraPetWindows.delete(sid);
+      }
+    }
+
+    petAllowedVisible = true;
+    const { workArea } = screen.getPrimaryDisplay();
+    const floorY = Math.round(workArea.y + workArea.height - PET_HEIGHT - TASKBAR_MARGIN);
+    const stepX = Math.round(PET_WIDTH * 0.68);
+    const rightX = Math.round(workArea.x + workArea.width - PET_WIDTH - 16);
+
+    const first = cleanMembers[0];
+    primaryPetSoraId = String(first.id);
+    if (petWindow && !petWindow.isDestroyed()) {
+      petWindow.setPosition(rightX, floorY);
+      petWindow.showInactive();
+      const firstStyle = { vrmPath: first.vrm_path || first.vrmPath || "", soraName: first.name || "Sora" };
+      currentStyle = { ...(currentStyle || {}), ...firstStyle };
+      petWindow.webContents.send("pet-style-updated", firstStyle);
+    }
+
+    for (let i = 1; i < cleanMembers.length; i++) {
+      const m = cleanMembers[i];
+      const sid = String(m.id);
+      const posX = Math.max(workArea.x, rightX - i * stepX);
+      let win = extraPetWindows.get(sid);
+      const mStyle = { vrmPath: m.vrm_path || m.vrmPath || "", soraName: m.name || "Sora" };
+
+      if (!win || win.isDestroyed()) {
+        win = new BrowserWindow({
+          width: PET_WIDTH,
+          height: PET_HEIGHT,
+          x: posX,
+          y: floorY,
+          show: true,
+          transparent: true,
+          frame: false,
+          alwaysOnTop: true,
+          skipTaskbar: true,
+          resizable: false,
+          hasShadow: false,
+          focusable: true,
+          webPreferences: {
+            preload: path.join(__dirname, "preload.js"),
+            contextIsolation: true,
+            nodeIntegration: false,
+          },
+        });
+        win.setAlwaysOnTop(true, "floating");
+        win.setIgnoreMouseEvents(true, { forward: true });
+        win.loadFile(path.join(__dirname, "index.html"), {
+          query: { soraId: sid, primary: "0", soraName: m.name || "Sora" },
+        });
+        win.webContents.once("did-finish-load", () => {
+          if (win && !win.isDestroyed()) {
+            win.webContents.send("pet-style-updated", mStyle);
+          }
+        });
+        win.on("closed", () => {
+          if (extraPetWindows.get(sid) === win) extraPetWindows.delete(sid);
+        });
+        extraPetWindows.set(sid, win);
+      } else {
+        win.setPosition(posX, floorY);
+        win.showInactive();
+        win.webContents.send("pet-style-updated", mStyle);
+      }
+    }
+    return { ok: true, count: cleanMembers.length };
+  });
+
+  ipcMain.handle("room-close-pets", (event) => {
+    if (!isAllowedIpcSender(event)) return { ok: false };
+    closeExtraPetWindows();
+    return { ok: true };
+  });
+
+  ipcMain.handle("room-dispatch-turn", async (event, turn = {}) => {
+    if (!isAllowedIpcSender(event)) return { ok: false };
+    const sid = String(turn.sora_id || turn.soraId || "");
+    const targetWin = sid && extraPetWindows.has(sid) ? extraPetWindows.get(sid) : petWindow;
+    if (!targetWin || targetWin.isDestroyed()) return { ok: false };
+
+    const token = `spk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const waitPromise = new Promise((resolve) => {
+      const t = setTimeout(() => {
+        pendingSpeakResolvers.delete(token);
+        resolve();
+      }, 15000);
+      pendingSpeakResolvers.set(token, () => {
+        clearTimeout(t);
+        resolve();
+      });
+    });
+
+    targetWin.showInactive();
+    targetWin.webContents.send("ws-send", {
+      accion: "sora_room_speak",
+      turnToken: token,
+      visualState: turn.visual_state || turn.visualState || "hablando",
+      texto: turn.text || turn.texto || "",
+      audioBase64: turn.audio_base64 || turn.audioBase64 || "",
+      soraName: turn.sora_name || turn.soraName || "",
+    });
+    await waitPromise;
+    return { ok: true };
+  });
+  */
+
   ipcMain.on("set-pet-visible", (_e, visible) => {
+    petAllowedVisible = Boolean(visible);
     if (!petWindow || petWindow.isDestroyed()) return;
-    if (visible) {
+    if (petAllowedVisible) {
       petWindow.showInactive();
     } else {
       petWindow.hide();
@@ -695,8 +1191,8 @@ app.whenReady().then(() => {
     if (!fs.existsSync(SETTINGS_PATH)) {
       // Generar sora_settings.json con autodetección de hardware si no existe todavía
       try {
-        const pythonExe = path.join(PROJECT_ROOT, ".venv", "Scripts", "python.exe");
-        if (fs.existsSync(pythonExe)) {
+        const pythonExe = getVenvPython();
+        if (pythonExe !== "python" && fs.existsSync(pythonExe)) {
           require("child_process").execFileSync(
             pythonExe,
             ["-c", "import sys; sys.path.insert(0, 'backend'); import config"],
@@ -721,10 +1217,11 @@ app.whenReady().then(() => {
 
   ipcMain.handle("pick-vrm-model", async () => {
     const res = await dialog.showOpenDialog(controlWindow, {
-      title: "Selecciona un modelo 3D (.vrm/.glb/.fbx/.blend), Live2D (.model3.json) o 2D (.png/.webp/.gif)",
+      title: "Selecciona un modelo 3D (.vrm/.pmx/.pmd/.glb/.gltf/.fbx/.dae/.obj/.blend), Live2D (.model3.json) o 2D",
       filters: [
-        { name: "Todos los Avatares", extensions: ["vrm", "glb", "fbx", "blend", "png", "webp", "gif", "jpg", "json"] },
-        { name: "Modelos 3D (VRM / GLB / FBX / Blender)", extensions: ["vrm", "glb", "fbx", "blend"] },
+        { name: "Todos los Avatares", extensions: ["vrm", "pmx", "pmd", "glb", "gltf", "fbx", "dae", "obj", "blend", "png", "webp", "gif", "jpg", "json"] },
+        { name: "Modelos 3D (VRM / PMX / PMD / GLB / GLTF / FBX / DAE / OBJ / Blender)", extensions: ["vrm", "pmx", "pmd", "glb", "gltf", "fbx", "dae", "obj", "blend"] },
+        { name: "Modelos MMD (PMX / PMD)", extensions: ["pmx", "pmd"] },
         { name: "Modelo Live2D (.model3.json)", extensions: ["json"] },
         { name: "Avatar 2D / PNGTuber", extensions: ["png", "webp", "gif", "jpg", "json"] },
       ],
@@ -751,7 +1248,8 @@ app.whenReady().then(() => {
       const extracted = await runUnityPackageExtractor(pkgPath, destDir);
       if (!extracted.ok) return { ok: false, error: extracted.error };
       const found = scanVrmFiles(destDir);
-      const bestPath = extracted.best || found[0]?.path;
+      const preferred = selectPreferredAvatar(found);
+      const bestPath = preferred?.path || extracted.best;
       if (!bestPath) {
         return { ok: false, error: "El .unitypackage no contiene un modelo .vrm, .fbx, .glb o Live2D compatible." };
       }
@@ -802,17 +1300,15 @@ app.whenReady().then(() => {
 
       const found = scanVrmFiles(destDir);
       if (!found.length) {
-        return { ok: false, error: "No se encontró un modelo (.model3.json, .vrm, .fbx, .glb, avatar2d.json o imagen 2D) dentro del .zip." };
+        return { ok: false, error: "No se encontró un modelo (.vrm, .pmx, .pmd, .glb, .gltf, .fbx, .dae, .obj, .model3.json o 2D) dentro del .zip." };
       }
-      // Priorizar VRM > Live2D > GLB > FBX > 2D
-      const priority = { vrm: 0, live2d: 1, glb: 2, fbx: 3, "2d": 4 };
-      found.sort((a, b) => (priority[a.kind] ?? 9) - (priority[b.kind] ?? 9));
-      return { ok: true, path: found[0].path, kind: found[0].kind, name: found[0].name, count: found.length };
+      const preferred = selectPreferredAvatar(found);
+      return { ok: true, path: preferred.path, kind: preferred.kind, name: preferred.name, count: found.length };
     }
 
-    // Modo carpeta (Live2D, Unity o Pack 2D)
+    // Modo carpeta (Live2D, MMD, Unity o Pack 2D)
     const res = await dialog.showOpenDialog(controlWindow, {
-      title: "Selecciona la carpeta del modelo (Live2D con .model3.json, 3D o Pack 2D)",
+      title: "Selecciona la carpeta del modelo (VRM, MMD PMX/PMD, FBX, Live2D o 2D)",
       properties: ["openDirectory"],
     });
     if (res.canceled || !res.filePaths.length) return { canceled: true };
@@ -824,9 +1320,10 @@ app.whenReady().then(() => {
     }
     const found = scanVrmFiles(destDir);
     if (!found.length) {
-      return { ok: false, error: "La carpeta seleccionada no contiene un modelo compatible (.model3.json, .vrm, .fbx, .glb o sprites 2D)." };
+      return { ok: false, error: "La carpeta seleccionada no contiene un modelo compatible (.vrm, .pmx, .pmd, .glb, .fbx, .dae, .obj, .model3.json o sprites 2D)." };
     }
-    return { ok: true, path: found[0].path, kind: found[0].kind, name: found[0].name, count: found.length };
+    const preferred = selectPreferredAvatar(found);
+    return { ok: true, path: preferred.path, kind: preferred.kind, name: preferred.name, count: found.length };
   });
 
   ipcMain.handle("load-3d-asset-info", async (_e, filePath) => {
@@ -863,13 +1360,26 @@ app.whenReady().then(() => {
       }
     }
 
-    const textureFiles = findFilesByExt(searchRoot, [".png", ".jpg", ".jpeg", ".webp", ".tga"], 6);
+    const textureFiles = findFilesByExt(
+      searchRoot,
+      [".png", ".jpg", ".jpeg", ".webp", ".tga", ".bmp", ".gif", ".tif", ".tiff", ".dds", ".spa", ".sph"],
+      6
+    );
     const textureMap = {};
+    const textureRelMap = {};
     const guidToTexUrl = {};
     for (const tf of textureFiles) {
       const base = path.basename(tf).toLowerCase();
+      const relFromModel = path.relative(modelDir, tf).replace(/\\/g, "/").toLowerCase();
+      const relFromRoot = path.relative(searchRoot, tf).replace(/\\/g, "/").toLowerCase();
       const url = pathToFileURL(tf).href;
       if (!textureMap[base]) textureMap[base] = url;
+      if (relFromModel && !relFromModel.startsWith("..") && !textureRelMap[relFromModel]) {
+        textureRelMap[relFromModel] = url;
+      }
+      if (relFromRoot && !relFromRoot.startsWith("..") && !textureRelMap[relFromRoot]) {
+        textureRelMap[relFromRoot] = url;
+      }
       const metaPath = `${tf}.meta`;
       if (fs.existsSync(metaPath)) {
         try {
@@ -877,6 +1387,17 @@ app.whenReady().then(() => {
           const m = metaTxt.match(/^guid:\s*([a-f0-9]+)/mi);
           if (m) guidToTexUrl[m[1].toLowerCase()] = url;
         } catch {}
+      }
+    }
+
+    let mtlUrl = null;
+    if (path.extname(resolvedFilePath).toLowerCase() === ".obj") {
+      const sameStemMtl = resolvedFilePath.replace(/\.obj$/i, ".mtl");
+      if (fs.existsSync(sameStemMtl)) {
+        mtlUrl = pathToFileURL(sameStemMtl).href;
+      } else {
+        const mtls = findFilesByExt(modelDir, [".mtl"], 2);
+        if (mtls.length) mtlUrl = pathToFileURL(mtls[0]).href;
       }
     }
 
@@ -902,11 +1423,16 @@ app.whenReady().then(() => {
       } catch {}
     }
 
+    const facePresets = parseUnityFacialPresets(searchRoot, filePath);
+
     return {
       url: pathToFileURL(resolvedFilePath).href,
       ext: path.extname(resolvedFilePath).toLowerCase(),
       textureMap,
+      textureRelMap,
+      mtlUrl,
       materialMap,
+      facePresets,
     };
   });
 
@@ -1110,7 +1636,7 @@ app.whenReady().then(() => {
 
   function runHfVoicesCli(args) {
     return new Promise((resolve) => {
-      const pythonExe = path.join(PROJECT_ROOT, ".venv", "Scripts", "python.exe");
+      const pythonExe = getVenvPython();
       const scriptPath = path.join(PROJECT_ROOT, "backend", "audio", "hf_voices.py");
       execFile(
         pythonExe,
@@ -1138,8 +1664,50 @@ app.whenReady().then(() => {
     ]);
     return {
       installed: installed.voices || [],
+      rvcModels: installed.rvc_models || [],
+      audioRefs: installed.audio_refs || [],
+      kokoroInstalled: Boolean(installed.kokoro_installed),
       catalog: catalog.catalog || [],
     };
+  });
+
+  ipcMain.handle("import-voice-asset", async (_e, kind = "rvc") => {
+    if (kind === "ref_audio") {
+      const res = await dialog.showOpenDialog(controlWindow, {
+        title: "Selecciona audio limpio de personaje (6-10s .wav/.mp3/.flac sin música)",
+        filters: [{ name: "Audio de Referencia", extensions: ["wav", "mp3", "flac", "ogg", "m4a"] }],
+        properties: ["openFile"],
+      });
+      if (res.canceled || !res.filePaths.length) return { canceled: true };
+      const src = res.filePaths[0];
+      const destDir = path.join(PROJECT_ROOT, "backend", "models", "audio_refs");
+      fs.mkdirSync(destDir, { recursive: true });
+      const dest = path.join(destDir, path.basename(src));
+      if (path.resolve(src).toLowerCase() !== path.resolve(dest).toLowerCase()) {
+        fs.copyFileSync(src, dest);
+      }
+      return { ok: true, filename: path.basename(dest), path: dest };
+    }
+
+    const res = await dialog.showOpenDialog(controlWindow, {
+      title: "Selecciona modelo RVC v2 (.pth y opcionalmente su .index)",
+      filters: [{ name: "Modelo RVC v2 (.pth / .index)", extensions: ["pth", "index"] }],
+      properties: ["openFile", "multiSelections"],
+    });
+    if (res.canceled || !res.filePaths.length) return { canceled: true };
+    const destDir = path.join(PROJECT_ROOT, "backend", "models", "rvc");
+    fs.mkdirSync(destDir, { recursive: true });
+    let pthPath = "";
+    let indexPath = "";
+    for (const src of res.filePaths) {
+      const dest = path.join(destDir, path.basename(src));
+      if (path.resolve(src).toLowerCase() !== path.resolve(dest).toLowerCase()) {
+        fs.copyFileSync(src, dest);
+      }
+      if (dest.toLowerCase().endsWith(".pth")) pthPath = dest;
+      if (dest.toLowerCase().endsWith(".index")) indexPath = dest;
+    }
+    return { ok: true, pthPath, indexPath, count: res.filePaths.length };
   });
 
   ipcMain.handle("hf-download-voice", async (_e, target) => {
@@ -1155,14 +1723,468 @@ app.whenReady().then(() => {
     }
     return result;
   });
+
+  function runPersonalityCli(cmd, stdinJson = null) {
+    return new Promise((resolve) => {
+      const pythonExe = getVenvPython();
+      const scriptPath = path.join(PROJECT_ROOT, "backend", "memory", "personality_store.py");
+      const proc = execFile(
+        pythonExe,
+        [scriptPath, cmd],
+        { cwd: PROJECT_ROOT, windowsHide: true, timeout: 10000 },
+        (err, stdout, stderr) => {
+          if (err) {
+            resolve({ ok: false, error: (stderr || err.message || "").trim() });
+            return;
+          }
+          try {
+            resolve({ ok: true, data: JSON.parse(stdout.trim()) });
+          } catch {
+            resolve({ ok: false, error: stdout || "Respuesta inválida de personality_store" });
+          }
+        }
+      );
+      if (stdinJson !== null && proc.stdin) {
+        proc.stdin.write(JSON.stringify(stdinJson));
+        proc.stdin.end();
+      }
+    });
+  }
+
+  ipcMain.handle("get-personality", async () => {
+    return await runPersonalityCli("get");
+  });
+
+  ipcMain.handle("save-personality", async (_e, patch) => {
+    return await runPersonalityCli("update", patch || {});
+  });
+
+  ipcMain.handle("apply-personality-pack", async (_e, manifest) => {
+    return await runPersonalityCli("apply_pack", manifest || {});
+  });
+
+  ipcMain.handle("update-pet-theme", (_e, themeTokens) => {
+    if (petWindow && !petWindow.isDestroyed()) {
+      petWindow.webContents.send("pet-style-updated", { themeTokens });
+    }
+    return { ok: true };
+  });
+
+  ipcMain.on("set-window-theme", (event, mode) => {
+    if (!isAllowedIpcSender(event)) return;
+    nativeTheme.themeSource = mode === "light" ? "light" : "dark";
+  });
+
+  ipcMain.handle("hub-status", async () => {
+    return await hubClient.getStatus(readSettingsFile());
+  });
+
+  ipcMain.handle("hub-login", async () => {
+    return await hubClient.loginWithPkce(readSettingsFile());
+  });
+
+  ipcMain.handle("hub-logout", () => {
+    hubClient.clearSession();
+    return { ok: true };
+  });
+
+  ipcMain.handle("hub-browse", async (_e, filters = {}) => {
+    return await hubClient.browseCatalog(readSettingsFile(), filters);
+  });
+
+  ipcMain.handle("hub-install", async (_e, modIdOrSlug) => {
+    return await hubClient.installStarterOrRemotePack(readSettingsFile(), modIdOrSlug);
+  });
+
+  ipcMain.handle("hub-sync", async () => {
+    return await hubClient.syncLibrary(readSettingsFile());
+  });
+
+  ipcMain.handle("hub-list-installed", () => {
+    return hubClient.listInstalledPacks();
+  });
+
+  ipcMain.handle("hub-read-pack", (_e, slug) => {
+    return hubClient.readPackManifest(slug);
+  });
+
+  ipcMain.handle("hub-remove-pack", (_e, slug) => {
+    return hubClient.removeInstalledPack(slug);
+  });
+
+  ipcMain.handle("hub-import-pack", async () => {
+    const res = await dialog.showOpenDialog(controlWindow, {
+      title: "Importar paquete Sora Hub (.json) o CharacterCard v3",
+      filters: [{ name: "Paquetes Sora / JSON", extensions: ["json"] }],
+      properties: ["openFile"],
+    });
+    if (res.canceled || !res.filePaths.length) return { canceled: true };
+    try {
+      return hubClient.importLocalManifest(res.filePaths[0]);
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle("hub-export-personality", async (_e, titleInput = "") => {
+    const cur = await runPersonalityCli("get");
+    if (!cur.ok || !cur.data) return { ok: false, error: cur.error || "No se pudo leer personalidad." };
+    const manifest = hubClient.buildExportPackFromPersonality(cur.data, titleInput);
+    const res = await dialog.showSaveDialog(controlWindow, {
+      title: "Guardar pack Sora para compartir o subir a Sora Hub",
+      defaultPath: path.join(PROJECT_ROOT, "backend", "packs", `${manifest.slug}.sora-pack.json`),
+      filters: [{ name: "Sora Pack JSON", extensions: ["json"] }],
+    });
+    if (res.canceled || !res.filePath) return { canceled: true };
+    fs.writeFileSync(res.filePath, JSON.stringify(manifest, null, 2), "utf8");
+    return { ok: true, path: res.filePath, slug: manifest.slug };
+  });
+
+  ipcMain.handle("hub-open-web", (_e, subPath = "") => {
+    const { webBaseUrl } = hubClient.getUrls(readSettingsFile());
+    const target = subPath ? `${webBaseUrl}${subPath.startsWith("/") ? "" : "/"}${subPath}` : webBaseUrl;
+    shell.openExternal(target);
+    return { ok: true, url: target };
+  });
+
+  ipcMain.handle("app-check-server-version", async (event) => {
+    if (!isAllowedIpcSender(event)) {
+      return {
+        status: "offline",
+        currentVersion: readAppPackageVersion(),
+        latestVersion: null,
+        minSupportedVersion: null,
+        mandatory: false,
+        forceUpdate: false,
+        downloadUrl: null,
+        sha256: null,
+        notes: "",
+        error: "Remitente IPC no autorizado",
+      };
+    }
+    const currentVersion = readAppPackageVersion();
+    return await hubClient.checkAppUpdate(readSettingsFile(), currentVersion, {
+      fetchImpl: electronNet.fetch.bind(electronNet),
+      timeoutMs: 2500,
+    });
+  });
+
+  ipcMain.handle("open-external-url", async (event, rawUrl) => {
+    if (!isAllowedIpcSender(event)) {
+      return { ok: false, error: "Remitente IPC no autorizado." };
+    }
+    const check = validateExternalUpdateUrl(rawUrl);
+    if (!check.ok) return check;
+    await shell.openExternal(check.url);
+    return { ok: true };
+  });
+
+  ipcMain.handle("pick-vrm-only", async (event) => {
+    if (!isAllowedIpcSender(event)) return { ok: false, error: "No autorizado" };
+    const res = await dialog.showOpenDialog(controlWindow, {
+      title: "Selecciona un modelo 3D (.vrm)",
+      filters: [{ name: "Modelo VRM", extensions: ["vrm"] }],
+      properties: ["openFile"],
+    });
+    if (res.canceled || !res.filePaths.length) return { canceled: true };
+    const picked = res.filePaths[0];
+    if (path.extname(picked).toLowerCase() !== ".vrm") {
+      return { ok: false, error: "Solo se permiten archivos .vrm." };
+    }
+    return { ok: true, path: picked };
+  });
+
+  ipcMain.handle("soras-api", async (event, req = {}) => {
+    if (!isAllowedIpcSender(event)) {
+      return { ok: false, status: 403, error: "Remitente IPC no autorizado." };
+    }
+    const method = String(req.method || "GET").toUpperCase();
+    const ep = String(req.path || "/soras").startsWith("/") ? String(req.path) : `/${req.path}`;
+    const apiPort = process.env.SORA_API_PORT || "8766";
+    const url = `http://127.0.0.1:${apiPort}${ep}`;
+    try {
+      const fetchOpts = {
+        method,
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+      };
+      if (req.body !== undefined && method !== "GET" && method !== "DELETE") {
+        fetchOpts.body = JSON.stringify(req.body);
+      }
+      const res = await electronNet.fetch(url, fetchOpts);
+      const text = await res.text();
+      let data = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        data = { raw: text };
+      }
+      return { ok: res.ok, status: res.status, data, error: res.ok ? null : data.error || `HTTP ${res.status}` };
+    } catch (err) {
+      return { ok: false, status: 0, data: {}, error: err?.message || "Backend Sora no disponible" };
+    }
+  });
+
+  ipcMain.handle("integrations-api", async (event, req = {}) => {
+    if (!isAllowedIpcSender(event)) {
+      return { ok: false, status: 403, error: "Remitente IPC no autorizado." };
+    }
+    const method = String(req.method || "GET").toUpperCase();
+    const ep = String(req.path || "/integrations").startsWith("/") ? String(req.path) : `/${req.path}`;
+    const apiPort = process.env.SORA_API_PORT || "8766";
+    const url = `http://127.0.0.1:${apiPort}${ep}`;
+    let token = "";
+    try {
+      token = fs.readFileSync(LOCAL_API_TOKEN_PATH, "utf8").trim();
+    } catch {}
+    if (!token) {
+      return { ok: false, status: 0, data: {}, error: "Token local no disponible. Inicia el motor de Sora." };
+    }
+    try {
+      const fetchOpts = {
+        method,
+        headers: { "Content-Type": "application/json", Accept: "application/json", "X-Sora-Token": token },
+      };
+      if (req.body !== undefined && method !== "GET" && method !== "DELETE") {
+        fetchOpts.body = JSON.stringify(req.body);
+      }
+      const res = await electronNet.fetch(url, fetchOpts);
+      const text = await res.text();
+      let data = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        data = { raw: text };
+      }
+      return { ok: res.ok, status: res.status, data, error: res.ok ? null : data.error || `HTTP ${res.status}` };
+    } catch (err) {
+      return { ok: false, status: 0, data: {}, error: err?.message || "Backend Sora no disponible" };
+    }
+  });
+
+  ipcMain.handle("pick-sora-import-file", async (event) => {
+    if (!isAllowedIpcSender(event)) return { ok: false, error: "Remitente IPC no autorizado." };
+    const res = await dialog.showOpenDialog(controlWindow, {
+      title: "Importar personalidad o paquete Sora (.sora.json / .sorapack)",
+      filters: [{ name: "Archivos Sora", extensions: ["json", "sorapack"] }],
+      properties: ["openFile"],
+    });
+    if (res.canceled || !res.filePaths.length) return { canceled: true };
+    return { ok: true, filePath: res.filePaths[0] };
+  });
+
+  ipcMain.handle("save-sora-export-file", async (event, opts = {}) => {
+    if (!isAllowedIpcSender(event)) return { ok: false, error: "Remitente IPC no autorizado." };
+    const fmt = opts.format === "sorapack" ? "sorapack" : "sora.json";
+    const defaultName = String(opts.defaultFilename || (fmt === "sorapack" ? "sora.sorapack" : "sora.sora.json"));
+    const res = await dialog.showSaveDialog(controlWindow, {
+      title: fmt === "sorapack" ? "Guardar paquete .sorapack firmado" : "Guardar personalidad .sora.json firmada",
+      defaultPath: path.join(app.getPath("documents"), defaultName),
+      filters: [
+        fmt === "sorapack"
+          ? { name: "Sora Pack (.sorapack)", extensions: ["sorapack"] }
+          : { name: "Sora Persona (.sora.json)", extensions: ["json"] },
+      ],
+    });
+    if (res.canceled || !res.filePath) return { canceled: true };
+
+    const apiPort = process.env.SORA_API_PORT || "8766";
+    const soraId = encodeURIComponent(String(opts.soraId || ""));
+    try {
+      const resp = await electronNet.fetch(`http://127.0.0.1:${apiPort}/soras/${soraId}/export-sign`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          format: fmt,
+          payload: opts.payload,
+          audit_edits: opts.audit_edits || {},
+          output_path: res.filePath,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data?.ok) {
+        return { ok: false, error: data?.error || `HTTP ${resp.status}` };
+      }
+      return { ok: true, filePath: res.filePath, data };
+    } catch (err) {
+      return { ok: false, error: err?.message || "Error al firmar exportación" };
+    }
+  });
+
+  ipcMain.handle("open-arcade-window", async (event, opts = {}) => {
+    if (!isAllowedIpcSender(event)) return { ok: false, error: "Remitente IPC no autorizado." };
+    const gameId = String(opts.gameId || "minesweeper").trim().toLowerCase();
+    const soraId = String(opts.soraId || "").trim();
+    const soraName = String(opts.soraName || "Sora").trim();
+    const theme = opts.theme === "light" ? "light" : "dark";
+    const apiPort = process.env.SORA_API_PORT || "8766";
+
+    try {
+      const resp = await electronNet.fetch(`http://127.0.0.1:${apiPort}/system/flags`);
+      if (resp.ok) {
+        const flags = await resp.json();
+        if (!flags?.sections?.minijuegos) {
+          return { ok: false, code: "FEATURE_DISABLED", error: "Sección Minijuegos desactivada." };
+        }
+        if (!flags?.games?.[gameId]) {
+          return { ok: false, code: "FEATURE_DISABLED", error: `Juego '${gameId}' desactivado.` };
+        }
+      }
+    } catch {
+      // Si standalone no responde aún, arcade.html volverá a comprobar al cargar
+    }
+
+    const launchPayload = { gameId, soraId, soraName, theme };
+    if (arcadeWindow && !arcadeWindow.isDestroyed()) {
+      arcadeWindow.show();
+      arcadeWindow.focus();
+      arcadeWindow.webContents.send("arcade-launch", launchPayload);
+      return { ok: true, reused: true };
+    }
+
+    arcadeWindow = new BrowserWindow({
+      width: 560,
+      height: 650,
+      minWidth: 460,
+      minHeight: 520,
+      frame: false,
+      resizable: true,
+      alwaysOnTop: false,
+      title: "Sora Arcade",
+      backgroundColor: "#0b0e17",
+      webPreferences: {
+        preload: path.join(__dirname, "preload.js"),
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+    arcadeWindow.loadFile(path.join(__dirname, "arcade.html"), {
+      query: { gameId, soraId, soraName, theme },
+    });
+    arcadeWindow.on("closed", () => {
+      arcadeWindow = null;
+    });
+    return { ok: true, reused: false };
+  });
+
+  ipcMain.handle("arcade-window-action", (event, action) => {
+    if (!isAllowedIpcSender(event)) return { ok: false };
+    if (!arcadeWindow || arcadeWindow.isDestroyed()) return { ok: false };
+    if (action === "close") {
+      arcadeWindow.close();
+      return { ok: true };
+    }
+    if (action === "minimize") {
+      arcadeWindow.minimize();
+      return { ok: true };
+    }
+    if (action === "toggle-pin") {
+      const nextPin = !arcadeWindow.isAlwaysOnTop();
+      arcadeWindow.setAlwaysOnTop(nextPin, "floating");
+      return { ok: true, pinned: nextPin };
+    }
+    return { ok: false };
+  });
+
+  ipcMain.on("arcade-visual-state", (event, data = {}) => {
+    if (!isAllowedIpcSender(event)) return;
+    if (petWindow && !petWindow.isDestroyed() && data?.estado) {
+      petWindow.webContents.send("ws-send", {
+        accion: "estado_visual",
+        estado: String(data.estado),
+      });
+    }
+  });
+
+  ipcMain.handle("trigger-pet-birth", (event, payload = {}) => {
+    if (!isAllowedIpcSender(event)) return { ok: false };
+    petAllowedVisible = true;
+    if (payload.vrmPath) {
+      currentStyle = { ...(currentStyle || {}), vrmPath: payload.vrmPath };
+    }
+    if (petWindow && !petWindow.isDestroyed()) {
+      petWindow.showInactive();
+      if (payload.vrmPath) {
+        petWindow.webContents.send("pet-style-updated", { vrmPath: payload.vrmPath });
+      }
+      petWindow.webContents.send("ws-send", {
+        accion: "sora_birth_greeting",
+        visualState: payload.visualState || "saludo",
+        texto: payload.texto || "",
+        audioBase64: payload.audioBase64 || "",
+      });
+    }
+    return { ok: true };
+  });
+
+  ipcMain.handle("auth-get-session", () => {
+    return authStore.getSessionSnapshot();
+  });
+
+  ipcMain.handle("auth-register", (_e, payload) => {
+    return authStore.register(payload);
+  });
+
+  ipcMain.handle("auth-login", (_e, payload) => {
+    return authStore.login(payload);
+  });
+
+  ipcMain.handle("auth-login-hub", async (_e, opts = {}) => {
+    const remember = opts?.remember !== false;
+    const hubRes = await hubClient.loginWithPkce(readSettingsFile());
+    if (!hubRes || !hubRes.ok || !hubRes.user) {
+      return { ok: false, error: hubRes?.error || "No se pudo completar el inicio con Sora Hub." };
+    }
+    return authStore.loginWithHubUser(hubRes.user, remember);
+  });
+
+  ipcMain.handle("sora-ensure-standalone-api", async (event) => {
+    if (!isAllowedIpcSender(event)) return { ok: false };
+    const ok = await startApiStandalone();
+    return { ok };
+  });
+
+  ipcMain.handle("sora-switch-launcher", async (event) => {
+    if (!isAllowedIpcSender(event)) return { ok: false };
+    petAllowedVisible = false;
+    stopBackend();
+    if (petWindow && !petWindow.isDestroyed()) {
+      petWindow.hide();
+    }
+    const ok = await startApiStandalone();
+    return { ok };
+  });
+
+  ipcMain.handle("auth-logout", async () => {
+    petAllowedVisible = false;
+    stopBackend();
+    await stopApiStandalone();
+    if (petWindow && !petWindow.isDestroyed()) {
+      petWindow.hide();
+    }
+    return authStore.logout();
+  });
+
+  ipcMain.handle("set-pet-ready-visible", (_e, visible) => {
+    petAllowedVisible = Boolean(visible);
+    if (petWindow && !petWindow.isDestroyed()) {
+      if (petAllowedVisible) {
+        petWindow.showInactive();
+      } else {
+        petWindow.hide();
+      }
+    }
+    return { ok: true, visible: petAllowedVisible };
+  });
 });
 
 app.on("before-quit", () => {
   globalShortcut.unregisterAll();
   stopBackend();
+  stopApiStandalone();
 });
 
 app.on("window-all-closed", () => {
   stopBackend();
+  stopApiStandalone();
   if (process.platform !== "darwin") app.quit();
 });

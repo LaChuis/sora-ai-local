@@ -562,14 +562,84 @@ frontend-pet/games/
 - Widgets de clima, RAM, estado y temporizadores.
 - Animaciones específicas por herramienta y progreso.
 
-### Integraciones
+### Integraciones futuras
 
 - Cliente MCP para herramientas externas.
 - Home Assistant local.
 - GitHub, Notion o calendario mediante conectores explícitos.
 - Modo offline estricto que desactive toda API externa.
 
-## 15. Pruebas recomendadas
+## 15. Capa de integraciones
+
+Implementada en `backend/integrations/` y expuesta en el panel como pestaña *Integraciones* (`sections.integraciones`). El backend registra los adaptadores en `main.py` y `LocalTools` los integra sin cambiar la cadena de herramientas existente.
+
+### Contrato y registro
+
+- `base.py`: protocolo `Integration` (`id`, `nombre`, `dominios`, `requiere_internet`, `configurado()`, `tools()`, `start/stop`, `execute()`, `estado()`) y `ToolSpec` con política `read | write | spend`. Las herramientas `write`/`spend` pasan por `ConfirmationManager` salvo `confirmar=False` explícito.
+- `registry.py`: `IntegrationRegistry` filtra adaptadores por habilitado y configurado, agrega sus schemas y dominios a `LocalTools.get_schemas()`/`known_domains()`, despacha en `execute_async()` con timeout por herramienta, circuit breaker (3 fallos → pausa 60 s), auditoría con argumentos redactados y atajos `fast_intent` ejecutados por la vía asíncrona segura. Los fallos de una integración nunca bloquean el turno.
+- `secrets.py`: credenciales cifradas con DPAPI de Windows por usuario en `backend/memory/integrations/secrets.json`; nunca se escribe texto plano. La key de Fish Audio se consulta primero en este almacén.
+- `config_store.py`: ajustes no sensibles (`habilitado`, `ajustes`) en `backend/config/integrations.json` con lectura en caliente, sin reiniciar el backend.
+- `events.py`: `EventBus` + `IntegrationEvent`; `main.py` los publica como `integracion_evento` por WebSocket y solo reproduce voz si `requiere_voz`, respetando `turn_lock` y el modo Gaming.
+- `inbound.py`: `POST /integrations/commands` convierte texto externo en un turno normal mediante `process_user_turn(..., speak=...)`; base para Alexa y controles externos.
+- `main.py` + `local_auth.py`: la API de integraciones exige `X-Sora-Token` (token en `backend/memory/integrations/api.token`, generado por el backend y leído por Electron), rechaza `Origin`/`Referer` web y respeta el flag `sections.integraciones`. Las rutas son `GET /integrations`, `PUT /integrations/{id}/config`, `POST /integrations/{id}/test`, `POST /integrations/{id}/auth/start`, `GET /integrations/{id}/auth/callback` (sin token; valida `state` en la integración) y `DELETE /integrations/{id}/credentials`.
+- Router semántico y orquestador usan dominios dinámicos; `OllamaClient` recibe las palabras clave de cada integración (`tool_hints()`) para la detección de herramientas en NIVEL 1.
+- El panel muestra tarjetas con estado, habilitar/deshabilitar, campos de configuración declarados por la integración, Probar, Conectar/Desconectar y los eventos recibidos.
+
+### Teclas multimedia
+
+`backend/integrations/media_keys.py` está activa por defecto (sin autenticación, dominio `music`): herramienta `control_multimedia` (`reproducir_pausa`, `siguiente`, `anterior`, `detener`, `subir_volumen`, `bajar_volumen`, `silenciar`) mediante `VK_MEDIA_*` de Windows, más atajos deterministas de voz. Sirve como respaldo para cualquier reproductor.
+
+### Spotify (implementado, desactivado por defecto)
+
+La integración completa vive en `backend/integrations/spotify/` y queda lista para habilitarse con una flag. Se dejó desactivada porque el control de reproducción de Spotify Web API exige cuenta Premium.
+
+- **Activación**: `backend/config/feature_flags.json` → `"integrations": {"spotify": false}`. Cambiar a `true` (o `PUT /system/flags` con `{"integrations": {"spotify": true}}`) y reiniciar el backend. Con la flag apagada la integración no se registra, no aparece en el panel y no expone herramientas, atajos ni monitor.
+- **OAuth2 PKCE** (`oauth.py`): sin client secret. Redirect URI a registrar en `developer.spotify.com/dashboard`: `http://127.0.0.1:8766/integrations/spotify/auth/callback`. El Client ID se guarda en `backend/config/integrations.json` (`ajustes.client_id`) o se define con `SPOTIFY_CLIENT_ID`.
+- **Tokens** (`client.py`): access/refresh tokens cifrados en DPAPI con renovación automática al expirar o ante un 401. Los errores 403 Premium, 401, 429 y 404 sin dispositivo activo se traducen a mensajes hablados en español.
+- **Herramientas** (dominio `music`): `reproducir_en_spotify` (canción/artista/álbum/playlist, con transferencia automática al primer dispositivo si no hay activo), `control_reproduccion` (play, pause, siguiente, anterior, aleatorio, repetir, volumen) y `que_suena`.
+- **Atajos deterministas**: "pausa la música", "siguiente canción", "canción anterior", "qué está sonando"; con Spotify conectado tienen prioridad sobre las teclas multimedia.
+- **Monitor** (`tools.py`): consulta cada 8 s el estado de reproducción y emite `track_changed`/`playback_stopped` solo cuando cambia la pista o el estado de pausa; el panel muestra "Ahora suena en Spotify".
+- **Pruebas**: `backend/tests/test_integrations_spotify.py` cubre PKCE, OAuth simulado, herramientas contra `httpx.MockTransport`, transferencia de dispositivo, renovación de token, error Premium, monitor y filtrado del dominio `music`.
+- **Pendiente**: widget dedicado de "ahora suena", listar dispositivos, playlists propias y modo solo-lectura para cuentas gratuitas (`que_suena`).
+
+### Steren / Tuya (dispositivos inteligentes)
+
+`backend/integrations/tuya/` controla luces y enchufes Steren Home (Tuya) con estrategia **local primero y Tuya Cloud como respaldo**. Dominio de herramientas: `smart_home`.
+
+- **Configuración**: crear un proyecto en `iot.tuya.com` (centro de datos Americas), vincular la cuenta de Steren Home por código QR en *Devices > Link Tuya App Account* y copiar Access ID / Access Secret en la tarjeta del panel. El `client_id` se guarda en `backend/config/integrations.json`; el `client_secret` pasa por el hook `sanitize_config` del registro y se cifra en DPAPI (`tuya:client_secret`), nunca en el JSON.
+- **Sincronización**: el botón Conectar ejecuta `start_auth()`, que importa los dispositivos desde `GET /v1.0/iot-03/devices`, consulta el detalle (`GET /v1.0/devices/{id}`) para obtener `local_key` e IP, completa IPs faltantes con `tinytuya.deviceScan` y guarda la caché cifrada en `tuya:devices`. La caché incluye `kind` (`light`/`plug`/`switch`), códigos de estado y el mapa de DPs por dispositivo.
+- **Cloud (`cloud.py`)**: firma HMAC-SHA256 conforme al SDK oficial (`tuya_sign`/`build_path`), token en `/v1.0/token?grant_type=1` con renovación automática ante `1010`/HTTP 401, endpoints de estado (`/v1.0/iot-03/devices/{id}/status`) y comandos (`POST /v1.0/iot-03/devices/{id}/commands`).
+- **Local (`local.py`)**: `tinytuya` se importa de forma perezosa (dependencia en `requirements.txt`); `Device.status()` y `set_value`/`set_multiple_values` se ejecutan en hilos. Mapa de DPs por defecto: luces `20` switch, `21` work_mode, `22` bright_value_v2, `23` temp_value_v2, `24` colour_data_v2; enchufes `1` switch. Se puede sobrescribir por dispositivo con la clave `dps` de la caché.
+- **Herramientas**: `listar_dispositivos` (READ), `controlar_luz` (WRITE sin confirmación: encender, apagar, alternar, brillo, color por nombre o `#RRGGBB`, temperatura), `controlar_enchufe` (WRITE con confirmación humana) y `estado_luces` (READ). Atajos deterministas: "apaga las luces", "enciende el foco sala", "apaga el enchufe tv".
+- **Respaldo**: si el dispositivo no tiene IP/llave local o falla en LAN, la operación se envía por Tuya Cloud; los errores se devuelven como mensajes hablados en español.
+- **Monitor**: cada 20 s consulta el estado y emite `device_state_changed` solo cuando cambia encendido/brillo/temperatura.
+- **Pruebas**: `backend/tests/test_integrations_tuya.py` cubre firma HMAC contra un cálculo independiente, cliente cloud con `httpx.MockTransport`, reintento ante token inválido, sincronización, control local con respaldo cloud, política de confirmación por tipo de dispositivo, ambigüedad de nombres, atajos y monitor.
+- **Limitación conocida**: algunos firmwares Tuya recientes (protocolo 3.5 o cifrado de gateway) rechazan el control local; en ese caso el respaldo cloud responde igualmente.
+
+### Alexa → Sora (puente de voz, desactivado por defecto)
+
+`backend/integrations/alexa/` implementa la dirección Alexa → Sora: Alexa pone el micrófono y el altavoz (Echo o app de Alexa en el móvil) y Sora el cerebro. La integración no declara herramientas LLM; se activa por una flag porque requiere publicar la skill y exponer un HTTPS.
+
+- **Activación**: `backend/config/feature_flags.json` → `"integrations": {"alexa": false}`. Cambiar a `true` (o `PUT /system/flags` con `{"integrations": {"alexa": true}}`) y reiniciar el backend. Con la flag apagada la integración no se registra y el endpoint responde `FEATURE_DISABLED`.
+- **Endpoint de la skill**: `POST /integrations/alexa/utterance?token=TU_TOKEN_LOCAL` (o cabecera `X-Sora-Token`). Recibe el JSON de Alexa y devuelve el JSON de respuesta (`version 1.0`, `outputSpeech` en `PlainText`, `shouldEndSession`). La voz de la respuesta es la de Alexa; el avatar reacciona en la PC pero no habla en voz alta (`speak=False`).
+- **Modelo de interacción**: `backend/integrations/alexa/skill_model_es.json` (invocación `sora`, intent `SoraPreguntaIntent` con slot `AMAZON.SearchQuery` llamado `pregunta`, más `AMAZON.HelpIntent`, `StopIntent`, `CancelIntent` y `FallbackIntent`). Se importa en la consola de Alexa Developer y el endpoint HTTPS se configura en la skill.
+- **Expansión HTTPS (túnel o relay)**: opción simple: Cloudflare Tunnel/ngrok apuntando a la API local (`http://127.0.0.1:8766`) e indicar a la skill `https://<tu-tunel>/integrations/alexa/utterance?token=...`. Opción sin puerto entrante: Sora/Lambda con relay. El backend sigue escuchando en `127.0.0.1` por defecto. Requisitos de Alexa: HTTPS válido en el puerto 443.
+- **Presupuesto de latencia**: las respuestas de skill deben llegar en ~8 s; el puente espera hasta 6.5 s (`budget_seconds`). Si se excede responde una muletilla (`TIMEOUT_TEXT`) y deja la tarea en segundo plano; al decir "continúa" devuelve la respuesta terminada, o `BUSY_TEXT` si aún no está lista o si se pregunta algo nuevo mientras hay una en curso.
+- **Política de turnos remotos** (`backend/integrations/policy.py`): todo turno que entra por `InboundChannel` (Alexa, página remota, webhooks) se ejecuta con `set_remote_mode(True)` (contextvar). Solo se permiten los dominios `none`, `memory`, `reminders`, `music` y `smart_home`. Se aplica en capas: `LocalTools.get_schemas()` y `known_domains()` filtran; `LocalTools.execute_async()` y `IntegrationRegistry.try_execute()` rechazan herramientas no permitidas; `fast_router` omite atajos de abrir apps/navegar y solo conserva hora/fecha y recordatorios; el router semántico solo ve dominios remotos; el orquestador fuerza `NIVEL_1_RAPIDO` (sin arquitecto ni NIVEL_3). Quedan bloqueados terminal, archivos, GUI, navegador, visión, documentos, planificador y `external_control`.
+- **Pruebas**: `backend/tests/test_integrations_alexa.py` (protocolo de skill, timeout/continúa/ocupado, política remota y degradación del orquestador) y prueba del endpoint en `test_integrations_http.py`.
+- **Pendiente/mejoras**: validar la firma de las solicitudes de Alexa (cadena de certificados de Amazon) cuando se use túnel directo; audio de voz de Sora vía SSML `<audio>` servido por HTTPS; y alternativa AVS (Alexa Voice Service) si se quisiera lo contrario (que Sora use las habilidades de Alexa).
+
+### Controles externos (IR/RF, serial, BLE y control remoto)
+
+Las tres integraciones viven en `backend/integrations/external/`, comparten el dominio `external_control`, tienen `requiere_internet=False` y se registran por defecto en `main.py`; permanecen ocultas para el LLM hasta estar configuradas.
+
+- **Bus HTTP y página remota**: `POST /integrations/commands` convierte texto externo en turnos normales (`backend/integrations/inbound.py`); sirve para Stream Deck, webhooks o Node-RED enviando `X-Sora-Token`. Se añade `GET /integrations/remote?token=...` (HTML mínimo con campo de texto y botones rápidos) para abrirlo desde el navegador o el móvil. El backend escucha en `127.0.0.1` por defecto; para usarlo desde otro dispositivo de la red local define `SORA_HTTP_HOST=0.0.0.0` y abre `http://IP-DE-TU-PC:8766/integrations/remote?token=...`. `local_auth.py` permite orígenes locales (`http://127.0.0.1`/`localhost`) para que la página pueda llamar a la API, pero sigue exigiendo el token y bloquea orígenes web externos.
+- **Broadlink IR/RF (`ir.py`)**: el botón Conectar descubre el dispositivo con `broadlink.discover` (o usa la IP manual del campo `ip`) y guarda IP/modelo cifrados. Herramientas: `aprender_ir(dispositivo, boton)` (queda escuchando el código del control remoto y lo guarda en base64), `controlar_ir(dispositivo, boton)` y `listar_controles_ir`. Usa `enter_learning()`/`check_data()` y `send_data()`/`send_command()` según la versión de la librería.
+- **Puente serial (`serial_bridge.py`)**: `pyserial` con protocolo de una línea JSON `{"cmd": "...", "arg": ...}`. Campos: puerto (ej. `COM3`), baudios y comandos permitidos separados por comas (lista blanca obligatoria). Herramienta `enviar_comando_serial(comando, valor)` con política WRITE (pide confirmación humana). Conectar lista los puertos con `serial.tools.list_ports` y guarda el puerto cifrado.
+- **Presencia BLE (`ble_presence.py`)**: `bleak`. Campos: dispositivos por MAC o nombre separados por comas. Escanea cada 30 s y emite `presencia` (`{dispositivo, presente}`) solo cuando un dispositivo entra o sale; herramienta `estado_presencia`.
+- **Pruebas**: `backend/tests/test_integrations_external.py` (módulos Broadlink, serial y escáner BLE simulados) y prueba de la página remota con origen local en `test_integrations_http.py`.
+
+## 16. Pruebas recomendadas
 
 Actualmente la validación debe complementarse con pruebas automatizadas. La suite recomendada es:
 
@@ -582,7 +652,7 @@ Actualmente la validación debe complementarse con pruebas automatizadas. La sui
 - Pruebas manuales de audio, barge-in, DPI, múltiples monitores y modo Gaming.
 - Prueba de carga del avatar con varios clientes WebSocket y FPS objetivo.
 
-## 16. Riesgos conocidos
+## 17. Riesgos conocidos
 
 - El WebSocket local no tiene autenticación ni validación de origen todavía (Fase 1).
 - El control de teclado y ratón depende del foco real de Windows.

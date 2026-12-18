@@ -85,6 +85,12 @@ export class MorphExpressionController {
         }
         for (const [group, regexes] of Object.entries(otherMatchers)) {
           if (group === "mouth" && matchedViseme) continue;
+          // Mantener separados ojos/cejas de boca, sonrisa y rubor. Los
+          // patrones amplios no deben activar varios canales faciales a la vez.
+          if (
+            ["happy", "blush", "smugMouth"].includes(group) &&
+            /eye|blink|wink|brow|lid/i.test(name)
+          ) continue;
           if (regexes.some((rx) => rx.test(name))) {
             this.bindings[group].push({ influences: obj.morphTargetInfluences, idx, name });
             count++;
@@ -167,12 +173,14 @@ export class MorphExpressionController {
     let forceClose = false;
 
     const s = backendState || "idle";
-    if (s === "celebrando" || s === "alegre" || s === "victoria" || s === "festejo_paz" || s === "happy" || s === "asentir") {
-      targetHappy = 0.90;
+    if (s === "celebrando" || s === "alegre" || s === "victoria" || s === "festejo_paz" || s === "happy") {
+      targetHappy = s === "celebrando" || s === "victoria" ? 0.72 : 0.58;
       targetBlush = 0.45;
-      targetStarEyes = s === "celebrando" || s === "festejo_paz" ? 0.85 : 0.35;
+      targetStarEyes = s === "celebrando" || s === "festejo_paz" ? 0.55 : 0;
+    } else if (s === "asentir") {
+      targetHappy = 0.18;
     } else if (s === "deredere" || s === "enamorada" || s === "face_caress" || s === "hand_touch") {
-      targetHappy = 0.85;
+      targetHappy = s === "face_caress" || s === "hand_touch" ? 0.42 : 0.70;
       targetBlush = 0.88;
       targetStarEyes = s === "deredere" || s === "enamorada" ? 0.75 : 0.0;
     } else if (s === "tehepero") {
@@ -181,24 +189,24 @@ export class MorphExpressionController {
       targetShyEyes = 0.35;
       targetSmugMouth = 0.55;
     } else if (s === "smug" || s === "niyari") {
-      targetJitome = 0.82;
-      targetSmugMouth = 0.85;
-      targetHappy = 0.35;
+      targetJitome = 0.62;
+      targetSmugMouth = 0.68;
+      targetHappy = 0.24;
       targetBlush = 0.42;
       targetBrowAngry = 0.30;
     } else if (s === "nya_cat" || s === "nya" || s === "skirt_full_allow") {
-      targetHappy = 0.85;
+      targetHappy = 0.60;
       targetBlush = 0.65;
-      targetStarEyes = 0.45;
+      targetStarEyes = 0;
     } else if (s === "timida" || s === "apenada" || s === "skirt_shy_allow") {
       targetSad = 0.35;
       targetSurprised = s === "skirt_shy_allow" ? 0.45 : 0.20;
-      targetShyEyes = s === "skirt_shy_allow" ? 0.72 : 0.48;
+      targetShyEyes = s === "skirt_shy_allow" ? 0.46 : 0.30;
       targetBrowSad = 0.78;
       targetBlush = 1.0;
     } else if (s === "tsundere" || s === "puchero" || s === "skirt_rejected_angry" || s === "belly_defend" || s === "angry") {
       targetAngry = 0.85;
-      targetJitome = s === "tsundere" ? 0.75 : 0.45;
+      targetJitome = s === "tsundere" ? 0.62 : 0.38;
       targetBrowAngry = 0.90;
       targetBlush = s === "belly_defend" ? 0.45 : 0.90;
     } else if (s === "llorar" || s === "berrinche" || s === "sad" || s === "mareado") {
@@ -212,10 +220,6 @@ export class MorphExpressionController {
       targetBlush = s === "caida_equilibrio" ? 0.75 : 0.25;
     } else if (s === "dormida" || s === "modo_gaming_dormida") {
       forceClose = true;
-    } else if (isTalking) {
-      targetHappy = 0.35;
-    } else {
-      targetHappy = 0.14;
     }
 
     if (faceOutput) {

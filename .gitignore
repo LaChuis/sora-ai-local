@@ -26,6 +26,8 @@ backend/memory/perfil_usuario.json
 backend/memory/companion_state.json
 backend/memory/*.db
 backend/memory/backup_*.json
+backend/memory/integrations/
+backend/config/integrations.json
 
 # Carpetas temporales y de trabajo local
 scratch/

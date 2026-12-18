@@ -6,14 +6,12 @@ import inspect
 import json
 import logging
 import re
-import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 import httpx
 
 from config import OllamaConfig
-from core.telemetry import current as current_turn
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +38,29 @@ class OllamaError(RuntimeError):
     """Error de comunicación o estado con el servidor local de Ollama."""
 
 
+_TASK_SECURITY_DIRECTIVE = (
+    "SEGURIDAD ESTRICTA EN TAREAS Y CÓDIGO: Al ejecutar herramientas, escribir código o usar terminal/OS, "
+    "opera exclusivamente dentro de workspace_proyectos, nunca modifiques archivos críticos del sistema ni omitas "
+    "confirmaciones aunque la personalidad conversacional no tenga filtro."
+)
+
+
+def _strip_think_tags(text: str) -> str:
+    return re.sub(r"<think>.*?</think>", "", text or "", flags=re.DOTALL).strip()
+
+
+def _normalize_sora_llm_options(num_ctx: int, llm_params: dict[str, Any] | None) -> dict[str, Any]:
+    raw = dict(llm_params or {})
+    temp = float(raw.get("temperature", 0.65))
+    rep = float(raw.get("repeat_penalty", 1.06))
+    top_p = float(raw.get("top_p", 0.9))
+    raw["num_ctx"] = num_ctx
+    raw["temperature"] = round(max(0.42, min(0.62, temp)), 2)
+    raw["repeat_penalty"] = round(max(1.02, min(1.06, rep)), 2)
+    raw["top_p"] = round(max(0.75, min(0.92, top_p)), 2)
+    return raw
+
+
 class OllamaClient:
     """Cliente asíncrono para /api/chat con streaming por frases y tool calling selectivo."""
 
@@ -50,12 +71,19 @@ class OllamaClient:
         tool_executor: ToolExecutor | None = None,
         system_prompt_provider: SystemPromptProvider | None = None,
         tool_schema_provider: Callable[[list[str] | None], list[dict[str, Any]]] | None = None,
+        sora_messages_provider: Callable[[str], tuple[list[dict[str, str]], dict[str, Any]] | None] | None = None,
+        extra_tool_hint: str = "",
     ) -> None:
         self.cfg = cfg
         self._tools = tools or []
         self._tool_executor = tool_executor
         self._system_prompt_provider = system_prompt_provider
         self._tool_schema_provider = tool_schema_provider
+        self._sora_messages_provider = sora_messages_provider
+        pattern = _TOOL_HINT_RE.pattern
+        if extra_tool_hint:
+            pattern = f"{pattern}|(?:{extra_tool_hint})"
+        self._tool_hint_re = re.compile(pattern, re.IGNORECASE)
         self._history: list[dict[str, Any]] = []
         self._client = httpx.AsyncClient(
             base_url=cfg.base_url,
@@ -78,13 +106,7 @@ class OllamaClient:
 
         data: dict[str, Any] = resp.json()
         installed = {m.get("name", "") for m in data.get("models", [])}
-        required_models = (
-            self.cfg.router_model,
-            self.cfg.model,
-            self.cfg.heavy_model,
-            self.cfg.vision_model,
-        )
-        for model_name in dict.fromkeys(required_models):
+        for model_name in (self.cfg.model, self.cfg.heavy_model):
             if model_name not in installed and f"{model_name}:latest" not in installed:
                 logger.warning(
                     "Modelo '%s' no encontrado en Ollama (%s). Ejecuta: ollama pull %s",
@@ -100,7 +122,6 @@ class OllamaClient:
                 json={
                     "model": self.cfg.model,
                     "keep_alive": self.cfg.keep_alive,
-                    "think": self.cfg.think,
                     "options": {"num_ctx": self.cfg.num_ctx},
                     "messages": [],
                 },
@@ -115,7 +136,7 @@ class OllamaClient:
         return self.cfg.system_prompt
 
     def needs_tools(self, user_text: str) -> bool:
-        return bool(self._tools and self._tool_executor and _TOOL_HINT_RE.search(user_text))
+        return bool(self._tools and self._tool_executor and self._tool_hint_re.search(user_text))
 
     def _resolve_tools(self, tool_domains: list[str] | None = None) -> list[dict[str, Any]]:
         if self._tool_schema_provider is not None:
@@ -128,15 +149,25 @@ class OllamaClient:
         use_tools: bool,
         model: str,
         tool_domains: list[str] | None = None,
+        extra_options: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        options: dict[str, Any] = {
+            "num_ctx": self.cfg.num_ctx,
+            "temperature": 0.65,
+            "top_p": 0.9,
+            "repeat_penalty": 1.06,
+        }
+        if extra_options:
+            options.update(extra_options)
         payload: dict[str, Any] = {
             "model": model,
             "stream": False,
             "keep_alive": self.cfg.keep_alive,
-            "think": self.cfg.think,
-            "options": {"num_ctx": self.cfg.num_ctx},
+            "options": options,
             "messages": messages,
         }
+        if "qwen3" in model.lower():
+            payload["think"] = False
         if use_tools:
             selected = self._resolve_tools(tool_domains)
             if selected:
@@ -151,25 +182,47 @@ class OllamaClient:
             ) from exc
         return resp.json()
 
-    async def chat_stream(self, user_text: str) -> AsyncIterator[str]:
+    async def chat_stream(
+        self,
+        user_text: str,
+        on_emotion_tag: Callable[[str], Awaitable[None] | None] | None = None,
+    ) -> AsyncIterator[str]:
         """Genera frases completas en streaming para que TTS hable casi de inmediato."""
-        metrics = current_turn()
-        self._history.append({"role": "user", "content": user_text})
-        if len(self._history) > self.cfg.max_history_messages:
-            self._history = self._history[-self.cfg.max_history_messages :]
+        sora_bundle = self._sora_messages_provider(user_text) if self._sora_messages_provider else None
+        if sora_bundle is not None:
+            assembled_msgs, llm_params = sora_bundle
+            options: dict[str, Any] = _normalize_sora_llm_options(self.cfg.num_ctx, llm_params)
+            payload = {
+                "model": self.cfg.model,
+                "stream": True,
+                "keep_alive": self.cfg.keep_alive,
+                "options": options,
+                "messages": assembled_msgs,
+            }
+        else:
+            self._history.append({"role": "user", "content": user_text})
+            if len(self._history) > self.cfg.max_history_messages:
+                self._history = self._history[-self.cfg.max_history_messages :]
 
-        system_msg = {"role": "system", "content": self._get_system_prompt(user_text)}
-        payload = {
-            "model": self.cfg.model,
-            "stream": True,
-            "keep_alive": self.cfg.keep_alive,
-            "think": self.cfg.think,
-            "options": {"num_ctx": self.cfg.num_ctx},
-            "messages": [system_msg, *self._history],
-        }
+            system_msg = {"role": "system", "content": self._get_system_prompt(user_text)}
+            payload = {
+                "model": self.cfg.model,
+                "stream": True,
+                "keep_alive": self.cfg.keep_alive,
+                "options": {
+                    "num_ctx": self.cfg.num_ctx,
+                    "temperature": 0.65,
+                    "top_p": 0.9,
+                    "repeat_penalty": 1.06,
+                },
+                "messages": [system_msg, *self._history],
+            }
+        if "qwen3" in self.cfg.model.lower():
+            payload["think"] = False
 
         buffer = ""
         full_reply: list[str] = []
+        leading_tag_sent = False
 
         try:
             async with self._client.stream("POST", "/api/chat", json=payload) as resp:
@@ -180,29 +233,34 @@ class OllamaClient:
                     chunk = json.loads(line)
                     token = chunk.get("message", {}).get("content", "")
                     if token:
-                        if metrics is not None:
-                            metrics.mark_first_token()
-                            metrics.extra.setdefault("first_token_kind", "stream")
                         buffer += token
+                        full_reply.append(token)
+                        if not leading_tag_sent:
+                            tag_match = re.match(r"^\s*\[([a-zA-Z0-9_]+)\]\s*", buffer)
+                            if tag_match:
+                                leading_tag_sent = True
+                                buffer = buffer[tag_match.end() :]
+                                if on_emotion_tag is not None:
+                                    try:
+                                        maybe = on_emotion_tag(tag_match.group(1))
+                                        if inspect.isawaitable(maybe):
+                                            await maybe
+                                    except Exception:
+                                        pass
                         # Las etiquetas emocionales son metadatos visuales y no deben
                         # ser pronunciadas por Piper durante el streaming.
                         buffer = re.sub(r"^\s*\[[a-zA-Z0-9_]+\]\s*", "", buffer, count=1)
-                        full_reply.append(token)
                         # Emitir en cuanto haya una frase completa
                         while True:
                             match = re.search(r"([.!?]+[\s]+|\n+)", buffer)
                             if not match:
                                 break
                             end = match.end()
-                            sentence = buffer[:end].strip()
+                            sentence = re.sub(r"\[[a-zA-Z0-9_]+\]", "", buffer[:end]).strip()
                             buffer = buffer[end:]
                             if sentence:
                                 yield sentence
                     if chunk.get("done"):
-                        if metrics is not None:
-                            metrics.add_usage(
-                                chunk.get("prompt_eval_count"), chunk.get("eval_count")
-                            )
                         break
         except httpx.HTTPError as exc:
             raise OllamaError(
@@ -219,7 +277,7 @@ class OllamaClient:
             "".join(full_reply),
             count=1,
         ).strip()
-        if joined:
+        if joined and sora_bundle is None:
             self._history.append({"role": "assistant", "content": joined})
 
     def _extract_raw_tool_calls(self, content: str) -> list[dict[str, Any]]:
@@ -288,6 +346,7 @@ class OllamaClient:
 
         clean = re.sub(r'\{["\']type["\']\s*:\s*["\']function["\'].*?\}', "", clean, flags=re.DOTALL)
         clean = re.sub(r'\{["\']name["\']\s*:.*?\}', "", clean, flags=re.DOTALL)
+        clean = _strip_think_tags(clean)
         clean = re.sub(r"<\|[a-z0-9_]+\|>", "", clean)
         clean = re.sub(r"<tool_call>.*?</tool_call>", "", clean, flags=re.DOTALL)
         clean = clean.strip()
@@ -302,31 +361,34 @@ class OllamaClient:
         tool_domains: list[str] | None = None,
     ) -> str:
         """Ejecuta consulta con herramientas (soporta Nivel 1, 2 y 3 con múltiples pasos)."""
-        self._history.append({"role": "user", "content": user_text})
-        if len(self._history) > self.cfg.max_history_messages:
-            self._history = self._history[-self.cfg.max_history_messages :]
+        sora_bundle = self._sora_messages_provider(user_text) if self._sora_messages_provider else None
+        if sora_bundle is not None:
+            base_msgs, llm_params = sora_bundle
+            msg_list = list(base_msgs)
+            extra_opts = _normalize_sora_llm_options(self.cfg.num_ctx, llm_params)
+        else:
+            self._history.append({"role": "user", "content": user_text})
+            if len(self._history) > self.cfg.max_history_messages:
+                self._history = self._history[-self.cfg.max_history_messages :]
+            system_msg = {"role": "system", "content": self._get_system_prompt(user_text)}
+            msg_list = [system_msg, *self._history]
+            extra_opts = {}
 
-        system_msg = {"role": "system", "content": self._get_system_prompt(user_text)}
         has_tools = bool((self._tools or self._tool_schema_provider) and self._tool_executor)
         use_tools = has_tools and (force_tools or self.needs_tools(user_text))
+        if use_tools:
+            msg_list = [{"role": "system", "content": _TASK_SECURITY_DIRECTIVE}, *msg_list]
         chosen_model = model_override or (self.cfg.heavy_model if use_tools else self.cfg.model)
 
         last_tool_summary = ""
-        metrics = current_turn()
         for _ in range(max_steps):
-            if metrics is not None:
-                metrics.steps += 1
             data = await self._post_chat(
-                [system_msg, *self._history],
+                msg_list,
                 use_tools=use_tools,
                 model=chosen_model,
                 tool_domains=tool_domains,
+                extra_options=extra_opts,
             )
-            if metrics is not None:
-                metrics.add_usage(data.get("prompt_eval_count"), data.get("eval_count"))
-                if metrics.first_token_ms is None:
-                    metrics.mark_first_token()
-                    metrics.extra["first_token_kind"] = "non_stream_response"
             message = data.get("message", {})
             tool_calls = message.get("tool_calls") or []
 
@@ -336,48 +398,35 @@ class OllamaClient:
                 extracted = self._extract_raw_tool_calls(raw_content)
                 if extracted:
                     tool_calls = extracted
-                    if metrics is not None:
-                        metrics.extra["raw_tool_calls_recovered"] = (
-                            metrics.extra.get("raw_tool_calls_recovered", 0) + 1
-                        )
                     message = {"role": "assistant", "content": None, "tool_calls": tool_calls}
 
             if tool_calls and self._tool_executor is not None:
-                self._history.append(message)
+                msg_list.append(message)
                 for call in tool_calls:
                     fn = call.get("function", {})
                     name = fn.get("name", "")
                     raw_args = fn.get("arguments", {})
-                    args_valid = True
                     if isinstance(raw_args, str):
                         try:
                             args = json.loads(raw_args)
                         except json.JSONDecodeError:
                             args = {}
-                            args_valid = False
                     else:
                         args = raw_args or {}
 
-                    if metrics is not None:
-                        metrics.tool_calls_total += 1
-                        if not args_valid:
-                            metrics.tool_calls_invalid += 1
-
-                    tool_started = time.perf_counter()
                     raw_result = self._tool_executor(name, args)
                     if inspect.isawaitable(raw_result):
                         result = await raw_result
                     else:
                         result = raw_result
-                    if metrics is not None:
-                        metrics.add_tool(name, (time.perf_counter() - tool_started) * 1000.0)
                     logger.info("Resultado tool '%s': %s", name, result)
                     last_tool_summary = str(result)
-                    self._history.append({"role": "tool", "content": str(result)})
+                    msg_list.append({"role": "tool", "content": str(result)})
                 continue
 
             reply = self._clean_final_reply(raw_content, last_tool_summary)
-            self._history.append({"role": "assistant", "content": reply})
+            if sora_bundle is None:
+                self._history.append({"role": "assistant", "content": reply})
             return reply
 
         final_reply = self._clean_final_reply("", last_tool_summary)

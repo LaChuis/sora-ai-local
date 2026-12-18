@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <title>Sora Arcade — Actividad</title>
+  <style>
+    :root {
+      --bg-main: #11141b;
+      --bg-card: #191e29;
+      --bg-input: #0e1117;
+      --border-subtle: rgba(148, 163, 184, 0.12);
+      --border-strong: rgba(148, 163, 184, 0.24);
+      --text-main: #e2e8f0;
+      --text-muted: #8b95a7;
+      --primary: #e11d74;
+      --accent: #6366f1;
+      --success: #34d399;
+    }
+    html[data-theme="light"] {
+      --bg-main: #f3f4f6;
+      --bg-card: #ffffff;
+      --bg-input: #f8fafc;
+      --border-subtle: rgba(15, 23, 42, 0.10);
+      --border-strong: rgba(15, 23, 42, 0.20);
+      --text-main: #18181b;
+      --text-muted: #52525b;
+    }
+    * { box-sizing: border-box; font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; }
+    body {
+      margin: 0;
+      background: var(--bg-main);
+      color: var(--text-main);
+      font-size: 13px;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      user-select: none;
+    }
+    .titlebar {
+      -webkit-app-region: drag;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 10px;
+      background: var(--bg-card);
+      border-bottom: 1px solid var(--border-subtle);
+      gap: 8px;
+    }
+    .titlebar-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .titlebar-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--primary);
+    }
+    .titlebar-actions {
+      -webkit-app-region: no-drag;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .btn {
+      border: 1px solid var(--border-strong);
+      background: var(--bg-input);
+      color: var(--text-main);
+      border-radius: 6px;
+      padding: 5px 9px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: default;
+    }
+    .btn-sm { padding: 4px 8px; font-size: 11.5px; }
+    .btn-primary {
+      background: var(--primary);
+      border-color: transparent;
+      color: #fff;
+    }
+    .btn.active {
+      border-color: var(--primary);
+      background: color-mix(in srgb, var(--primary) 18%, var(--bg-input));
+    }
+    .badge {
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-muted);
+    }
+
+    /* PANTALLA DE CARGA DE ACTIVIDAD */
+    .activity-splash {
+      position: fixed;
+      inset: 40px 0 0 0;
+      z-index: 20;
+      background: var(--bg-main);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 24px;
+      transition: opacity 0.28s ease;
+    }
+    .activity-splash.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .splash-emblem {
+      width: 84px;
+      height: 84px;
+      border-radius: 24px;
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 36px;
+      box-shadow: 0 14px 40px rgba(236, 72, 153, 0.35);
+      animation: pulseActivity 1.3s ease-in-out infinite;
+    }
+    @keyframes pulseActivity {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.06); }
+    }
+    .splash-bar {
+      width: min(280px, 80%);
+      height: 7px;
+      border-radius: 999px;
+      background: var(--bg-input);
+      overflow: hidden;
+    }
+    .splash-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--primary), var(--accent));
+      transition: width 0.25s ease;
+    }
+
+    .arcade-shell {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      padding: 12px;
+      gap: 10px;
+    }
+    .activity-switcher {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .game-stage-card {
+      flex: 1;
+      min-height: 0;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: auto;
+    }
+    .sora-activity-footer {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .footer-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+    .reaction-text {
+      font-size: 12.5px;
+      line-height: 1.45;
+      color: var(--text-main);
+    }
+  </style>
+</head>
+<body>
+  <header class="titlebar">
+    <div class="titlebar-left">
+      <span class="titlebar-dot"></span>
+      <span id="winTitleText">Sora Arcade</span>
+      <span id="winSoraPill" class="badge">Sora</span>
+    </div>
+    <div class="titlebar-actions">
+      <button type="button" id="btnPinArcade" class="btn btn-sm" title="Mantener ventana siempre visible">📌 Fijar</button>
+      <button type="button" id="btnMinArcade" class="btn btn-sm" title="Minimizar">—</button>
+      <button type="button" id="btnCloseArcade" class="btn btn-sm" title="Cerrar actividad">✕</button>
+    </div>
+  </header>
+
+  <div id="activitySplash" class="activity-splash">
+    <div id="splashEmblem" class="splash-emblem">🎮</div>
+    <strong id="splashGameTitle" style="font-size:19px;">Iniciando actividad...</strong>
+    <span id="splashStatusText" style="font-size:12.5px; color:var(--text-muted);">Conectando con Sora Arcade...</span>
+    <div class="splash-bar"><div id="splashBarFill" class="splash-bar-fill"></div></div>
+  </div>
+
+  <main class="arcade-shell">
+    <div class="activity-switcher">
+      <div id="arcadePillsHost" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
+      <div style="display:flex; align-items:center; gap:6px;">
+        <span id="arcadeWinScoreBadge" class="badge">Tú 0 · Sora 0</span>
+        <button type="button" id="btnArcadeVoiceMode" class="btn btn-sm" title="Prioridad de voz en juegos">🌐 API → Anime</button>
+        <button type="button" id="btnMuteArcadeVoice" class="btn btn-sm">🔊 Voz</button>
+      </div>
+    </div>
+
+    <div class="game-stage-card">
+      <div id="arcadeWindowGameHost" style="width:100%; display:flex; justify-content:center;"></div>
+    </div>
+
+    <div class="sora-activity-footer">
+      <div class="footer-top">
+        <strong id="footerSoraName" style="color:var(--text-main);">Sora observando</strong>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <span id="arcadeVoiceBadge" class="badge">Voz: Auto</span>
+          <span id="footerBestScore">Récord: 0</span>
+        </div>
+      </div>
+      <div id="arcadeWinReaction" class="reaction-text">Empieza una jugada para que Sora reaccione en vivo.</div>
+    </div>
+  </main>
+
+  <script src="./games/game_bridge.js"></script>
+  <script src="./games/minesweeper.js"></script>
+  <script src="./games/snake.js"></script>
+  <script src="./games/connect4.js"></script>
+  <script src="./games/tetris.js"></script>
+  <script src="./games/chess.js"></script>
+  <script src="./games/blackjack.js"></script>
+  <script src="./games/poker.js"></script>
+  <script src="./arcade_window.js"></script>
+</body>
+</html>

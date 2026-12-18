@@ -63,6 +63,7 @@ export class Live2DRenderer {
 
     this._coreLoadPromise = null;
     this._pluginLoadPromise = null;
+    this._loadSeq = 0;
     this._hooksBound = false;
     this._pixelBuf = new Uint8Array(4);
 
@@ -206,7 +207,8 @@ export class Live2DRenderer {
   }
 
   async loadModel(descriptor) {
-    this.clear();
+    const seq = ++this._loadSeq;
+    this.clear({ invalidatePending: false });
     if (!descriptor?.ok || !descriptor.url) {
       return { ok: false, error: descriptor?.error || "Descriptor Live2D inválido." };
     }
@@ -220,6 +222,7 @@ export class Live2DRenderer {
     }
 
     const coreReady = await this._ensureCubismCore(descriptor.coreUrl);
+    if (seq !== this._loadSeq) return { ok: false, cancelled: true };
     if (!coreReady) {
       return {
         ok: false,
@@ -229,6 +232,7 @@ export class Live2DRenderer {
     }
 
     const pluginReady = await this._ensureCubism4Plugin();
+    if (seq !== this._loadSeq) return { ok: false, cancelled: true };
     const Live2DModel = window.PIXI?.live2d?.Live2DModel;
     if (!pluginReady || !Live2DModel) {
       return { ok: false, error: "pixi-live2d-display no está disponible." };
@@ -239,6 +243,20 @@ export class Live2DRenderer {
       const model = await Live2DModel.from(descriptor.url, {
         autoInteract: false,
       });
+
+      if (seq !== this._loadSeq) {
+        try {
+          model.destroy({ children: true });
+        } catch {}
+        return { ok: false, cancelled: true };
+      }
+
+      while (app.stage.children.length > 0) {
+        const leftover = app.stage.removeChildAt(0);
+        try {
+          leftover.destroy?.({ children: true });
+        } catch {}
+      }
 
       const w = this.canvas.width;
       const h = this.canvas.height;
@@ -261,13 +279,15 @@ export class Live2DRenderer {
       this._bindInternalHooks(model);
       return { ok: true };
     } catch (err) {
+      if (seq !== this._loadSeq) return { ok: false, cancelled: true };
       console.warn("Error cargando modelo Live2D:", err);
-      this.clear();
+      this.clear({ invalidatePending: false });
       return { ok: false, error: err?.message || String(err) };
     }
   }
 
-  clear() {
+  clear({ invalidatePending = true } = {}) {
+    if (invalidatePending) this._loadSeq += 1;
     this.active = false;
     this.currentPath = "";
     this._hooksBound = false;
@@ -277,6 +297,14 @@ export class Live2DRenderer {
         this.app.stage.removeChild(this.model);
         this.model.destroy({ children: true });
       } catch {}
+    }
+    if (this.app?.stage) {
+      while (this.app.stage.children.length > 0) {
+        const leftover = this.app.stage.removeChildAt(0);
+        try {
+          leftover.destroy?.({ children: true });
+        } catch {}
+      }
     }
     this.model = null;
     if (this.app) {

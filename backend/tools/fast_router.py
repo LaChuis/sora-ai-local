@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import datetime
 
+from integrations.policy import is_remote_turn
 from tools.catalogs import APP_ALIASES, KNOWN_BROWSERS, SITE_URLS
 from tools.local_tools import LocalTools
+
+logger = logging.getLogger(__name__)
 
 _DAYS_ES = (
     "lunes",
@@ -118,6 +122,10 @@ def try_fast_intent(text: str, tools: LocalTools) -> str | None:
             res = tools.execute("crear_recordatorio", {"mensaje": msg, "minutos": mins})
             return f"[alegre] ¡Listo! {res}"
 
+    # En turnos remotos solo se permiten atajos seguros (hora/fecha, recordatorios, pomodoro).
+    if is_remote_turn():
+        return None
+
     # Normalizar frases conversacionales ("quiero que abras...", "puedes abrir...", "ábreme...")
     core = re.sub(
         r"^(?:oye\s+sora|hey\s+sora|sora\b|quiero\s+que\s+(?:me\s+)?(?:abras|inicies|ejecutes|pongas)|"
@@ -211,3 +219,18 @@ def try_fast_intent(text: str, tools: LocalTools) -> str | None:
                 return f"[alegre] Abriendo {disp}."
 
     return None
+
+
+async def try_fast_intent_async(text: str, tools: LocalTools) -> str | None:
+    """Atajos deterministas síncronos + atajos de integraciones por la vía asíncrona segura."""
+    reply = try_fast_intent(text, tools)
+    if reply is not None:
+        return reply
+    registry = getattr(tools, "integrations", None)
+    if registry is None:
+        return None
+    try:
+        return await registry.try_fast_intent(text)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Error en atajos de integraciones: %s", exc)
+        return None

@@ -22,6 +22,15 @@ _DANGEROUS_CMD_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bgit\s+(?:push\s+.*--force|push\s+-f|reset\s+--hard|clean\s+-[a-z]*f)\b", re.I), "operación destructiva de Git"),
     (re.compile(r"\b(?:drop\s+table|drop\s+database|truncate\s+table)\b", re.I), "eliminación de datos en base de datos"),
     (re.compile(r"\b(?:net\s+user|icacls|takeown)\b", re.I), "cambio de permisos o usuarios del sistema"),
+    (re.compile(r"\b(?:move-item|rename-item|set-content|out-file)\b.*(?:c:\\windows|system32|program files|soras\.db|sora_settings\.json)", re.I), "modificación de rutas críticas del sistema o app"),
+)
+
+_HARD_BLOCKED_CMD_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?:^|\s)-(?:enc|encodedcommand)\b", re.I), "comando PowerShell ofuscado"),
+    (re.compile(r"\b(?:invoke-expression|iex)\b", re.I), "ejecución dinámica arbitraria (iex)"),
+    (re.compile(r"\b(?:irm|invoke-restmethod|invoke-webrequest|curl|wget)\b[^|\n]*\|\s*(?:iex|sh|bash|powershell|pwsh|cmd)", re.I), "descarga y ejecución remota encadenada"),
+    (re.compile(r"\b(?:format-|diskpart|clear-disk|bcdedit)\b", re.I), "operación crítica de disco o arranque"),
+    (re.compile(r"(?:windows\\system32|soras\.db|sora_auth\.db)", re.I), "acceso restringido a archivos críticos de sistema/Sora"),
 )
 
 _DANGEROUS_WEB_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -44,6 +53,15 @@ def is_dangerous_command(command: str) -> tuple[bool, str]:
     """Evalúa si un comando de consola es potencialmente destructivo o crítico."""
     cmd = command.strip()
     for pattern, reason in _DANGEROUS_CMD_PATTERNS:
+        if pattern.search(cmd):
+            return True, reason
+    return False, ""
+
+
+def is_hard_blocked_command(command: str) -> tuple[bool, str]:
+    """Bloquea sin posibilidad de aprobación patrones de ofuscación o daño grave al SO/app."""
+    cmd = command.strip()
+    for pattern, reason in _HARD_BLOCKED_CMD_PATTERNS:
         if pattern.search(cmd):
             return True, reason
     return False, ""

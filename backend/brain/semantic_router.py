@@ -5,25 +5,60 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Literal
 
 import httpx
 
+from integrations.policy import REMOTE_DOMAINS, is_remote_turn
+
 RouteName = Literal["NIVEL_1_RAPIDO", "NIVEL_2_OPERATIVO", "NIVEL_3_ARQUITECTO"]
 
 logger = logging.getLogger(__name__)
 
+_BASE_DOMAINS: tuple[str, ...] = (
+    "none",
+    "os_control",
+    "memory",
+    "browser_use",
+    "vision_screen",
+    "filesystem_code",
+    "terminal_runner",
+    "documents",
+    "app_control",
+    "task_planner",
+)
+
 _ROUTER_SYSTEM_PROMPT = """Eres la Corteza Prefrontal de Sora (router semántico).
 Evalúa la petición del usuario y responde EXCLUSIVAMENTE con un JSON válido usando estas claves exactas:
 - "complejidad_logica": entero del 1 al 10.
-- "requiere_herramientas": lista de strings entre ["none", "os_control", "memory", "browser_use", "vision_screen", "filesystem_code", "terminal_runner", "documents", "app_control", "task_planner"].
+- "requiere_herramientas": lista de strings entre [__DOMINIOS__].
 - "ruta_seleccionada":
   * "NIVEL_1_RAPIDO" -> charla casual, preguntas simples, hora, memoria o abrir apps (complejidad 1-4).
   * "NIVEL_2_OPERATIVO" -> crear/leer documentos (Word, Excel, PDF), controlar apps con teclado/mouse, navegar en web o analizar pantalla (complejidad 5-7).
   * "NIVEL_3_ARQUITECTO" -> tareas complejas multi-paso, programar módulos, refactorizar, depurar tracebacks o diseñar arquitectura (complejidad 8-10).
 - "respuesta_filler": frase corta y natural en español (máximo 12 palabras) con tono amigable de Sora para responder de inmediato mientras procesas si es NIVEL_2 o NIVEL_3. Si es NIVEL_1_RAPIDO, déjala vacía "".
 """
+
+
+def build_router_prompt(
+    domains: Iterable[str] | None = None,
+    *,
+    allowed: Iterable[str] | None = None,
+) -> str:
+    """Genera el prompt del router con los dominios activos (incluye integraciones)."""
+    if allowed is not None:
+        allowed_set = {str(d) for d in allowed if d}
+        names = ["none"]
+        for dom in sorted(({d for d in _BASE_DOMAINS if d in allowed_set} | {str(d) for d in (domains or ()) if str(d) in allowed_set}) - {"none"}):
+            names.append(dom)
+    else:
+        names = list(_BASE_DOMAINS)
+        for dom in sorted(set(domains or ())):
+            if dom and dom not in names:
+                names.append(str(dom))
+    return _ROUTER_SYSTEM_PROMPT.replace("__DOMINIOS__", ", ".join(f'"{n}"' for n in names))
 
 _ARCHITECT_HINT = re.compile(
     r"\b(arquitectura|refactor|debug|depura|traceback|stack\s*trace|next\.?js|react|typescript|"
@@ -46,16 +81,21 @@ class RoutingDecision:
     requiere_herramientas: list[str] = field(default_factory=list)
     ruta_seleccionada: RouteName = "NIVEL_1_RAPIDO"
     respuesta_filler: str = ""
-    origen: str = "llm"
 
 
 class SemanticRouter:
     """Clasifica la petición en Nivel 0 (<200ms) y genera filler de transición."""
 
-    def __init__(self, base_url: str, model: str, keep_alive: str = "15m", think: bool = False) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        model: str,
+        keep_alive: str = "15m",
+        domains_provider: Callable[[], Iterable[str]] | None = None,
+    ) -> None:
         self.model = model
         self.keep_alive = keep_alive
-        self.think = think
+        self._domains_provider = domains_provider
         self._client = httpx.AsyncClient(base_url=base_url, timeout=httpx.Timeout(12.0))
 
     async def close(self) -> None:
@@ -68,7 +108,6 @@ class SemanticRouter:
                 requiere_herramientas=["filesystem_code", "terminal_runner"],
                 ruta_seleccionada="NIVEL_3_ARQUITECTO",
                 respuesta_filler="¡Claro! Déjame analizar la arquitectura un segundo...",
-                origen="heuristica",
             )
         if _OPERATIVE_HINT.search(user_text):
             return RoutingDecision(
@@ -76,14 +115,12 @@ class SemanticRouter:
                 requiere_herramientas=["browser_use"],
                 ruta_seleccionada="NIVEL_2_OPERATIVO",
                 respuesta_filler="Enseguida lo reviso en pantalla, dame un momento.",
-                origen="heuristica",
             )
         return RoutingDecision(
             complejidad_logica=2,
             requiere_herramientas=["none"],
             ruta_seleccionada="NIVEL_1_RAPIDO",
             respuesta_filler="",
-            origen="heuristica",
         )
 
     async def classify(self, user_text: str) -> RoutingDecision:
@@ -97,7 +134,6 @@ class SemanticRouter:
                 requiere_herramientas=["app_control"],
                 ruta_seleccionada="NIVEL_1_RAPIDO",
                 respuesta_filler="",
-                origen="heuristica",
             )
 
         # Peticiones muy cortas (<= 4 palabras sin verbos de código/web) van directo a Nivel 1
@@ -108,21 +144,31 @@ class SemanticRouter:
                 requiere_herramientas=["none"],
                 ruta_seleccionada="NIVEL_1_RAPIDO",
                 respuesta_filler="",
-                origen="heuristica",
             )
 
+        domains: Iterable[str] | None = None
+        if self._domains_provider is not None:
+            try:
+                domains = self._domains_provider()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("No se pudieron obtener dominios para el router: %s", exc)
+        prompt = build_router_prompt(
+            domains,
+            allowed=REMOTE_DOMAINS if is_remote_turn() else None,
+        )
         payload = {
             "model": self.model,
             "stream": False,
             "format": "json",
             "keep_alive": self.keep_alive,
-            "think": self.think,
-            "options": {"num_ctx": 1024, "temperature": 0.1},
+            "options": {"num_ctx": 4096, "temperature": 0.1},
             "messages": [
-                {"role": "system", "content": _ROUTER_SYSTEM_PROMPT},
+                {"role": "system", "content": prompt},
                 {"role": "user", "content": user_text},
             ],
         }
+        if "qwen3" in self.model.lower():
+            payload["think"] = False
 
         try:
             resp = await self._client.post("/api/chat", json=payload)

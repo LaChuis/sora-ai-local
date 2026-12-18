@@ -7,15 +7,16 @@ import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from pathlib import Path
 
 from audio.filler_manager import FillerManager
 from brain.architect_client import ArchitectBrain
 from brain.ollama_client import OllamaClient, OllamaError
 from brain.semantic_router import RoutingDecision, SemanticRouter
-from core.telemetry import current as current_turn
+from integrations.policy import REMOTE_DOMAINS, is_remote_turn
 from memory.companion_store import CompanionStore
-from tools.fast_router import try_fast_intent
+from tools.fast_router import try_fast_intent_async
 from tools.local_tools import LocalTools
 
 logger = logging.getLogger(__name__)
@@ -26,10 +27,16 @@ SpeakFn = Callable[[str], Awaitable[None]]
 _EMOTION_REGEX = re.compile(r"^\s*\[([a-zA-Z0-9_]+)\]\s*")
 
 _VALID_EMOTIONS: dict[str, str] = {
+    "happy": "celebrando",
+    "annoyed": "tsundere",
+    "shy": "timida",
+    "soft": "deredere",
     "alegre": "celebrando",
     "celebrando": "celebrando",
     "victoria": "celebrando",
     "feliz": "celebrando",
+    "festejo_paz": "festejo_paz",
+    "saludo": "saludo",
     "pensando": "pensando",
     "pensando_arquitectura": "pensando_arquitectura",
     "timida": "timida",
@@ -42,6 +49,22 @@ _VALID_EMOTIONS: dict[str, str] = {
     "confundida": "confundido",
     "asentir": "asentir",
     "negar": "negar",
+    "smug": "smug",
+    "niyari": "smug",
+    "tsundere": "tsundere",
+    "puchero": "puchero",
+    "tehepero": "tehepero",
+    "deredere": "deredere",
+    "enamorada": "deredere",
+    "shock_anime": "shock_anime",
+    "nani": "shock_anime",
+    "nya_cat": "nya_cat",
+    "nya": "nya_cat",
+    "llorar": "llorar",
+    "berrinche": "llorar",
+    "mareado": "mareado",
+    "bostezo": "bostezo",
+    "estirarse": "estirarse",
     "hablando": "hablando",
     "programando": "programando",
     "navegando_web": "navegando_web",
@@ -77,14 +100,38 @@ class CognitiveOrchestrator:
         await self.fast_brain.close()
         await self.architect.close()
 
-    def _parse_emotion(self, text: str) -> tuple[str, str]:
+    def _infer_conversational_gesture(self, user_text: str, reply_text: str) -> str:
+        low_r = reply_text.lower()
+        low_u = user_text.lower()
+        if any(w in low_u for w in ("linda", "hermosa", "te quiero", "te amo", "guapa", "bonita")):
+            return "timida"
+        if low_r.rstrip().endswith("?") and len(low_r) < 110:
+            return "confundido"
+        if re.match(r"^(s[ií]|claro|por supuesto|exacto|totalmente|de acuerdo|hecho)\b", low_r):
+            return "asentir"
+        if re.match(r"^(no|tampoco|para nada|imposible|negativo)\b", low_r):
+            return "negar"
+        if any(w in low_r for w in ("jeje", "jajaja", "obvio", "fácil", "soy la mejor", "claro que sí")):
+            return "smug"
+        if any(w in low_r for w in ("oops", "ups", "perdón", "se me pasó", "descuid")):
+            return "tehepero"
+        if any(w in low_r for w in ("¡listo", "genial", "excelente", "logrado", "perfecto", "¡felicidades")):
+            return "celebrando"
+        if len(low_r) > 75 or any(w in low_r for w in ("porque", "primero", "entonces", "significa", "puedes")):
+            return "explicando"
+        return "hablando"
+
+    def _parse_emotion(self, text: str, user_text: str = "") -> tuple[str, str]:
         match = _EMOTION_REGEX.match(text)
         if match:
             raw_tag = match.group(1).lower()
             visual_state = _VALID_EMOTIONS.get(raw_tag, "hablando")
             clean_text = text[match.end() :].strip()
+            if visual_state == "hablando" and clean_text:
+                visual_state = self._infer_conversational_gesture(user_text, clean_text)
             return visual_state, clean_text
-        return "hablando", text.strip()
+        clean_text = text.strip()
+        return self._infer_conversational_gesture(user_text, clean_text), clean_text
 
     def _update_companion_affection(self, user_text: str, reply: str) -> None:
         if not self.companion:
@@ -119,18 +166,12 @@ class CognitiveOrchestrator:
     ) -> str:
         """Procesa un turno completo minimizando silencios > 1s."""
         t0 = time.perf_counter()
-        metrics = current_turn()
 
         # 0. Atajo determinista (<5 ms)
-        fast_reply = try_fast_intent(user_text, self.tools)
+        fast_reply = await try_fast_intent_async(user_text, self.tools)
         if fast_reply is not None:
             logger.info("FastRouter (%.2fs): %s", time.perf_counter() - t0, fast_reply)
-            visual_state, clean_fast = self._parse_emotion(fast_reply)
-            if metrics is not None:
-                metrics.route = "FAST"
-                metrics.router_source = "fast_intent"
-                metrics.router_ms = (time.perf_counter() - t0) * 1000.0
-                metrics.emotion = visual_state
+            visual_state, clean_fast = self._parse_emotion(fast_reply, user_text)
             self._update_companion_affection(user_text, clean_fast)
             await publish_state(visual_state, clean_fast)
             await speak_text(clean_fast)
@@ -139,12 +180,18 @@ class CognitiveOrchestrator:
         # 1. Nivel 0: Corteza Prefrontal (Router Semántico JSON)
         t_router = time.perf_counter()
         decision: RoutingDecision = await self.router.classify(user_text)
+        if is_remote_turn():
+            allowed = [dom for dom in decision.requiere_herramientas if dom in REMOTE_DOMAINS]
+            if not any(dom != "none" for dom in allowed) and self.fast_brain.needs_tools(user_text):
+                allowed = sorted(dom for dom in REMOTE_DOMAINS if dom != "none")
+            decision = replace(
+                decision,
+                complejidad_logica=min(decision.complejidad_logica, 4),
+                requiere_herramientas=allowed or ["none"],
+                ruta_seleccionada="NIVEL_1_RAPIDO",
+                respuesta_filler="",
+            )
         router_ms = (time.perf_counter() - t_router) * 1000.0
-        if metrics is not None:
-            metrics.route = decision.ruta_seleccionada
-            metrics.router_source = decision.origen
-            metrics.router_ms = router_ms
-            metrics.extra["tool_domains"] = decision.requiere_herramientas
         logger.info(
             "[PERF] Router Nivel 0 (%.0fms) -> %s (complejidad=%d, tools=%s)",
             router_ms,
@@ -172,9 +219,7 @@ class CognitiveOrchestrator:
             else:
                 raw_reply = await self.fast_brain.chat(user_text, tool_domains=decision.requiere_herramientas)
 
-            visual_state, clean_reply = self._parse_emotion(raw_reply)
-            if metrics is not None:
-                metrics.emotion = visual_state
+            visual_state, clean_reply = self._parse_emotion(raw_reply, user_text)
             self._update_companion_affection(user_text, clean_reply)
             # Publicar estado visual inmediato (< 50ms)
             await publish_state(visual_state, clean_reply)
@@ -216,20 +261,9 @@ class CognitiveOrchestrator:
         async def run_heavy() -> str:
             if decision.ruta_seleccionada == "NIVEL_3_ARQUITECTO":
                 # En Nivel 3 siempre mantenemos acceso real a herramientas
+                known_domains = self.tools.known_domains()
                 if (
-                    any(
-                        t in decision.requiere_herramientas
-                        for t in (
-                            "filesystem_code",
-                            "terminal_runner",
-                            "os_control",
-                            "browser_use",
-                            "vision_screen",
-                            "documents",
-                            "app_control",
-                            "task_planner",
-                        )
-                    )
+                    any(t in known_domains for t in decision.requiere_herramientas)
                     or self.fast_brain.needs_tools(user_text)
                     or self.architect.cfg.mode == "local_ollama"
                 ):
@@ -272,9 +306,7 @@ class CognitiveOrchestrator:
             # Esperar pacíficamente que el audio de la muletilla concluya
             await asyncio.gather(filler_task, return_exceptions=True)
 
-        visual_state, clean_final = self._parse_emotion(raw_final_reply)
-        if metrics is not None:
-            metrics.emotion = visual_state
+        visual_state, clean_final = self._parse_emotion(raw_final_reply, user_text)
         self._update_companion_affection(user_text, clean_final)
         logger.info(
             "Respuesta %s (%.2fs) [Emoción: %s]: %s",
