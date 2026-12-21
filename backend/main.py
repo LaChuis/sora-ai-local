@@ -44,6 +44,7 @@ from server.http_api import create_sora_api_app, start_uvicorn_task
 from server.local_auth import get_or_create_api_token
 from server.ws_server import PetWebSocketServer
 from tools.confirmation_manager import ConfirmationManager
+from tools.hardware_profiler import HardwareAlert, HardwareProfiler, HardwareSnapshot
 from tools.local_tools import LocalTools
 from tools.system_guardian import SystemGuardian
 
@@ -689,6 +690,28 @@ async def run_assistant() -> None:
                 stt.set_microphone(True)
             await ws_server.broadcast_state("idle")
 
+    async def on_hardware_snapshot(snapshot: HardwareSnapshot) -> None:
+        await ws_server.broadcast_extra(hardware_snapshot=snapshot.to_dict())
+
+    async def on_hardware_alert(alert: HardwareAlert) -> None:
+        logger.warning("Alerta de hardware: %s", alert.message)
+        await ws_server.broadcast_extra(hardware_alert=alert.to_dict())
+
+    hardware_profiler = HardwareProfiler(
+        ollama_base_url=config.ollama.base_url,
+        active_interval=config.hardware_profiler.active_interval,
+        idle_interval=config.hardware_profiler.idle_interval,
+        gpu_refresh_interval=config.hardware_profiler.gpu_refresh_interval,
+        report_interval=config.hardware_profiler.report_interval,
+        ollama_timeout=config.hardware_profiler.ollama_timeout,
+        command_timeout=config.hardware_profiler.command_timeout,
+        alert_cooldown=config.hardware_profiler.alert_cooldown,
+        error_backoff=config.hardware_profiler.error_backoff,
+        max_interval=config.hardware_profiler.max_interval,
+        error_backoff_threshold=config.hardware_profiler.error_backoff_threshold,
+        on_snapshot=on_hardware_snapshot,
+        on_alert=on_hardware_alert,
+    )
     guardian = SystemGuardian(
         ollama_base_url=config.ollama.base_url,
         on_gaming_change=on_gaming_change,
@@ -699,6 +722,7 @@ async def run_assistant() -> None:
         extra_games=config.guardian.extra_games,
     )
     guardian_task: asyncio.Task[None] | None = None
+    hardware_task: asyncio.Task[None] | None = None
     heartbeat_task: asyncio.Task[None] | None = None
 
     async def companion_heartbeat_loop() -> None:
@@ -812,6 +836,7 @@ async def run_assistant() -> None:
         await ws_server.broadcast_extra(boot_stage="stt", boot_progress=85, boot_message="Calibrando escucha y reconocimiento de voz...")
         await stt.start()
         guardian_task = asyncio.create_task(guardian.monitor_loop())
+        hardware_task = asyncio.create_task(hardware_profiler.monitor_loop())
         heartbeat_task = asyncio.create_task(companion_heartbeat_loop())
         reminder_task = asyncio.create_task(reminders.monitor_loop(on_reminder_due))
         integrations_task = asyncio.create_task(integration_registry.start_all())
@@ -886,6 +911,10 @@ async def run_assistant() -> None:
         if guardian_task is not None:
             guardian_task.cancel()
             await asyncio.gather(guardian_task, return_exceptions=True)
+        if hardware_task is not None:
+            hardware_task.cancel()
+            await asyncio.gather(hardware_task, return_exceptions=True)
+        await hardware_profiler.aclose()
         if heartbeat_task is not None:
             heartbeat_task.cancel()
             await asyncio.gather(heartbeat_task, return_exceptions=True)
