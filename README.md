@@ -80,6 +80,20 @@ También puedes hacer doble clic en **`iniciar_sora.bat`**.
   - **Arrastrar con clic izquierdo:** mover al avatar (al soltarlo cae sobre la barra de tareas).
   - **Arrastrar con clic derecho:** girar el avatar 360°.
 
+## Monitor de hardware
+
+El backend inicia automáticamente un perfilador de hardware para consultar la memoria disponible de las GPU, la RAM y los modelos activos en Ollama. En equipos NVIDIA utiliza `nvidia-smi`; si no detecta un proveedor de GPU compatible, informa el modo CPU-only y continúa monitoreando la RAM y Ollama.
+
+El perfilador detecta si un modelo de Ollama está en GPU, CPU o repartido entre ambos. Cuando encuentra ejecución parcial o solo en CPU, emite una alerta. Es de solo lectura: no descarga ni cambia modelos. La VRAM libre se toma del driver, por lo que ya refleja el consumo de Windows y otras aplicaciones.
+
+Consulta Ollama en `http://127.0.0.1:11434` por defecto. El intervalo de consulta cambia según haya modelos activos: 5 segundos con actividad y 30 segundos en reposo. Se puede ajustar mediante variables de entorno `SORA_HW_PROFILER_*`, entre ellas `ACTIVE_INTERVAL`, `IDLE_INTERVAL`, `GPU_INTERVAL` y `REPORT_INTERVAL`.
+
+Los procesos externos se ejecutan sin abrir ventanas de consola. Para validar el perfilador de forma aislada:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest backend.tests.test_hardware_profiler -v
+```
+
 ## Estructura del proyecto
 
 ```text
