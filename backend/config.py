@@ -43,6 +43,9 @@ _FT = _S.get("features", {})
 _GD = _S.get("guardian", {})
 _PT = _S.get("paths", {})
 _HW = _S.get("hardware", {})
+_HWP = _S.get("hardware_profiler", {})
+if not isinstance(_HWP, dict):
+    _HWP = {}
 
 
 @dataclass(frozen=True)
@@ -204,8 +207,43 @@ class GuardianConfig:
 
 
 @dataclass(frozen=True)
+class HardwareProfilerConfig:
+    active_interval: float = float(
+        os.environ.get("SORA_HW_PROFILER_ACTIVE_INTERVAL", str(_HWP.get("active_interval", 5.0)))
+    )
+    idle_interval: float = float(
+        os.environ.get("SORA_HW_PROFILER_IDLE_INTERVAL", str(_HWP.get("idle_interval", 30.0)))
+    )
+    gpu_refresh_interval: float = float(
+        os.environ.get("SORA_HW_PROFILER_GPU_INTERVAL", str(_HWP.get("gpu_refresh_interval", 90.0)))
+    )
+    report_interval: float = float(
+        os.environ.get("SORA_HW_PROFILER_REPORT_INTERVAL", str(_HWP.get("report_interval", 60.0)))
+    )
+    ollama_timeout: float = float(
+        os.environ.get("SORA_HW_PROFILER_OLLAMA_TIMEOUT", str(_HWP.get("ollama_timeout", 1.5)))
+    )
+    command_timeout: float = float(
+        os.environ.get("SORA_HW_PROFILER_COMMAND_TIMEOUT", str(_HWP.get("command_timeout", 5.0)))
+    )
+    alert_cooldown: float = float(
+        os.environ.get("SORA_HW_PROFILER_ALERT_COOLDOWN", str(_HWP.get("alert_cooldown", 300.0)))
+    )
+    error_backoff: float = float(
+        os.environ.get("SORA_HW_PROFILER_ERROR_BACKOFF", str(_HWP.get("error_backoff", 2.0)))
+    )
+    max_interval: float = float(
+        os.environ.get("SORA_HW_PROFILER_MAX_INTERVAL", str(_HWP.get("max_interval", 120.0)))
+    )
+    error_backoff_threshold: int = int(
+        os.environ.get("SORA_HW_PROFILER_ERROR_THRESHOLD", str(_HWP.get("error_backoff_threshold", 3)))
+    )
+
+
+@dataclass(frozen=True)
 class AppConfig:
     hardware: HardwareSummaryConfig = field(default_factory=HardwareSummaryConfig)
+    hardware_profiler: HardwareProfilerConfig = field(default_factory=HardwareProfilerConfig)
     ollama: OllamaConfig = field(default_factory=OllamaConfig)
     architect: ArchitectConfig = field(default_factory=ArchitectConfig)
     stt: STTConfig = field(default_factory=STTConfig)
