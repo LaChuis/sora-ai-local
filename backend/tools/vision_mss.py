@@ -54,7 +54,7 @@ async def capturar_y_analizar_pantalla(
     payload = {
         "model": vision_model,
         "stream": False,
-        "keep_alive": "2m",
+        "keep_alive": 0,
         "messages": [
             {
                 "role": "user",

@@ -42,9 +42,12 @@ const authStore = new SoraAuthStore({
   profilePath: path.join(PROJECT_ROOT, "backend", "memory", "perfil_usuario.json"),
 });
 
-function buildCleanEnv(extraEnv = {}) {
+function buildCleanEnv(extraEnv = {}, unsetKeys = []) {
   const env = { ...process.env, ...extraEnv };
   delete env.ELECTRON_RUN_AS_NODE;
+  for (const key of unsetKeys) {
+    delete env[key];
+  }
   return env;
 }
 
@@ -64,7 +67,7 @@ function spawnHidden(executablePath, args = [], options = {}) {
   return spawn(executablePath, args, {
     ...options,
     cwd: options.cwd,
-    env: buildCleanEnv(options.env),
+    env: buildCleanEnv(options.env, options.unsetEnv),
     shell: false,
     detached: false,
     windowsHide: true,
@@ -486,9 +489,26 @@ async function ensureOllama() {
     try {
       ollamaHost = new URL(ollamaBaseUrl).host || ollamaHost;
     } catch {}
+    const s = loadSettings();
+    const ov = (s && typeof s.ollama_vram === "object" && s.ollama_vram) || {};
+    const flashAttention = ov.flash_attention === false ? "0" : "1";
+    const kvCacheType = String(ov.kv_cache_type || "q8_0");
+    const maxLoadedModels = String(Number.isFinite(Number(ov.max_loaded_models)) ? Number(ov.max_loaded_models) : 1);
+    const numParallel = String(Number.isFinite(Number(ov.num_parallel)) ? Number(ov.num_parallel) : 1);
+    const gpuOverhead = String(
+      Number.isFinite(Number(ov.gpu_overhead_bytes)) ? Number(ov.gpu_overhead_bytes) : 1073741824
+    );
     ollamaProc = spawnHidden(exe, ["serve"], {
       stdio: ["ignore", "pipe", "pipe"],
-      env: { OLLAMA_HOST: ollamaHost },
+      env: {
+        OLLAMA_HOST: ollamaHost,
+        OLLAMA_FLASH_ATTENTION: flashAttention,
+        OLLAMA_KV_CACHE_TYPE: kvCacheType,
+        OLLAMA_MAX_LOADED_MODELS: maxLoadedModels,
+        OLLAMA_NUM_PARALLEL: numParallel,
+        OLLAMA_GPU_OVERHEAD: gpuOverhead,
+      },
+      unsetEnv: ["OLLAMA_MAX_VRAM"],
     });
     ollamaProc.stdout?.on("data", () => {});
     ollamaProc.stderr?.on("data", () => {});

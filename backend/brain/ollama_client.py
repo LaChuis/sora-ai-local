@@ -73,6 +73,8 @@ class OllamaClient:
         tool_schema_provider: Callable[[list[str] | None], list[dict[str, Any]]] | None = None,
         sora_messages_provider: Callable[[str], tuple[list[dict[str, str]], dict[str, Any]] | None] | None = None,
         extra_tool_hint: str = "",
+        num_ctx_provider: Callable[[], int] | None = None,
+        model_activity_hooks: tuple[Callable[[str], None], Callable[[str], None]] | None = None,
     ) -> None:
         self.cfg = cfg
         self._tools = tools or []
@@ -80,6 +82,9 @@ class OllamaClient:
         self._system_prompt_provider = system_prompt_provider
         self._tool_schema_provider = tool_schema_provider
         self._sora_messages_provider = sora_messages_provider
+        self._num_ctx_provider = num_ctx_provider
+        self._on_model_start = model_activity_hooks[0] if model_activity_hooks else None
+        self._on_model_end = model_activity_hooks[1] if model_activity_hooks else None
         pattern = _TOOL_HINT_RE.pattern
         if extra_tool_hint:
             pattern = f"{pattern}|(?:{extra_tool_hint})"
@@ -89,6 +94,14 @@ class OllamaClient:
             base_url=cfg.base_url,
             timeout=httpx.Timeout(cfg.timeout_seconds),
         )
+
+    def _effective_num_ctx(self) -> int:
+        if self._num_ctx_provider is not None:
+            try:
+                return max(512, int(self._num_ctx_provider()))
+            except Exception:  # noqa: BLE001
+                pass
+        return self.cfg.num_ctx
 
     async def close(self) -> None:
         await self._client.aclose()
@@ -122,7 +135,7 @@ class OllamaClient:
                 json={
                     "model": self.cfg.model,
                     "keep_alive": self.cfg.keep_alive,
-                    "options": {"num_ctx": self.cfg.num_ctx},
+                    "options": {"num_ctx": self._effective_num_ctx()},
                     "messages": [],
                 },
             )
@@ -152,7 +165,7 @@ class OllamaClient:
         extra_options: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         options: dict[str, Any] = {
-            "num_ctx": self.cfg.num_ctx,
+            "num_ctx": self._effective_num_ctx(),
             "temperature": 0.65,
             "top_p": 0.9,
             "repeat_penalty": 1.06,
@@ -173,6 +186,8 @@ class OllamaClient:
             if selected:
                 payload["tools"] = selected
 
+        if self._on_model_start is not None:
+            self._on_model_start(model)
         try:
             resp = await self._client.post("/api/chat", json=payload)
             resp.raise_for_status()
@@ -180,6 +195,9 @@ class OllamaClient:
             raise OllamaError(
                 f"Error consultando a Ollama ({type(exc).__name__}): {exc}"
             ) from exc
+        finally:
+            if self._on_model_end is not None:
+                self._on_model_end(model)
         return resp.json()
 
     async def chat_stream(
@@ -188,10 +206,11 @@ class OllamaClient:
         on_emotion_tag: Callable[[str], Awaitable[None] | None] | None = None,
     ) -> AsyncIterator[str]:
         """Genera frases completas en streaming para que TTS hable casi de inmediato."""
+        effective_ctx = self._effective_num_ctx()
         sora_bundle = self._sora_messages_provider(user_text) if self._sora_messages_provider else None
         if sora_bundle is not None:
             assembled_msgs, llm_params = sora_bundle
-            options: dict[str, Any] = _normalize_sora_llm_options(self.cfg.num_ctx, llm_params)
+            options: dict[str, Any] = _normalize_sora_llm_options(effective_ctx, llm_params)
             payload = {
                 "model": self.cfg.model,
                 "stream": True,
@@ -210,7 +229,7 @@ class OllamaClient:
                 "stream": True,
                 "keep_alive": self.cfg.keep_alive,
                 "options": {
-                    "num_ctx": self.cfg.num_ctx,
+                    "num_ctx": effective_ctx,
                     "temperature": 0.65,
                     "top_p": 0.9,
                     "repeat_penalty": 1.06,
@@ -224,6 +243,8 @@ class OllamaClient:
         full_reply: list[str] = []
         leading_tag_sent = False
 
+        if self._on_model_start is not None:
+            self._on_model_start(self.cfg.model)
         try:
             async with self._client.stream("POST", "/api/chat", json=payload) as resp:
                 resp.raise_for_status()
@@ -266,6 +287,9 @@ class OllamaClient:
             raise OllamaError(
                 f"Error de streaming en Ollama ({type(exc).__name__}): {exc}"
             ) from exc
+        finally:
+            if self._on_model_end is not None:
+                self._on_model_end(self.cfg.model)
 
         tail = buffer.strip()
         if tail:
@@ -365,7 +389,7 @@ class OllamaClient:
         if sora_bundle is not None:
             base_msgs, llm_params = sora_bundle
             msg_list = list(base_msgs)
-            extra_opts = _normalize_sora_llm_options(self.cfg.num_ctx, llm_params)
+            extra_opts = _normalize_sora_llm_options(self._effective_num_ctx(), llm_params)
         else:
             self._history.append({"role": "user", "content": user_text})
             if len(self._history) > self.cfg.max_history_messages:

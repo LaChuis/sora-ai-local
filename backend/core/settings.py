@@ -93,6 +93,16 @@ def build_default_settings(base_dir: Path) -> dict[str, Any]:
             "max_history_messages": 6,
             "think": False,
         },
+        "ollama_vram": {
+            "flash_attention": True,
+            "kv_cache_type": "q8_0",
+            "max_loaded_models": 1,
+            "num_parallel": 1,
+            "gpu_overhead_bytes": 1073741824,  # 1 GiB
+            "vram_eviction_threshold_percent": 92.0,
+            "vram_eviction_cooldown_seconds": 45.0,
+            "adaptive_num_ctx": True,
+        },
         "architect": {
             "mode": "local_ollama",
             "local_model": hw.recommended_ollama_model,

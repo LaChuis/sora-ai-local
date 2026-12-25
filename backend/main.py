@@ -18,7 +18,7 @@ from brain.ollama_client import OllamaClient, OllamaError
 from brain.orchestrator import CognitiveOrchestrator
 from brain.semantic_router import SemanticRouter
 from brain.sora_prompt_assembler import TAG_TO_VISUAL_STATE, assemble_sora_messages, strip_emotion_tag
-from brain.vram_manager import unload_all_models
+from brain.vram_manager import VramLifecycleManager, apply_ollama_env, unload_all_models
 from config import BASE_DIR, config
 from core.win_hardening import attach_self_to_kill_on_close_job
 from integrations.alexa import AlexaIntegration
@@ -162,10 +162,20 @@ async def run_assistant() -> None:
             secrets=integration_registry.secrets,
         )
     )
+    apply_ollama_env(config.ollama_vram)
+    vram_manager = VramLifecycleManager(
+        ollama_base_url=config.ollama.base_url,
+        primary_model=config.ollama.model,
+        base_num_ctx=config.ollama.num_ctx,
+        vram_threshold_percent=config.ollama_vram.vram_eviction_threshold_percent,
+        eviction_cooldown_seconds=config.ollama_vram.vram_eviction_cooldown_seconds,
+        adaptive_num_ctx=config.ollama_vram.adaptive_num_ctx,
+    )
     architect = ArchitectBrain(
         cfg=config.architect,
         ollama_base_url=config.ollama.base_url,
         workspace_dir=config.tools.workspace_dir,
+        num_ctx_provider=lambda: vram_manager.current_num_ctx,
     )
     tools = LocalTools(
         memory=memory,
@@ -194,6 +204,8 @@ async def run_assistant() -> None:
         tool_schema_provider=tools.get_schemas,
         sora_messages_provider=provide_sora_messages,
         extra_tool_hint=integration_registry.tool_hints(),
+        num_ctx_provider=lambda: vram_manager.current_num_ctx,
+        model_activity_hooks=(vram_manager.mark_busy, vram_manager.mark_idle),
     )
     router = SemanticRouter(
         base_url=config.ollama.base_url,
@@ -691,7 +703,12 @@ async def run_assistant() -> None:
             await ws_server.broadcast_state("idle")
 
     async def on_hardware_snapshot(snapshot: HardwareSnapshot) -> None:
-        await ws_server.broadcast_extra(hardware_snapshot=snapshot.to_dict())
+        vram_manager.update_from_snapshot(snapshot)
+        evicted = await vram_manager.maybe_evict_idle_models(snapshot)
+        extra: dict[str, Any] = {"hardware_snapshot": snapshot.to_dict()}
+        if evicted:
+            extra["vram_evicted"] = evicted
+        await ws_server.broadcast_extra(**extra)
 
     async def on_hardware_alert(alert: HardwareAlert) -> None:
         logger.warning("Alerta de hardware: %s", alert.message)

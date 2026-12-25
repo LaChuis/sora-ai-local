@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import httpx
@@ -26,11 +27,27 @@ _ARCHITECT_SYSTEM = (
 class ArchitectBrain:
     """Ejecuta tareas complejas de programación o escalados desde Niveles 1 y 2."""
 
-    def __init__(self, cfg: ArchitectConfig, ollama_base_url: str, workspace_dir: Path) -> None:
+    def __init__(
+        self,
+        cfg: ArchitectConfig,
+        ollama_base_url: str,
+        workspace_dir: Path,
+        *,
+        num_ctx_provider: Callable[[], int] | None = None,
+    ) -> None:
         self.cfg = cfg
         self.ollama_base_url = ollama_base_url
         self.workspace_dir = workspace_dir
+        self._num_ctx_provider = num_ctx_provider
         self._client = httpx.AsyncClient(timeout=httpx.Timeout(240.0))
+
+    def _effective_num_ctx(self) -> int:
+        if self._num_ctx_provider is not None:
+            try:
+                return max(512, int(self._num_ctx_provider()))
+            except Exception:  # noqa: BLE001
+                pass
+        return 4096
 
     async def close(self) -> None:
         await self._client.aclose()
@@ -70,7 +87,7 @@ class ArchitectBrain:
             "stream": False,
             "keep_alive": self.cfg.keep_alive,
             "think": self.cfg.think,
-            "options": {"num_ctx": 4096},
+            "options": {"num_ctx": self._effective_num_ctx()},
             "messages": [
                 {"role": "system", "content": _ARCHITECT_SYSTEM},
                 {"role": "user", "content": prompt},

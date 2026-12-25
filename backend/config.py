@@ -46,6 +46,9 @@ _HW = _S.get("hardware", {})
 _HWP = _S.get("hardware_profiler", {})
 if not isinstance(_HWP, dict):
     _HWP = {}
+_OV = _S.get("ollama_vram", {})
+if not isinstance(_OV, dict):
+    _OV = {}
 
 
 @dataclass(frozen=True)
@@ -241,10 +244,48 @@ class HardwareProfilerConfig:
 
 
 @dataclass(frozen=True)
+class OllamaVramConfig:
+    flash_attention: bool = (
+        os.environ.get("OLLAMA_FLASH_ATTENTION", "1" if _OV.get("flash_attention", True) else "0")
+        .strip()
+        .lower()
+        in {"1", "true", "yes", "on"}
+    )
+    kv_cache_type: str = os.environ.get("OLLAMA_KV_CACHE_TYPE", str(_OV.get("kv_cache_type", "q8_0")))
+    max_loaded_models: int = int(
+        os.environ.get("OLLAMA_MAX_LOADED_MODELS", str(_OV.get("max_loaded_models", 1)))
+    )
+    num_parallel: int = int(os.environ.get("OLLAMA_NUM_PARALLEL", str(_OV.get("num_parallel", 1)))
+    )
+    gpu_overhead_bytes: int = int(
+        os.environ.get("OLLAMA_GPU_OVERHEAD", str(_OV.get("gpu_overhead_bytes", 1073741824)))
+    )
+    vram_eviction_threshold_percent: float = float(
+        os.environ.get(
+            "SORA_VRAM_EVICTION_THRESHOLD",
+            str(_OV.get("vram_eviction_threshold_percent", 92.0)),
+        )
+    )
+    vram_eviction_cooldown_seconds: float = float(
+        os.environ.get(
+            "SORA_VRAM_EVICTION_COOLDOWN",
+            str(_OV.get("vram_eviction_cooldown_seconds", 45.0)),
+        )
+    )
+    adaptive_num_ctx: bool = (
+        os.environ.get("SORA_ADAPTIVE_NUM_CTX", "1" if _OV.get("adaptive_num_ctx", True) else "0")
+        .strip()
+        .lower()
+        in {"1", "true", "yes", "on"}
+    )
+
+
+@dataclass(frozen=True)
 class AppConfig:
     hardware: HardwareSummaryConfig = field(default_factory=HardwareSummaryConfig)
     hardware_profiler: HardwareProfilerConfig = field(default_factory=HardwareProfilerConfig)
     ollama: OllamaConfig = field(default_factory=OllamaConfig)
+    ollama_vram: OllamaVramConfig = field(default_factory=OllamaVramConfig)
     architect: ArchitectConfig = field(default_factory=ArchitectConfig)
     stt: STTConfig = field(default_factory=STTConfig)
     tts: TTSConfig = field(default_factory=TTSConfig)

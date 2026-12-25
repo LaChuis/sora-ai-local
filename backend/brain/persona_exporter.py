@@ -256,6 +256,7 @@ async def distill_persona_with_ollama(
     req_body: dict[str, Any] = {
         "model": model,
         "stream": False,
+        "keep_alive": 0,
         "format": "json",
         "options": {"num_ctx": int(num_ctx), "temperature": 0.1},
         "messages": [
@@ -837,6 +838,7 @@ async def autocomplete_character_blueprint(
     req_body: dict[str, Any] = {
         "model": model,
         "stream": False,
+        "keep_alive": 0,
         "format": "json",
         "options": {"num_ctx": int(num_ctx), "temperature": 0.6},
         "messages": [
