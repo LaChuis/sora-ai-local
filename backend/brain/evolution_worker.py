@@ -10,6 +10,7 @@ from typing import Any, Callable, Awaitable
 
 import httpx
 
+from brain.model_runtime import ModelRuntime
 from memory.sora_store import SoraStore
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,7 @@ class EvolutionWorker:
         inactivity_seconds: float = 35.0,
         turn_interval: int = 6,
         on_evolved: Callable[[str, dict[str, Any]], Awaitable[None]] | None = None,
+        runtime: ModelRuntime | None = None,
     ) -> None:
         self.store = store
         self.ollama_base_url = ollama_base_url.rstrip("/")
@@ -57,6 +59,7 @@ class EvolutionWorker:
         self.inactivity_seconds = float(inactivity_seconds)
         self.turn_interval = int(turn_interval)
         self.on_evolved = on_evolved
+        self.runtime = runtime
         self._turn_counts: dict[str, int] = {}
         self._idle_timers: dict[str, asyncio.Task[None]] = {}
         self._running_tasks: set[asyncio.Task[None]] = set()
@@ -180,9 +183,15 @@ class EvolutionWorker:
         if "qwen3" in self.model.lower():
             payload["think"] = False
         try:
-            resp = await self._client.post("/api/chat", json=payload)
-            resp.raise_for_status()
-            raw = resp.json().get("message", {}).get("content", "{}")
+            if self.runtime is None:
+                resp = await self._client.post("/api/chat", json=payload)
+                resp.raise_for_status()
+                raw = resp.json().get("message", {}).get("content", "{}")
+            else:
+                async with self.runtime.lease(self.model):
+                    resp = await self._client.post("/api/chat", json=payload)
+                    resp.raise_for_status()
+                    raw = resp.json().get("message", {}).get("content", "{}")
             data = json.loads(raw)
             return data if isinstance(data, dict) else {}
         except Exception as exc:  # noqa: BLE001

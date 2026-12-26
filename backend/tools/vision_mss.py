@@ -10,6 +10,8 @@ import httpx
 import mss
 from PIL import Image
 
+from brain.model_runtime import ModelRuntime
+
 logger = logging.getLogger(__name__)
 
 
@@ -18,6 +20,7 @@ async def capturar_y_analizar_pantalla(
     ollama_base_url: str,
     vision_model: str,
     monitor_id: int = 1,
+    runtime: ModelRuntime | None = None,
 ) -> str:
     """Captura el monitor indicado con mss y lo analiza con el modelo de visión local."""
     img: Image.Image | None = None
@@ -66,14 +69,24 @@ async def capturar_y_analizar_pantalla(
 
     async with httpx.AsyncClient(timeout=httpx.Timeout(120.0)) as client:
         try:
-            resp = await client.post(url, json=payload)
-            if resp.status_code == 404:
-                return (
-                    f"El modelo de visión '{vision_model}' no está descargado aún. "
-                    f"Ejecuta: ollama pull {vision_model}"
-                )
-            resp.raise_for_status()
-            return (resp.json().get("message", {}).get("content") or "").strip()
+            if runtime is None:
+                resp = await client.post(url, json=payload)
+                if resp.status_code == 404:
+                    return (
+                        f"El modelo de visión '{vision_model}' no está descargado aún. "
+                        f"Ejecuta: ollama pull {vision_model}"
+                    )
+                resp.raise_for_status()
+                return (resp.json().get("message", {}).get("content") or "").strip()
+            async with runtime.lease(vision_model):
+                resp = await client.post(url, json=payload)
+                if resp.status_code == 404:
+                    return (
+                        f"El modelo de visión '{vision_model}' no está descargado aún. "
+                        f"Ejecuta: ollama pull {vision_model}"
+                    )
+                resp.raise_for_status()
+                return (resp.json().get("message", {}).get("content") or "").strip()
         except httpx.HTTPError as exc:
             logger.warning("Error en visión local (%s): %s", vision_model, exc)
             return f"No pude analizar la pantalla con '{vision_model}': {exc}"

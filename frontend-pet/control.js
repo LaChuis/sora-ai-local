@@ -1282,16 +1282,27 @@ async function loadSystemSettings() {
       hwEl.textContent = `Perfil detectado: ${String(hw.tier).toUpperCase()} (${hw.gpu_name || "CPU"}, ${vramLabel}, ${hw.ram_gb || "?"} GB RAM)`;
     }
     const cfgBrowser = document.getElementById("cfgBrowser");
-    const cfgModel = document.getElementById("cfgOllamaModel");
-    const cfgHeavy = document.getElementById("cfgHeavyModel");
+    const cfgFastModel = document.getElementById("cfgFastModel");
+    const cfgRoutingMode = document.getElementById("cfgRoutingMode");
+    const cfgReasoningProvider = document.getElementById("cfgReasoningProvider");
+    const cfgReasoningModel = document.getElementById("cfgReasoningModel");
+    const cfgReasoningBaseUrl = document.getElementById("cfgReasoningBaseUrl");
+    const cfgFallbackProvider = document.getElementById("cfgFallbackProvider");
+    const cfgFallbackModel = document.getElementById("cfgFallbackModel");
+    const cfgFallbackBaseUrl = document.getElementById("cfgFallbackBaseUrl");
     const cfgCtx = document.getElementById("cfgNumCtx");
     const ttsEngineEl = document.getElementById("ttsEngineSelect");
     const headphonesEl = document.getElementById("headphonesCheck");
     if (cfgBrowser && s.browser?.preferred) cfgBrowser.value = s.browser.preferred;
-    if (cfgModel && s.ollama?.model) cfgModel.value = s.ollama.model;
-    if (cfgHeavy && (s.ollama?.heavy_model || s.ollama?.model)) {
-      cfgHeavy.value = s.ollama.heavy_model || s.ollama.model;
-    }
+    const routing = s.routing || {};
+    if (cfgFastModel) cfgFastModel.value = routing.fast_model || s.ollama?.model || "";
+    if (cfgRoutingMode) cfgRoutingMode.value = ["local", "hybrid", "cloud"].includes(routing.mode) ? routing.mode : "hybrid";
+    if (cfgReasoningProvider) cfgReasoningProvider.value = routing.reasoning_provider || "";
+    if (cfgReasoningModel) cfgReasoningModel.value = routing.reasoning_model || s.architect?.local_model || s.ollama?.heavy_model || "";
+    if (cfgReasoningBaseUrl) cfgReasoningBaseUrl.value = routing.reasoning_base_url || s.architect?.api_base_url || "";
+    if (cfgFallbackProvider) cfgFallbackProvider.value = routing.fallback_provider || "";
+    if (cfgFallbackModel) cfgFallbackModel.value = routing.fallback_model || "";
+    if (cfgFallbackBaseUrl) cfgFallbackBaseUrl.value = routing.fallback_base_url || "";
     if (cfgCtx && s.ollama?.num_ctx) cfgCtx.value = String(s.ollama.num_ctx);
     if (ttsEngineEl && s.tts?.engine) {
       ttsEngineEl.value = s.tts.engine === "edge" ? "piper" : s.tts.engine;
@@ -1338,6 +1349,10 @@ async function loadSystemSettings() {
     setChk("featWeb", feat.web_agent);
     setChk("featVision", feat.vision);
     setChk("featDocs", feat.documents);
+    updateModelRoutingHint();
+    updateModelRoutingStatus(routing, hw);
+    await loadProviderKeyStatus();
+    await loadLocalModelProfiles();
   } catch (err) {
     appendLog(`No se pudo cargar perfil del sistema: ${err.message}`);
   }
@@ -1399,20 +1414,220 @@ document.getElementById("headphonesCheck")?.addEventListener("change", async (e)
   appendLog(activo ? "Modo Audífonos activado (barge-in por voz)." : "Modo Altavoces activo (sin auto-eco).");
 });
 
+const MODEL_PROVIDER_NAMES = {
+  openai: "OpenAI",
+  anthropic: "Anthropic",
+  gemini: "Gemini",
+  openrouter: "OpenRouter",
+};
+let providerKeyState = { providers: {}, secure_store_available: false };
+let localModelProfiles = [];
+let localModelVramMb = 0;
+
+function updateModelRoutingHint() {
+  const mode = document.getElementById("cfgRoutingMode")?.value || "hybrid";
+  const hint = document.getElementById("routingModeHint");
+  if (!hint) return;
+  const copy = {
+    local: "Todo el razonamiento va a Ollama. Las peticiones cotidianas usan Fast Local.",
+    hybrid: "La charla diaria se queda en Fast Local. Solo las tareas complejas usan Reasoning.",
+    cloud: "Las respuestas y la clasificación generativa usan el proveedor externo configurado.",
+  };
+  hint.textContent = copy[mode] || copy.hybrid;
+}
+
+function isSafeProviderBaseUrl(value) {
+  if (!value) return true;
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash;
+  } catch {
+    return false;
+  }
+}
+
+function updateModelRoutingStatus(routing = {}, hardware = {}) {
+  const target = document.getElementById("routingRuntimeStatus");
+  if (!target) return;
+  const mode = document.getElementById("cfgRoutingMode")?.value || routing.mode || "hybrid";
+  const modeLabel = { local: "100% Local", hybrid: "Híbrido Inteligente", cloud: "Nube" }[mode] || "Híbrido Inteligente";
+  const provider = document.getElementById("cfgReasoningProvider")?.value || routing.reasoning_provider || "sin seleccionar";
+  const model = document.getElementById("cfgReasoningModel")?.value || routing.reasoning_model || "sin configurar";
+  const fast = document.getElementById("cfgFastModel")?.value || routing.fast_model || "sin configurar";
+  const vram = Number(hardware.vram_mb || 0);
+  target.textContent = "Configuración: " + modeLabel + ". Fast Local: " + fast + ". Reasoning: " + provider + " / " + model + ". "
+    + (vram && vram < 12288 ? "Para un modelo local grande se recomiendan 12 GB o más de VRAM. " : "")
+    + "Reinicia el motor para aplicar.";
+  updateFastModelHint();
+}
+
+function updateFastModelHint() {
+  const hint = document.getElementById("fastModelHint");
+  const input = document.getElementById("cfgFastModel");
+  if (!hint || !input) return;
+  const selected = localModelProfiles.find((item) => String(item.name || "").toLowerCase() === input.value.trim().toLowerCase());
+  if (!selected) {
+    hint.style.color = "var(--text-muted)";
+    hint.textContent = localModelProfiles.length
+      ? "No aparece en los modelos instalados. Instálalo con Ollama y selecciona un perfil Q4_K_M que quepa en VRAM."
+      : "Elige un modelo 3B–8B Q4_K_M que quepa entero en VRAM. Sora no descarga modelos automáticamente.";
+    return;
+  }
+  const sizeGb = selected.size_bytes ? (selected.size_bytes / (1024 ** 3)).toFixed(1) + " GB" : "tamaño desconocido";
+  if (selected.fits_fast_profile) {
+    hint.style.color = "var(--success)";
+    hint.textContent = "Estimación compatible: " + selected.parameter_size + ", " + selected.quantization + ", " + sizeGb + "; ocupa como máximo el 84% de " + (localModelVramMb / 1024).toFixed(1) + " GB de VRAM detectada.";
+  } else {
+    hint.style.color = "var(--warn)";
+    hint.textContent = "Este modelo no cumple el perfil recomendado: " + (selected.parameter_size || "parámetros desconocidos") + ", " + (selected.quantization || "cuantización desconocida") + ", " + sizeGb + ".";
+  }
+}
+
+async function loadLocalModelProfiles() {
+  const result = await window.controlAPI?.integrationsApi?.({ method: "GET", path: "/models/local" });
+  if (!result?.ok || !result.data?.ok) {
+    updateFastModelHint();
+    return;
+  }
+  localModelProfiles = Array.isArray(result.data.models) ? result.data.models : [];
+  localModelVramMb = Number(result.data.vram_mb || 0);
+  const list = document.getElementById("cfgFastModelOptions");
+  if (list) {
+    list.replaceChildren(...localModelProfiles.map((item) => {
+      const option = document.createElement("option");
+      option.value = item.name || "";
+      option.label = item.fits_fast_profile
+        ? "Fast Local compatible · " + item.parameter_size + " · " + item.quantization
+        : [item.parameter_size, item.quantization].filter(Boolean).join(" · ");
+      return option;
+    }));
+  }
+  updateFastModelHint();
+}
+
+function updateProviderKeyStatus() {
+  const provider = document.getElementById("cfgCredentialProvider")?.value || "openai";
+  const status = document.getElementById("providerKeyStatus");
+  if (!status) return;
+  if (!providerKeyState.secure_store_available) {
+    status.textContent = "Almacén cifrado de Windows no disponible.";
+    return;
+  }
+  status.textContent = providerKeyState.providers?.[provider]
+    ? "Clave de " + (MODEL_PROVIDER_NAMES[provider] || provider) + " guardada en Windows."
+    : "No hay una clave guardada para " + (MODEL_PROVIDER_NAMES[provider] || provider) + ".";
+}
+
+async function loadProviderKeyStatus() {
+  const result = await window.controlAPI?.integrationsApi?.({ method: "GET", path: "/models/providers" });
+  if (result?.ok && result.data?.ok) {
+    providerKeyState = result.data;
+    updateProviderKeyStatus();
+  } else {
+    const status = document.getElementById("providerKeyStatus");
+    if (status) status.textContent = "Inicia el motor para consultar el almacén cifrado.";
+  }
+}
+
+document.getElementById("cfgRoutingMode")?.addEventListener("change", () => {
+  updateModelRoutingHint();
+  updateModelRoutingStatus();
+});
+for (const id of ["cfgFastModel", "cfgReasoningProvider", "cfgReasoningModel"]) {
+  document.getElementById(id)?.addEventListener("input", () => {
+    updateModelRoutingStatus();
+    updateFastModelHint();
+  });
+}
+document.getElementById("cfgCredentialProvider")?.addEventListener("change", updateProviderKeyStatus);
+document.getElementById("btnSaveProviderKey")?.addEventListener("click", async () => {
+  const provider = document.getElementById("cfgCredentialProvider")?.value || "openai";
+  const keyInput = document.getElementById("cfgProviderApiKey");
+  const apiKey = String(keyInput?.value || "").trim();
+  if (!apiKey) {
+    updateProviderKeyStatus();
+    return;
+  }
+  const result = await window.controlAPI?.integrationsApi?.({
+    method: "PUT",
+    path: "/models/providers",
+    body: { provider, api_key: apiKey },
+  });
+  if (result?.ok && result.data?.ok) {
+    providerKeyState.providers = { ...(providerKeyState.providers || {}), [provider]: true };
+    if (keyInput) keyInput.value = "";
+    updateProviderKeyStatus();
+    appendLog("Clave de " + (MODEL_PROVIDER_NAMES[provider] || provider) + " guardada cifrada en Windows.");
+  } else {
+    const status = document.getElementById("providerKeyStatus");
+    if (status) status.textContent = result?.error || "No se pudo guardar la clave.";
+  }
+});
+document.getElementById("btnClearProviderKey")?.addEventListener("click", async () => {
+  const provider = document.getElementById("cfgCredentialProvider")?.value || "openai";
+  const result = await window.controlAPI?.integrationsApi?.({
+    method: "PUT",
+    path: "/models/providers",
+    body: { provider, clear: true },
+  });
+  if (result?.ok && result.data?.ok) {
+    providerKeyState.providers = { ...(providerKeyState.providers || {}), [provider]: false };
+    updateProviderKeyStatus();
+    appendLog("Clave de " + (MODEL_PROVIDER_NAMES[provider] || provider) + " quitada del almacén cifrado.");
+  }
+});
+
 document.getElementById("btnSaveSettings")?.addEventListener("click", async () => {
-  const modelName = (document.getElementById("cfgOllamaModel")?.value || "huihui_ai/qwen3-abliterated:4b").trim();
-  const heavyName = (document.getElementById("cfgHeavyModel")?.value || "qwen3:4b").trim();
+  const modelName = (document.getElementById("cfgFastModel")?.value || "qwen3:4b").trim();
+  const heavyName = (document.getElementById("cfgReasoningModel")?.value || "").trim();
+  const routingMode = document.getElementById("cfgRoutingMode")?.value || "hybrid";
+  const reasoningProvider = document.getElementById("cfgReasoningProvider")?.value || "";
+  const fallbackProvider = document.getElementById("cfgFallbackProvider")?.value || "";
+  const fallbackModel = (document.getElementById("cfgFallbackModel")?.value || "").trim();
   const numCtx = parseInt(document.getElementById("cfgNumCtx")?.value || "4096", 10);
   const browserPref = document.getElementById("cfgBrowser")?.value || "auto";
+  const hint = document.getElementById("cfgSaveHint");
+  if (routingMode === "cloud" && !["openai", "anthropic", "gemini", "openrouter"].includes(reasoningProvider)) {
+    if (hint) hint.textContent = "En modo Nube, el proveedor de razonamiento debe ser externo.";
+    return;
+  }
+  if (fallbackProvider && !fallbackModel) {
+    if (hint) hint.textContent = "Indica un modelo de respaldo o selecciona Sin respaldo.";
+    return;
+  }
+  if (routingMode === "local" && reasoningProvider && reasoningProvider !== "ollama") {
+    if (hint) hint.textContent = "En modo 100% Local, el razonamiento debe usar Ollama.";
+    return;
+  }
+  if (routingMode === "local" && fallbackProvider && fallbackProvider !== "ollama") {
+    if (hint) hint.textContent = "En modo 100% Local, el respaldo también debe ser Ollama.";
+    return;
+  }
+  const reasoningBaseUrl = (document.getElementById("cfgReasoningBaseUrl")?.value || "").trim();
+  const fallbackBaseUrl = (document.getElementById("cfgFallbackBaseUrl")?.value || "").trim();
+  if (!isSafeProviderBaseUrl(reasoningBaseUrl) || !isSafeProviderBaseUrl(fallbackBaseUrl)) {
+    if (hint) hint.textContent = "Las URL deben ser http(s), sin usuario, contraseña, parámetros ni fragmento.";
+    return;
+  }
   const partial = {
     browser: { preferred: browserPref },
+    routing: {
+      mode: routingMode,
+      fast_model: modelName,
+      reasoning_provider: reasoningProvider,
+      reasoning_model: heavyName,
+      reasoning_base_url: reasoningBaseUrl,
+      fallback_provider: fallbackProvider,
+      fallback_model: fallbackModel,
+      fallback_base_url: fallbackBaseUrl,
+    },
     ollama: {
-      router_model: heavyName,
+      router_model: modelName,
       model: modelName,
-      heavy_model: heavyName,
+      heavy_model: reasoningProvider === "ollama" && heavyName ? heavyName : modelName,
       num_ctx: numCtx,
     },
-    architect: { local_model: heavyName },
+    architect: { local_model: reasoningProvider === "ollama" && heavyName ? heavyName : modelName },
     tts: collectTtsSettings(),
     features: {
       terminal: Boolean(document.getElementById("featTerminal")?.checked),
@@ -1423,10 +1638,10 @@ document.getElementById("btnSaveSettings")?.addEventListener("click", async () =
     },
   };
   const res = await window.controlAPI?.saveAppSettings?.(partial);
-  const hint = document.getElementById("cfgSaveHint");
   if (res?.ok) {
     if (hint) hint.textContent = "Guardado en sora_settings.json (reinicia el motor para aplicar).";
-    appendLog("Preferencias del equipo actualizadas en sora_settings.json.");
+    updateModelRoutingStatus(partial.routing);
+    appendLog("Preferencias de modelos actualizadas en sora_settings.json; reinicia el motor para aplicarlas.");
   } else if (hint) {
     hint.textContent = `Error al guardar: ${res?.error || "desconocido"}`;
   }

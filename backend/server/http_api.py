@@ -6,6 +6,7 @@ import asyncio
 import base64
 import json
 import logging
+import os
 import re
 import shutil
 import tempfile
@@ -35,6 +36,7 @@ from brain.persona_exporter import (
     verify_signed_object,
 )
 from brain.personality_catalog import ARCHETYPE_CARDS, get_catalog_payload
+from brain.model_runtime import ModelRuntime
 from brain.sora_prompt_assembler import TAG_TO_VISUAL_STATE, assemble_sora_messages, strip_emotion_tag
 # MODO SALA DESACTIVADO POR EL MOMENTO (RESERVADO A FUTURO)
 # from brain.sora_room import SoraRoomEngine
@@ -42,6 +44,7 @@ from config import PIPER_MODELS_DIR, PROJECT_ROOT
 from core.feature_flags import FeatureFlagRegistry
 from core.settings import load_or_create_settings
 from integrations.inbound import InboundError
+from integrations.secrets import SecretStore, SecretStoreError
 from memory.sora_store import ImmutableSoraError, SoraStore
 from server.feature_flags import (
     FLAGS_PATH,
@@ -79,6 +82,7 @@ async def _generate_greeting_text(
     *,
     user_profile: dict[str, Any] | None = None,
     user_facts: list[dict[str, Any]] | None = None,
+    model_runtime: ModelRuntime | None = None,
 ) -> tuple[str, str]:
     core = sora["core_dna"]
     arch = ARCHETYPE_CARDS.get(core.get("archetype", ""), {})
@@ -107,9 +111,15 @@ async def _generate_greeting_text(
         payload["think"] = False
     try:
         async with httpx.AsyncClient(base_url=ollama_base_url.rstrip("/"), timeout=httpx.Timeout(6.5)) as client:
-            resp = await client.post("/api/chat", json=payload)
-            resp.raise_for_status()
-            raw = (resp.json().get("message", {}).get("content") or "").strip()
+            if model_runtime is None:
+                resp = await client.post("/api/chat", json=payload)
+                resp.raise_for_status()
+                raw = (resp.json().get("message", {}).get("content") or "").strip()
+            else:
+                async with model_runtime.lease(model):
+                    resp = await client.post("/api/chat", json=payload)
+                    resp.raise_for_status()
+                    raw = (resp.json().get("message", {}).get("content") or "").strip()
             if raw:
                 return strip_emotion_tag(raw)
     except Exception as exc:  # noqa: BLE001
@@ -130,8 +140,112 @@ def create_sora_api_app(
     on_deleted: Callable[[str], Awaitable[None]] | None = None,
     integration_registry: Any = None,
     local_api_token: str | None = None,
+    model_runtime: ModelRuntime | None = None,
 ) -> Starlette:
     flags = feature_flags or FeatureFlagRegistry()
+    model_provider_names = ("openai", "anthropic", "gemini", "openrouter")
+
+    async def get_model_provider_status(request: Request) -> JSONResponse:
+        blocked = check_local_token(request, local_api_token)
+        if blocked is not None:
+            return blocked
+        secrets = SecretStore()
+        return JSONResponse(
+            {
+                "ok": True,
+                "secure_store_available": secrets.available(),
+                "providers": {
+                    provider: secrets.has(f"model-provider:{provider}:api-key")
+                    or any(
+                        os.environ.get(key, "").strip()
+                        for key in {
+                            "openai": ("OPENAI_API_KEY", "DEEPSEEK_API_KEY"),
+                            "anthropic": ("ANTHROPIC_API_KEY",),
+                            "gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+                            "openrouter": ("OPENROUTER_API_KEY",),
+                        }[provider]
+                    )
+                    for provider in model_provider_names
+                },
+            }
+        )
+
+    async def update_model_provider_secret(request: Request) -> JSONResponse:
+        blocked = check_local_token(request, local_api_token)
+        if blocked is not None:
+            return blocked
+        try:
+            body = await request.json()
+        except Exception:
+            return JSONResponse({"ok": False, "error": "JSON inválido."}, status_code=400)
+        provider = str(body.get("provider") or "").strip().lower() if isinstance(body, dict) else ""
+        if provider not in model_provider_names:
+            return JSONResponse({"ok": False, "error": "Proveedor no válido."}, status_code=400)
+        secret_name = f"model-provider:{provider}:api-key"
+        secrets = SecretStore()
+        if bool(body.get("clear")):
+            try:
+                secrets.delete(secret_name)
+            except OSError:
+                return JSONResponse({"ok": False, "error": "No se pudo quitar la clave guardada."}, status_code=503)
+            return JSONResponse({"ok": True, "configured": False})
+        api_key = str(body.get("api_key") or "").strip()
+        if not api_key:
+            return JSONResponse({"ok": False, "error": "Escribe una clave o elige quitar la guardada."}, status_code=400)
+        if not secrets.available():
+            return JSONResponse(
+                {"ok": False, "error": "El almacén cifrado de Windows no está disponible."},
+                status_code=503,
+            )
+        try:
+            secrets.set(secret_name, api_key)
+        except (SecretStoreError, OSError):
+            return JSONResponse(
+                {"ok": False, "error": "No se pudo guardar la clave en el almacén cifrado."},
+                status_code=503,
+            )
+        return JSONResponse({"ok": True, "configured": True})
+
+    async def list_local_model_profiles(request: Request) -> JSONResponse:
+        blocked = check_local_token(request, local_api_token)
+        if blocked is not None:
+            return blocked
+        try:
+            async with httpx.AsyncClient(base_url=ollama_base_url.rstrip("/"), timeout=httpx.Timeout(4.0)) as client:
+                response = await client.get("/api/tags")
+                response.raise_for_status()
+                payload = response.json()
+            settings = load_or_create_settings(PROJECT_ROOT, PROJECT_ROOT / "backend")
+            vram_mb = int((settings.get("hardware") or {}).get("vram_mb", 0) or 0)
+            models: list[dict[str, Any]] = []
+            for row in payload.get("models", []) if isinstance(payload, dict) else []:
+                if not isinstance(row, dict):
+                    continue
+                details = row.get("details") if isinstance(row.get("details"), dict) else {}
+                parameter_size = str(details.get("parameter_size") or "")
+                match = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*B\b", parameter_size, re.IGNORECASE)
+                billions = float(match.group(1)) if match else 0.0
+                quantization = str(details.get("quantization_level") or "").upper()
+                size_bytes = int(row.get("size", 0) or 0)
+                fits_fast = (
+                    3.0 <= billions <= 8.0
+                    and quantization == "Q4_K_M"
+                    and vram_mb > 0
+                    and size_bytes <= int(vram_mb * 1024 * 1024 * 0.84)
+                )
+                models.append(
+                    {
+                        "name": str(row.get("name") or row.get("model") or ""),
+                        "parameter_size": parameter_size,
+                        "quantization": quantization,
+                        "size_bytes": size_bytes,
+                        "fits_fast_profile": fits_fast,
+                    }
+                )
+            recommended = next((item["name"] for item in models if item["fits_fast_profile"]), "")
+            return JSONResponse({"ok": True, "vram_mb": vram_mb, "models": models, "recommended": recommended})
+        except (httpx.HTTPError, ValueError, TypeError):
+            return JSONResponse({"ok": False, "error": "No se pudo consultar el catálogo local de Ollama."}, status_code=503)
 
     def _global_fish_key() -> str:
         try:
@@ -288,6 +402,7 @@ def create_sora_api_app(
             num_ctx,
             user_profile=store.get_user_profile(),
             user_facts=store.list_user_facts(limit=10),
+            model_runtime=model_runtime,
         )
         fish_key = _global_fish_key()
 
@@ -433,6 +548,7 @@ def create_sora_api_app(
             ollama_base_url=ollama_base_url,
             model=ollama_model,
             num_ctx=num_ctx,
+            runtime=model_runtime,
         )
         return JSONResponse({"ok": True, "blueprint": bp, "used_llm": used_llm})
 
@@ -449,6 +565,7 @@ def create_sora_api_app(
             ollama_base_url=ollama_base_url,
             model=ollama_model,
             num_ctx=num_ctx,
+            runtime=model_runtime,
         )
         return JSONResponse({"ok": True, **res})
 
@@ -476,6 +593,7 @@ def create_sora_api_app(
                 ollama_base_url=ollama_base_url,
                 model=ollama_model,
                 num_ctx=num_ctx,
+                runtime=model_runtime,
             )
             base_payload = prep["payload"]
 
@@ -773,9 +891,15 @@ def create_sora_api_app(
         raw_reply = ""
         try:
             async with httpx.AsyncClient(base_url=ollama_base_url.rstrip("/"), timeout=httpx.Timeout(6.0)) as client:
-                resp = await client.post("/api/chat", json=llm_payload)
-                resp.raise_for_status()
-                raw_reply = (resp.json().get("message", {}).get("content") or "").strip()
+                if model_runtime is None:
+                    resp = await client.post("/api/chat", json=llm_payload)
+                    resp.raise_for_status()
+                    raw_reply = (resp.json().get("message", {}).get("content") or "").strip()
+                else:
+                    async with model_runtime.lease(ollama_model):
+                        resp = await client.post("/api/chat", json=llm_payload)
+                        resp.raise_for_status()
+                        raw_reply = (resp.json().get("message", {}).get("content") or "").strip()
         except Exception:
             raw_reply = ""
 
@@ -1078,6 +1202,9 @@ def create_sora_api_app(
         return HTMLResponse(render_remote_page(token))
 
     routes = [
+        Route("/models/providers", get_model_provider_status, methods=["GET"]),
+        Route("/models/providers", update_model_provider_secret, methods=["PUT"]),
+        Route("/models/local", list_local_model_profiles, methods=["GET"]),
         Route("/integrations", list_integrations_endpoint, methods=["GET"]),
         Route("/integrations/alexa/utterance", alexa_utterance_endpoint, methods=["POST"]),
         Route("/integrations/remote", integration_remote_page_endpoint, methods=["GET"]),

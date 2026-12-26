@@ -77,7 +77,7 @@ class TestTelemetry(unittest.TestCase):
                 )
                 self.calls = 0
 
-            async def _post_chat(self, messages, use_tools, model, tool_domains=None):  # type: ignore[override]
+            async def _post_chat(self, messages, use_tools, model, tool_domains=None, extra_options=None):  # type: ignore[override]
                 self.calls += 1
                 if self.calls == 1:
                     return {

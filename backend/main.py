@@ -7,6 +7,7 @@ import logging
 import multiprocessing
 import os
 import re
+from dataclasses import replace
 from typing import Any
 
 from audio.chime import ensure_wake_chime_wav
@@ -14,6 +15,8 @@ from audio.stt import SpeechToTextListener
 from audio.tts import PiperTTSEngine
 from brain.architect_client import ArchitectBrain
 from brain.evolution_worker import EvolutionWorker
+from brain.model_providers import ModelProviderClient, ProviderError
+from brain.model_runtime import get_model_runtime
 from brain.ollama_client import OllamaClient, OllamaError
 from brain.orchestrator import CognitiveOrchestrator
 from brain.semantic_router import SemanticRouter
@@ -162,16 +165,58 @@ async def run_assistant() -> None:
             secrets=integration_registry.secrets,
         )
     )
+    routing = config.model_routing
+    model_runtime = get_model_runtime(
+        config.ollama.base_url,
+        (
+            config.ollama.model,
+            config.ollama.router_model,
+            config.ollama.heavy_model,
+            config.ollama.vision_model,
+            routing.reasoning_model if routing.reasoning_provider == "ollama" else "",
+            routing.fallback_model if routing.fallback_provider == "ollama" else "",
+        ),
+    )
+    provider_client = ModelProviderClient()
+    cloud_target = {
+        "provider": routing.reasoning_provider,
+        "model": routing.reasoning_model,
+        "base_url": routing.reasoning_base_url,
+    }
+    cloud_fallback = {
+        "provider": routing.fallback_provider,
+        "model": routing.fallback_model,
+        "base_url": routing.fallback_base_url,
+    }
+    logger.info(
+        "Enrutador de modelos: modo=%s fast_local=%s reasoning=%s/%s respaldo=%s/%s",
+        routing.mode,
+        routing.fast_model,
+        routing.reasoning_provider or "local degradado",
+        routing.reasoning_model or config.ollama.model,
+        routing.fallback_provider or "desactivado",
+        routing.fallback_model or "",
+    )
+    architect_cfg = config.architect
+    if routing.reasoning_provider == "ollama" and routing.reasoning_model:
+        architect_cfg = replace(architect_cfg, local_model=routing.reasoning_model)
+    elif routing.reasoning_provider in ("openai", "anthropic", "gemini", "openrouter"):
+        architect_cfg = replace(architect_cfg, local_model=config.ollama.model, mode="external_api")
+    else:
+        architect_cfg = replace(architect_cfg, local_model=config.ollama.model, mode="local_ollama")
     architect = ArchitectBrain(
-        cfg=config.architect,
+        cfg=architect_cfg,
         ollama_base_url=config.ollama.base_url,
         workspace_dir=config.tools.workspace_dir,
+        routing=routing,
+        provider_client=provider_client,
+        runtime=model_runtime,
     )
     tools = LocalTools(
         memory=memory,
         workspace_dir=config.tools.workspace_dir,
         ollama_base_url=config.ollama.base_url,
-        ollama_model=config.ollama.heavy_model,
+        ollama_model=config.ollama.model,
         vision_model=config.ollama.vision_model,
         architect=architect,
         reminders=reminders,
@@ -185,6 +230,7 @@ async def run_assistant() -> None:
             "documents": config.features.documents,
         },
         integrations=integration_registry,
+        model_runtime=model_runtime,
     )
     fast_brain = OllamaClient(
         cfg=config.ollama,
@@ -194,12 +240,23 @@ async def run_assistant() -> None:
         tool_schema_provider=tools.get_schemas,
         sora_messages_provider=provide_sora_messages,
         extra_tool_hint=integration_registry.tool_hints(),
+        runtime=model_runtime,
+        provider_client=provider_client,
+        cloud_target=cloud_target,
+        cloud_fallback=cloud_fallback,
+        cloud_mode=routing.mode == "cloud",
+        routing_mode=routing.mode,
     )
     router = SemanticRouter(
         base_url=config.ollama.base_url,
         model=config.ollama.router_model,
         keep_alive=config.ollama.keep_alive,
         domains_provider=tools.known_domains,
+        runtime=model_runtime,
+        provider_client=provider_client,
+        cloud_target=cloud_target,
+        cloud_fallback=cloud_fallback,
+        cloud_mode=routing.mode == "cloud",
     )
     orchestrator = CognitiveOrchestrator(
         router=router,
@@ -347,7 +404,7 @@ async def run_assistant() -> None:
             if gaming_mode:
                 cancel_awaiting_timer()
                 awaiting_command = False
-                freed = await unload_all_models(config.ollama.base_url)
+                freed = await unload_all_models(config.ollama.base_url, model_runtime)
                 logger.info("Modo Gaming activado. VRAM liberada: %s", freed or "ninguna")
                 await ws_server.broadcast_state("modo_gaming_dormida")
             else:
@@ -363,10 +420,10 @@ async def run_assistant() -> None:
                 import time as _time
                 now_ts = _time.monotonic()
                 if raw_text == last_text_turn[0] and (now_ts - last_text_turn[1]) < 0.85:
-                    logger.info("Texto duplicado inmediato ignorado: %s", raw_text)
+                    logger.info("Texto duplicado inmediato ignorado (%d caracteres).", len(raw_text))
                     return
                 last_text_turn = (raw_text, now_ts)
-                logger.info("Texto recibido desde interfaz: %s", raw_text)
+                logger.info("Texto recibido desde interfaz (%d caracteres).", len(raw_text))
                 await ws_server.broadcast_state("chat_usuario", texto=raw_text)
                 handled, _approved = confirmations.try_resolve_from_text(raw_text)
                 if handled:
@@ -506,6 +563,7 @@ async def run_assistant() -> None:
         num_ctx=config.ollama.num_ctx,
         keep_alive=config.ollama.keep_alive,
         on_evolved=on_sora_evolved,
+        runtime=model_runtime,
     )
 
     async def activate_sora_session(sid: str) -> None:
@@ -543,6 +601,7 @@ async def run_assistant() -> None:
         on_deleted=on_sora_deleted,
         integration_registry=integration_registry,
         local_api_token=get_or_create_api_token(config.memory.memory_dir / "integrations" / "api.token"),
+        model_runtime=model_runtime,
     )
     api_server: Any = None
     api_task: asyncio.Task[None] | None = None
@@ -551,7 +610,7 @@ async def run_assistant() -> None:
         nonlocal awaiting_command, speech_started_in_window, mic_muted, restore_mute_after_turn, coworker_continuous_mic
         async with turn_lock:
             cancel_awaiting_timer()
-            logger.info("[TURNO %s] Usuario: %s", source.upper(), user_text)
+            logger.info("[TURNO %s] Petición recibida (%d caracteres).", source.upper(), len(user_text))
             await ws_server.broadcast_state("pensando", user_message=user_text)
             ducker.duck()
 
@@ -592,6 +651,10 @@ async def run_assistant() -> None:
                 reply_result = "No pude comunicarme bien con el modelo local de Ollama."
                 await ws_server.broadcast_state("confundido", texto=reply_result, es_error=True)
                 await asyncio.sleep(2.0)
+            except ProviderError as exc:
+                logger.warning("Proveedor de modelos no disponible (%s).", exc.code)
+                reply_result = "No pude usar el proveedor configurado. Revisa la conexión, la cuota o el respaldo."
+                await ws_server.broadcast_state("confundido", texto=reply_result, es_error=True)
             except Exception as exc:  # noqa: BLE001
                 logger.exception("Error procesando turno del usuario")
                 reply_result = f"Ocurrió un error inesperado: {exc}"
@@ -720,6 +783,7 @@ async def run_assistant() -> None:
         poll_interval=config.guardian.poll_interval,
         extra_ides=config.guardian.extra_ides,
         extra_games=config.guardian.extra_games,
+        runtime=model_runtime,
     )
     guardian_task: asyncio.Task[None] | None = None
     hardware_task: asyncio.Task[None] | None = None
@@ -821,8 +885,8 @@ async def run_assistant() -> None:
         api_port = int(os.environ.get("SORA_API_PORT", "8766"))
         api_host = os.environ.get("SORA_HTTP_HOST", config.ws.host)
         api_server, api_task = start_uvicorn_task(sora_api_app, host=api_host, port=api_port)
-        _report_boot_stage("ollama", 45, "Verificando modelo local de lenguaje...")
-        await ws_server.broadcast_extra(boot_stage="ollama", boot_progress=45, boot_message="Verificando modelo local de lenguaje...")
+        _report_boot_stage("ollama", 45, "Verificando ruta de modelos...")
+        await ws_server.broadcast_extra(boot_stage="ollama", boot_progress=45, boot_message="Verificando ruta de modelos...")
         await fast_brain.health_check()
         _report_boot_stage("tts", 65, "Cargando motor de voz de Sora...")
         await ws_server.broadcast_extra(boot_stage="tts", boot_progress=65, boot_message="Cargando motor de voz de Sora...")
@@ -874,7 +938,7 @@ async def run_assistant() -> None:
             if wake_word_enabled:
                 triggered, command_text = extract_wake_command(user_text, config.stt.wake_words)
                 if not triggered and not awaiting_command:
-                    logger.info("Ignorado (sin 'Sora'): %s", user_text)
+                    logger.info("Ignorado por falta de palabra de activación (%d caracteres).", len(user_text))
                     await ws_server.broadcast_state("idle")
                     continue
 
@@ -935,6 +999,8 @@ async def run_assistant() -> None:
             await asyncio.gather(api_task, return_exceptions=True)
         await evolution_worker.close()
         await orchestrator.close()
+        await provider_client.close()
+        await model_runtime.close()
         await ws_server.stop()
 
 

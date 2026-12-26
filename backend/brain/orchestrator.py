@@ -265,7 +265,7 @@ class CognitiveOrchestrator:
                 if (
                     any(t in known_domains for t in decision.requiere_herramientas)
                     or self.fast_brain.needs_tools(user_text)
-                    or self.architect.cfg.mode == "local_ollama"
+                    or self.architect.uses_local_reasoning
                 ):
                     if "browser_use" in decision.requiere_herramientas:
                         await publish_state("navegando_web", None)
@@ -309,11 +309,11 @@ class CognitiveOrchestrator:
         visual_state, clean_final = self._parse_emotion(raw_final_reply, user_text)
         self._update_companion_affection(user_text, clean_final)
         logger.info(
-            "Respuesta %s (%.2fs) [Emoción: %s]: %s",
+            "Respuesta %s (%.2fs) [Emoción: %s, %d caracteres].",
             decision.ruta_seleccionada,
             time.perf_counter() - t0,
             visual_state,
-            clean_final,
+            len(clean_final),
         )
         await publish_state(visual_state, clean_final)
         await speak_text(clean_final)

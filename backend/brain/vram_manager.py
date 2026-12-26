@@ -6,6 +6,8 @@ import logging
 
 import httpx
 
+from brain.model_runtime import ModelRuntime, ModelSwitchError
+
 logger = logging.getLogger(__name__)
 
 
@@ -22,8 +24,14 @@ async def unload_model(client: httpx.AsyncClient, model: str) -> None:
         logger.debug("No se pudo descargar modelo '%s': %s", model, exc)
 
 
-async def unload_all_models(base_url: str) -> list[str]:
+async def unload_all_models(base_url: str, runtime: ModelRuntime | None = None) -> list[str]:
     """Consulta /api/ps y libera toda la VRAM ocupada por Ollama (ideal para Modo Gaming)."""
+    if runtime is not None:
+        try:
+            return await runtime.unload_all()
+        except ModelSwitchError as exc:
+            logger.warning("No se confirmó la descarga secuencial para modo Gaming: %s", exc)
+            return []
     unloaded: list[str] = []
     async with httpx.AsyncClient(base_url=base_url, timeout=httpx.Timeout(10.0)) as client:
         try:

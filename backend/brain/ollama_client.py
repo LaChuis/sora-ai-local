@@ -6,12 +6,16 @@ import inspect
 import json
 import logging
 import re
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 import httpx
 
 from config import OllamaConfig
+from brain.model_providers import ModelProviderClient, ProviderError
+from brain.model_runtime import ModelRuntime
+from core import telemetry
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +77,12 @@ class OllamaClient:
         tool_schema_provider: Callable[[list[str] | None], list[dict[str, Any]]] | None = None,
         sora_messages_provider: Callable[[str], tuple[list[dict[str, str]], dict[str, Any]] | None] | None = None,
         extra_tool_hint: str = "",
+        runtime: ModelRuntime | None = None,
+        provider_client: ModelProviderClient | None = None,
+        cloud_target: dict[str, str] | None = None,
+        cloud_fallback: dict[str, str] | None = None,
+        cloud_mode: bool = False,
+        routing_mode: str = "hybrid",
     ) -> None:
         self.cfg = cfg
         self._tools = tools or []
@@ -80,6 +90,12 @@ class OllamaClient:
         self._system_prompt_provider = system_prompt_provider
         self._tool_schema_provider = tool_schema_provider
         self._sora_messages_provider = sora_messages_provider
+        self._runtime = runtime
+        self._provider_client = provider_client
+        self._cloud_target = cloud_target or {}
+        self._cloud_fallback = cloud_fallback or {}
+        self._cloud_mode = cloud_mode
+        self._routing_mode = routing_mode
         pattern = _TOOL_HINT_RE.pattern
         if extra_tool_hint:
             pattern = f"{pattern}|(?:{extra_tool_hint})"
@@ -95,6 +111,9 @@ class OllamaClient:
 
     async def health_check(self) -> None:
         """Verifica Ollama y avisa si falta el modelo rápido o el pesado."""
+        if self._cloud_mode:
+            logger.info("Modo Nube activo; no se precarga ningún modelo local.")
+            return
         try:
             resp = await self._client.get("/api/tags")
             resp.raise_for_status()
@@ -106,7 +125,7 @@ class OllamaClient:
 
         data: dict[str, Any] = resp.json()
         installed = {m.get("name", "") for m in data.get("models", [])}
-        for model_name in (self.cfg.model, self.cfg.heavy_model):
+        for model_name in tuple(dict.fromkeys((self.cfg.model, self.cfg.heavy_model))):
             if model_name not in installed and f"{model_name}:latest" not in installed:
                 logger.warning(
                     "Modelo '%s' no encontrado en Ollama (%s). Ejecuta: ollama pull %s",
@@ -117,15 +136,27 @@ class OllamaClient:
 
         # Precargar el modelo rápido en VRAM al arrancar para que el primer turno sea <1s
         try:
-            await self._client.post(
-                "/api/chat",
-                json={
-                    "model": self.cfg.model,
-                    "keep_alive": self.cfg.keep_alive,
-                    "options": {"num_ctx": self.cfg.num_ctx},
-                    "messages": [],
-                },
-            )
+            if self._runtime is None:
+                await self._client.post(
+                    "/api/chat",
+                    json={
+                        "model": self.cfg.model,
+                        "keep_alive": self.cfg.keep_alive,
+                        "options": {"num_ctx": self.cfg.num_ctx},
+                        "messages": [],
+                    },
+                )
+            else:
+                async with self._runtime.lease(self.cfg.model):
+                    await self._client.post(
+                        "/api/chat",
+                        json={
+                            "model": self.cfg.model,
+                            "keep_alive": self.cfg.keep_alive,
+                            "options": {"num_ctx": self.cfg.num_ctx},
+                            "messages": [],
+                        },
+                    )
             logger.info("Modelo rápido '%s' precargado en VRAM.", self.cfg.model)
         except httpx.HTTPError as exc:
             logger.warning("No se pudo precargar '%s': %s", self.cfg.model, exc)
@@ -151,6 +182,49 @@ class OllamaClient:
         tool_domains: list[str] | None = None,
         extra_options: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        if self._cloud_mode and self._provider_client is not None:
+            selected = self._resolve_tools(tool_domains) if use_tools else None
+            external_fallback = (
+                self._cloud_fallback
+                if self._cloud_fallback.get("provider") in ("openai", "anthropic", "gemini", "openrouter")
+                else {}
+            )
+            try:
+                response, _effective_provider = await self._provider_client.chat_with_fallback(
+                    self._cloud_target,
+                    external_fallback,
+                    messages,
+                    tools=selected,
+                )
+                return response
+            except ProviderError as exc:
+                if self._cloud_fallback.get("provider") != "ollama" or not self._cloud_fallback.get("model"):
+                    raise
+                self._provider_client.mark_failed(exc.provider)
+                fallback_model = str(self._cloud_fallback["model"])
+                payload = {
+                    "model": fallback_model,
+                    "stream": False,
+                    "keep_alive": self.cfg.keep_alive,
+                    "options": {"num_ctx": self.cfg.num_ctx, "temperature": 0.65, "top_p": 0.9},
+                    "messages": messages,
+                }
+                if "qwen3" in fallback_model.lower():
+                    payload["think"] = False
+                if selected:
+                    payload["tools"] = selected
+                try:
+                    if self._runtime is None:
+                        resp = await self._client.post("/api/chat", json=payload)
+                        resp.raise_for_status()
+                        return resp.json()
+                    async with self._runtime.lease(fallback_model):
+                        resp = await self._client.post("/api/chat", json=payload)
+                        resp.raise_for_status()
+                        return resp.json()
+                except httpx.HTTPError as exc:
+                    raise OllamaError(f"Error en el respaldo local ({type(exc).__name__}).") from exc
+
         options: dict[str, Any] = {
             "num_ctx": self.cfg.num_ctx,
             "temperature": 0.65,
@@ -168,6 +242,7 @@ class OllamaClient:
         }
         if "qwen3" in model.lower():
             payload["think"] = False
+        selected: list[dict[str, Any]] = []
         if use_tools:
             selected = self._resolve_tools(tool_domains)
             if selected:
@@ -177,9 +252,42 @@ class OllamaClient:
             resp = await self._client.post("/api/chat", json=payload)
             resp.raise_for_status()
         except httpx.HTTPError as exc:
-            raise OllamaError(
-                f"Error consultando a Ollama ({type(exc).__name__}): {exc}"
-            ) from exc
+            fallback_provider = self._cloud_fallback.get("provider")
+            if (
+                self._routing_mode != "local"
+                and fallback_provider in ("openai", "anthropic", "gemini", "openrouter")
+                and self._provider_client is not None
+            ):
+                try:
+                    fallback_response = await self._provider_client.chat(
+                        str(fallback_provider),
+                        str(self._cloud_fallback.get("model") or ""),
+                        messages,
+                        base_url=str(self._cloud_fallback.get("base_url") or ""),
+                        tools=selected,
+                    )
+                    logger.warning("Fast Local falló; se usó el proveedor de respaldo configurado.")
+                    return fallback_response
+                except ProviderError as provider_exc:
+                    raise OllamaError(f"Falló Fast Local y el respaldo ({provider_exc.code}).") from provider_exc
+            if fallback_provider == "ollama" and self._cloud_fallback.get("model"):
+                fallback_model = str(self._cloud_fallback["model"])
+                fallback_payload = dict(payload)
+                fallback_payload["model"] = fallback_model
+                if "qwen3" in fallback_model.lower():
+                    fallback_payload["think"] = False
+                try:
+                    if self._runtime is None:
+                        fallback_resp = await self._client.post("/api/chat", json=fallback_payload)
+                        fallback_resp.raise_for_status()
+                        return fallback_resp.json()
+                    async with self._runtime.lease(fallback_model):
+                        fallback_resp = await self._client.post("/api/chat", json=fallback_payload)
+                        fallback_resp.raise_for_status()
+                        return fallback_resp.json()
+                except httpx.HTTPError as fallback_exc:
+                    raise OllamaError(f"Falló Fast Local y el modelo local de respaldo ({type(fallback_exc).__name__}).") from fallback_exc
+            raise OllamaError(f"Error consultando a Ollama ({type(exc).__name__}).") from exc
         return resp.json()
 
     async def chat_stream(
@@ -188,6 +296,24 @@ class OllamaClient:
         on_emotion_tag: Callable[[str], Awaitable[None] | None] | None = None,
     ) -> AsyncIterator[str]:
         """Genera frases completas en streaming para que TTS hable casi de inmediato."""
+        if self._cloud_mode:
+            reply = await self.chat(user_text)
+            if reply:
+                yield reply
+            return
+        if self._runtime is not None:
+            async with self._runtime.lease(self.cfg.model):
+                async for sentence in self._chat_stream_impl(user_text, on_emotion_tag):
+                    yield sentence
+            return
+        async for sentence in self._chat_stream_impl(user_text, on_emotion_tag):
+            yield sentence
+
+    async def _chat_stream_impl(
+        self,
+        user_text: str,
+        on_emotion_tag: Callable[[str], Awaitable[None] | None] | None = None,
+    ) -> AsyncIterator[str]:
         sora_bundle = self._sora_messages_provider(user_text) if self._sora_messages_provider else None
         if sora_bundle is not None:
             assembled_msgs, llm_params = sora_bundle
@@ -361,6 +487,35 @@ class OllamaClient:
         tool_domains: list[str] | None = None,
     ) -> str:
         """Ejecuta consulta con herramientas (soporta Nivel 1, 2 y 3 con múltiples pasos)."""
+        has_tools = bool((self._tools or self._tool_schema_provider) and self._tool_executor)
+        use_tools = has_tools and (force_tools or self.needs_tools(user_text))
+        chosen_model = model_override or self.cfg.model
+        if not self._cloud_mode and self._runtime is not None:
+            async with self._runtime.lease(chosen_model):
+                return await self._chat_impl(
+                    user_text,
+                    force_tools=force_tools,
+                    model_override=model_override,
+                    max_steps=max_steps,
+                    tool_domains=tool_domains,
+                )
+        return await self._chat_impl(
+            user_text,
+            force_tools=force_tools,
+            model_override=model_override,
+            max_steps=max_steps,
+            tool_domains=tool_domains,
+        )
+
+    async def _chat_impl(
+        self,
+        user_text: str,
+        force_tools: bool = False,
+        model_override: str | None = None,
+        max_steps: int = 8,
+        tool_domains: list[str] | None = None,
+    ) -> str:
+        """Internal chat loop; the public wrapper holds the local model lease."""
         sora_bundle = self._sora_messages_provider(user_text) if self._sora_messages_provider else None
         if sora_bundle is not None:
             base_msgs, llm_params = sora_bundle
@@ -378,7 +533,7 @@ class OllamaClient:
         use_tools = has_tools and (force_tools or self.needs_tools(user_text))
         if use_tools:
             msg_list = [{"role": "system", "content": _TASK_SECURITY_DIRECTIVE}, *msg_list]
-        chosen_model = model_override or (self.cfg.heavy_model if use_tools else self.cfg.model)
+        chosen_model = self._cloud_target.get("model", "") if self._cloud_mode else (model_override or self.cfg.model)
 
         last_tool_summary = ""
         for _ in range(max_steps):
@@ -389,6 +544,10 @@ class OllamaClient:
                 tool_domains=tool_domains,
                 extra_options=extra_opts,
             )
+            recorder = telemetry.current()
+            if recorder is not None:
+                recorder.steps += 1
+                recorder.add_usage(data.get("prompt_eval_count"), data.get("eval_count"))
             message = data.get("message", {})
             tool_calls = message.get("tool_calls") or []
 
@@ -414,14 +573,27 @@ class OllamaClient:
                     else:
                         args = raw_args or {}
 
-                    raw_result = self._tool_executor(name, args)
-                    if inspect.isawaitable(raw_result):
-                        result = await raw_result
-                    else:
-                        result = raw_result
-                    logger.info("Resultado tool '%s': %s", name, result)
+                    tool_t0 = time.perf_counter()
+                    try:
+                        raw_result = self._tool_executor(name, args)
+                        if inspect.isawaitable(raw_result):
+                            result = await raw_result
+                        else:
+                            result = raw_result
+                    finally:
+                        if recorder is not None:
+                            recorder.add_tool(name, (time.perf_counter() - tool_t0) * 1000.0)
+                            recorder.tool_calls_total += 1
+                    logger.info("Resultado tool '%s' (%d caracteres).", name, len(str(result)))
                     last_tool_summary = str(result)
-                    msg_list.append({"role": "tool", "content": str(result)})
+                    msg_list.append(
+                        {
+                            "role": "tool",
+                            "content": str(result),
+                            "name": name,
+                            "tool_call_id": str(call.get("id") or ""),
+                        }
+                    )
                 continue
 
             reply = self._clean_final_reply(raw_content, last_tool_summary)

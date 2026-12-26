@@ -44,7 +44,7 @@ def _migrate_legacy_settings(settings: dict[str, Any], defaults: dict[str, Any])
             changed = True
         # P0-4 de la auditoría: tools + system superan 4.096 tokens de contexto.
         if int(ollama.get("num_ctx", 0) or 0) < 6144:
-            ollama["num_ctx"] = defaults["ollama"]["num_ctx"]
+            ollama["num_ctx"] = max(int(defaults["ollama"]["num_ctx"]), 6144)
             changed = True
 
     architect = settings.get("architect")
@@ -53,8 +53,41 @@ def _migrate_legacy_settings(settings: dict[str, Any], defaults: dict[str, Any])
             architect["local_model"] = defaults["architect"]["local_model"]
             changed = True
 
+    routing = settings.get("routing")
+    if not isinstance(routing, dict):
+        routing = {}
+        settings["routing"] = routing
+    if int(settings.get("schema_version", 0) or 0) < 4:
+        ollama = settings.get("ollama") if isinstance(settings.get("ollama"), dict) else {}
+        architect = settings.get("architect") if isinstance(settings.get("architect"), dict) else {}
+        hw = settings.get("hardware") if isinstance(settings.get("hardware"), dict) else {}
+        has_large_gpu = int(hw.get("vram_mb", 0) or 0) >= 12 * 1024
+        external_legacy = str(architect.get("mode") or "local_ollama") == "external_api"
+        routing.update(
+            {
+                "mode": "hybrid",
+                "fast_model": str(ollama.get("model") or defaults["ollama"]["model"]),
+                "reasoning_provider": "openai" if external_legacy else ("ollama" if has_large_gpu else ""),
+                "reasoning_model": (
+                    str(architect.get("api_model") or "deepseek-reasoner")
+                    if external_legacy
+                    else (str(architect.get("local_model") or "") if has_large_gpu else "")
+                ),
+                "reasoning_base_url": str(architect.get("api_base_url") or "") if external_legacy else "",
+                "fallback_provider": "",
+                "fallback_model": "",
+                "fallback_base_url": "",
+            }
+        )
+        changed = True
+    else:
+        routing.setdefault("mode", defaults["routing"]["mode"])
+        routing.setdefault("fast_model", settings.get("ollama", {}).get("model", defaults["routing"]["fast_model"]))
+        for key in ("reasoning_provider", "reasoning_model", "reasoning_base_url", "fallback_provider", "fallback_model", "fallback_base_url"):
+            routing.setdefault(key, defaults["routing"][key])
+
     if changed:
-        settings["schema_version"] = 3
+        settings["schema_version"] = 4
     return changed
 
 
@@ -74,7 +107,7 @@ def build_default_settings(base_dir: Path) -> dict[str, Any]:
     default_voice = find_first_installed_piper_voice(piper_dir)
 
     return {
-        "schema_version": 3,
+        "schema_version": 4,
         "hardware": {
             "tier": hw.tier,
             "gpu_name": hw.gpu_name,
@@ -87,7 +120,7 @@ def build_default_settings(base_dir: Path) -> dict[str, Any]:
             "model": hw.recommended_ollama_model,
             "heavy_model": hw.recommended_ollama_model,
             "vision_model": hw.recommended_vision_model,
-            "num_ctx": hw.recommended_num_ctx,
+            "num_ctx": max(hw.recommended_num_ctx, 6144),
             "keep_alive": "5m",
             "timeout_seconds": 180.0,
             "max_history_messages": 6,
@@ -101,6 +134,16 @@ def build_default_settings(base_dir: Path) -> dict[str, Any]:
             "api_model": "deepseek-reasoner",
             "api_key_env": "DEEPSEEK_API_KEY",
             "think": False,
+        },
+        "routing": {
+            "mode": "hybrid",
+            "fast_model": hw.recommended_ollama_model,
+            "reasoning_provider": "ollama" if hw.vram_mb >= 12 * 1024 else "",
+            "reasoning_model": hw.recommended_ollama_model if hw.vram_mb >= 12 * 1024 else "",
+            "reasoning_base_url": "",
+            "fallback_provider": "",
+            "fallback_model": "",
+            "fallback_base_url": "",
         },
         "stt": {
             "model": hw.recommended_stt_model,

@@ -148,7 +148,10 @@ class TestSettingsAndDomainFiltering(unittest.TestCase):
                 json.dumps(legacy), encoding="utf-8"
             )
             cfg = load_or_create_settings(base, base)
-            self.assertEqual(cfg["schema_version"], 3)
+            self.assertEqual(cfg["schema_version"], 4)
+            self.assertEqual(cfg["routing"]["mode"], "hybrid")
+            self.assertEqual(cfg["routing"]["fast_model"], cfg["ollama"]["model"])
+            self.assertEqual(cfg["routing"]["reasoning_provider"], "")
             for key in ("router_model", "model", "heavy_model"):
                 self.assertTrue(str(cfg["ollama"][key]).startswith("qwen3:"))
             self.assertTrue(str(cfg["ollama"]["vision_model"]).startswith("qwen2.5vl:"))
@@ -157,7 +160,25 @@ class TestSettingsAndDomainFiltering(unittest.TestCase):
 
             saved = json.loads((base / "sora_settings.json").read_text(encoding="utf-8"))
             self.assertEqual(saved["ollama"]["model"], cfg["ollama"]["model"])
-            self.assertEqual(saved["schema_version"], 3)
+            self.assertEqual(saved["schema_version"], 4)
+
+    def test_legacy_large_gpu_migrates_local_reasoning_profile(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            base = Path(tmp)
+            legacy = {
+                "schema_version": 3,
+                "hardware": {"vram_mb": 16 * 1024},
+                "ollama": {"model": "qwen3:4b", "heavy_model": "qwen3:14b", "num_ctx": 8192},
+                "architect": {"mode": "local_ollama", "local_model": "qwen3:14b"},
+            }
+            (base / "sora_settings.json").write_text(json.dumps(legacy), encoding="utf-8")
+
+            cfg = load_or_create_settings(base, base)
+
+            self.assertEqual(cfg["schema_version"], 4)
+            self.assertEqual(cfg["routing"]["mode"], "hybrid")
+            self.assertEqual(cfg["routing"]["reasoning_provider"], "ollama")
+            self.assertEqual(cfg["routing"]["reasoning_model"], "qwen3:14b")
 
     def test_wake_chime_and_tts_fallback(self) -> None:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:

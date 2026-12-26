@@ -13,6 +13,7 @@ from collections.abc import Awaitable, Callable
 import psutil
 
 from brain.vram_manager import unload_all_models
+from brain.model_runtime import ModelRuntime
 
 logger = logging.getLogger(__name__)
 
@@ -111,12 +112,14 @@ class SystemGuardian:
         poll_interval: float = 15.0,
         extra_ides: tuple[str, ...] = (),
         extra_games: tuple[str, ...] = (),
+        runtime: ModelRuntime | None = None,
     ) -> None:
         self.ollama_base_url = ollama_base_url
         self.on_gaming_change = on_gaming_change
         self.on_ram_alert = on_ram_alert
         self.ram_threshold = ram_threshold
         self.poll_interval = poll_interval
+        self.runtime = runtime
         self.ide_processes = IDE_PROCESSES | {p.lower() for p in extra_ides if p}
         self.game_processes = GAME_PROCESSES | {p.lower() for p in extra_games if p}
         self.gaming_active = False
@@ -141,7 +144,7 @@ class SystemGuardian:
                 if is_game != self.gaming_active:
                     self.gaming_active = is_game
                     if is_game:
-                        await unload_all_models(self.ollama_base_url)
+                        await unload_all_models(self.ollama_base_url, self.runtime)
                     await self.on_gaming_change(is_game)
             except asyncio.CancelledError:
                 raise

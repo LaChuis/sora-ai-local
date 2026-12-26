@@ -16,6 +16,8 @@ from typing import Any
 
 import httpx
 
+from brain.model_runtime import ModelRuntime
+
 from brain.personality_catalog import VALID_EMOTION_TAGS, compile_core_dna
 
 FORMAT_VERSION = 1
@@ -231,6 +233,7 @@ async def distill_persona_with_ollama(
     ollama_base_url: str,
     model: str,
     num_ctx: int = 4096,
+    runtime: ModelRuntime | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """Capa 3: Destila reglas y ejemplos con Ollama (temperature=0.1) eliminando vida privada del creador."""
     persona = seed["persona"]
@@ -268,9 +271,15 @@ async def distill_persona_with_ollama(
 
     try:
         async with httpx.AsyncClient(base_url=ollama_base_url.rstrip("/"), timeout=httpx.Timeout(12.0)) as client:
-            resp = await client.post("/api/chat", json=req_body)
-            resp.raise_for_status()
-            raw = resp.json().get("message", {}).get("content", "{}")
+            if runtime is None:
+                resp = await client.post("/api/chat", json=req_body)
+                resp.raise_for_status()
+                raw = resp.json().get("message", {}).get("content", "{}")
+            else:
+                async with runtime.lease(model):
+                    resp = await client.post("/api/chat", json=req_body)
+                    resp.raise_for_status()
+                    raw = resp.json().get("message", {}).get("content", "{}")
             distilled = json.loads(raw)
             if not isinstance(distilled, dict):
                 return seed, False
@@ -326,6 +335,7 @@ async def prepare_export_payload(
     ollama_base_url: str,
     model: str,
     num_ctx: int = 4096,
+    runtime: ModelRuntime | None = None,
 ) -> dict[str, Any]:
     """Ejecuta el pipeline de exportación en 3 capas: Aislamiento -> Scrubber determinista -> Destilador LLM."""
     raw_seed = _extract_isolated_seed(sora, evolution)
@@ -340,6 +350,7 @@ async def prepare_export_payload(
         ollama_base_url=ollama_base_url,
         model=model,
         num_ctx=num_ctx,
+        runtime=runtime,
     )
     final_seed = scrub_pii_recursive(distilled_seed, nick_tokens, private_phrases)
     return {
@@ -790,6 +801,7 @@ async def autocomplete_character_blueprint(
     ollama_base_url: str = "http://127.0.0.1:11434",
     model: str = "qwen3:4b",
     num_ctx: int = 4096,
+    runtime: ModelRuntime | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """Genera un character_blueprint estructurado con Ollama (con respaldo offline automático)."""
     desc = (description or "").strip()[:320]
@@ -849,9 +861,16 @@ async def autocomplete_character_blueprint(
 
     try:
         async with httpx.AsyncClient(base_url=ollama_base_url.rstrip("/"), timeout=httpx.Timeout(12.0)) as client:
-            resp = await client.post("/api/chat", json=req_body)
-            resp.raise_for_status()
-            data = json.loads(resp.json().get("message", {}).get("content", "{}"))
+            if runtime is None:
+                resp = await client.post("/api/chat", json=req_body)
+                resp.raise_for_status()
+                raw = resp.json().get("message", {}).get("content", "{}")
+            else:
+                async with runtime.lease(model):
+                    resp = await client.post("/api/chat", json=req_body)
+                    resp.raise_for_status()
+                    raw = resp.json().get("message", {}).get("content", "{}")
+            data = json.loads(raw)
             if not isinstance(data, dict):
                 return fallback, False
     except Exception:

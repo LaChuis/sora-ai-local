@@ -11,6 +11,7 @@ from typing import Any, Callable
 import httpx
 
 from audio.tts import PiperTTSEngine
+from brain.model_runtime import ModelRuntime
 from brain.sora_prompt_assembler import TAG_TO_VISUAL_STATE, assemble_sora_messages, strip_emotion_tag
 from memory.sora_store import SoraStore
 
@@ -137,6 +138,7 @@ class SoraRoomEngine:
         ollama_model: str = "qwen3:4b",
         num_ctx: int = 4096,
         fish_key_getter: Callable[[], str] | None = None,
+        runtime: ModelRuntime | None = None,
     ) -> None:
         self.store = store
         self.tts = tts
@@ -144,6 +146,7 @@ class SoraRoomEngine:
         self.ollama_model = ollama_model
         self.num_ctx = int(num_ctx)
         self._fish_key_getter = fish_key_getter or (lambda: "")
+        self.runtime = runtime
         self.lock = asyncio.Lock()
 
         self.active_ids: list[str] = []
@@ -294,9 +297,15 @@ class SoraRoomEngine:
         raw_reply = ""
         try:
             async with httpx.AsyncClient(base_url=self.ollama_base_url, timeout=httpx.Timeout(7.5)) as client:
-                resp = await client.post("/api/chat", json=payload)
-                resp.raise_for_status()
-                raw_reply = (resp.json().get("message", {}).get("content") or "").strip()
+                if self.runtime is None:
+                    resp = await client.post("/api/chat", json=payload)
+                    resp.raise_for_status()
+                    raw_reply = (resp.json().get("message", {}).get("content") or "").strip()
+                else:
+                    async with self.runtime.lease(self.ollama_model):
+                        resp = await client.post("/api/chat", json=payload)
+                        resp.raise_for_status()
+                        raw_reply = (resp.json().get("message", {}).get("content") or "").strip()
         except Exception:
             raw_reply = ""
 

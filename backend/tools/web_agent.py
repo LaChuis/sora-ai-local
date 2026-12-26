@@ -6,6 +6,7 @@ import logging
 
 from browser_use import Agent, ChatOpenAI
 
+from brain.model_runtime import ModelRuntime
 from memory.memory_store import MemoryStore
 
 logger = logging.getLogger(__name__)
@@ -17,6 +18,7 @@ async def run_web_task(
     ollama_base_url: str,
     model: str,
     url_inicial: str | None = None,
+    runtime: ModelRuntime | None = None,
 ) -> str:
     """Ejecuta una tarea de navegación web o agendamiento usando Ollama local."""
     profile = memory.load_profile()
@@ -41,14 +43,18 @@ async def run_web_task(
         api_key="ollama",
     )
 
-    logger.info("Iniciando agente Browser-Use para tarea: %s", full_task)
+    logger.info("Iniciando agente Browser-Use (%d caracteres).", len(full_task))
     agent = Agent(
         task=full_task,
         llm=llm,
         extend_system_message=extra_instructions,
         use_vision=False,
     )
-    history = await agent.run(max_steps=15)
+    if runtime is None:
+        history = await agent.run(max_steps=15)
+    else:
+        async with runtime.lease(model):
+            history = await agent.run(max_steps=15)
     result = history.final_result() if hasattr(history, "final_result") else None
     return str(result or "Navegación web completada.")
 

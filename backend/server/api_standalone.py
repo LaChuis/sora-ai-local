@@ -16,6 +16,7 @@ if str(BACKEND_DIR) not in sys.path:
 import uvicorn
 
 from config import BASE_DIR, config
+from brain.model_runtime import get_model_runtime
 from core.feature_flags import FeatureFlagRegistry
 from core.win_hardening import attach_self_to_kill_on_close_job
 from memory.sora_store import SoraStore, resolve_user_data_dir
@@ -50,6 +51,10 @@ async def main() -> None:
         raise
 
     tts = _LazyTTSProxy(config.tts, loop=asyncio.get_running_loop())
+    model_runtime = get_model_runtime(
+        config.ollama.base_url,
+        (config.ollama.model, config.ollama.router_model, config.ollama.heavy_model, config.ollama.vision_model),
+    )
 
     app = create_sora_api_app(
         store,
@@ -58,6 +63,7 @@ async def main() -> None:
         ollama_model=config.ollama.model,
         num_ctx=config.ollama.num_ctx,
         feature_flags=flags,
+        model_runtime=model_runtime,
     )
     port = int(os.environ.get("SORA_API_PORT", "8766"))
     cfg = uvicorn.Config(
@@ -76,7 +82,10 @@ async def main() -> None:
         print(f"SORA_API_READY:{port}", flush=True)
 
     asyncio.create_task(_signal_ready())
-    await server.serve()
+    try:
+        await server.serve()
+    finally:
+        await model_runtime.close()
 
 
 if __name__ == "__main__":

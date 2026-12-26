@@ -12,6 +12,8 @@ from typing import Literal
 import httpx
 
 from integrations.policy import REMOTE_DOMAINS, is_remote_turn
+from brain.model_providers import ModelProviderClient, ProviderError
+from brain.model_runtime import ModelRuntime
 
 RouteName = Literal["NIVEL_1_RAPIDO", "NIVEL_2_OPERATIVO", "NIVEL_3_ARQUITECTO"]
 
@@ -92,10 +94,21 @@ class SemanticRouter:
         model: str,
         keep_alive: str = "15m",
         domains_provider: Callable[[], Iterable[str]] | None = None,
+        *,
+        runtime: ModelRuntime | None = None,
+        provider_client: ModelProviderClient | None = None,
+        cloud_target: dict[str, str] | None = None,
+        cloud_fallback: dict[str, str] | None = None,
+        cloud_mode: bool = False,
     ) -> None:
         self.model = model
         self.keep_alive = keep_alive
         self._domains_provider = domains_provider
+        self._runtime = runtime
+        self._provider_client = provider_client
+        self._cloud_target = cloud_target or {}
+        self._cloud_fallback = cloud_fallback or {}
+        self._cloud_mode = cloud_mode
         self._client = httpx.AsyncClient(base_url=base_url, timeout=httpx.Timeout(12.0))
 
     async def close(self) -> None:
@@ -156,24 +169,71 @@ class SemanticRouter:
             domains,
             allowed=REMOTE_DOMAINS if is_remote_turn() else None,
         )
-        payload = {
-            "model": self.model,
-            "stream": False,
-            "format": "json",
-            "keep_alive": self.keep_alive,
-            "options": {"num_ctx": 4096, "temperature": 0.1},
-            "messages": [
+        try:
+            messages = [
                 {"role": "system", "content": prompt},
                 {"role": "user", "content": user_text},
-            ],
-        }
-        if "qwen3" in self.model.lower():
-            payload["think"] = False
-
-        try:
-            resp = await self._client.post("/api/chat", json=payload)
-            resp.raise_for_status()
-            raw = resp.json().get("message", {}).get("content", "{}")
+            ]
+            if self._cloud_mode and self._provider_client is not None:
+                external_fallback = (
+                    self._cloud_fallback
+                    if self._cloud_fallback.get("provider") in ("openai", "anthropic", "gemini", "openrouter")
+                    else {}
+                )
+                try:
+                    response, _provider = await self._provider_client.chat_with_fallback(
+                        self._cloud_target,
+                        external_fallback,
+                        messages,
+                        json_mode=True,
+                    )
+                    raw = response.get("message", {}).get("content", "{}")
+                except ProviderError as exc:
+                    if self._cloud_fallback.get("provider") != "ollama" or not self._cloud_fallback.get("model"):
+                        raise
+                    self._provider_client.mark_failed(exc.provider)
+                    fallback_model = str(self._cloud_fallback["model"])
+                    payload = {
+                        "model": fallback_model,
+                        "stream": False,
+                        "format": "json",
+                        "keep_alive": self.keep_alive,
+                        "options": {"num_ctx": 4096, "temperature": 0.1},
+                        "messages": messages,
+                    }
+                    if "qwen3" in fallback_model.lower():
+                        payload["think"] = False
+                    if self._runtime is None:
+                        resp = await self._client.post("/api/chat", json=payload)
+                        resp.raise_for_status()
+                        fallback_data = resp.json()
+                    else:
+                        async with self._runtime.lease(fallback_model):
+                            resp = await self._client.post("/api/chat", json=payload)
+                            resp.raise_for_status()
+                            fallback_data = resp.json()
+                    raw = fallback_data.get("message", {}).get("content", "{}")
+            else:
+                payload = {
+                    "model": self.model,
+                    "stream": False,
+                    "format": "json",
+                    "keep_alive": self.keep_alive,
+                    "options": {"num_ctx": 4096, "temperature": 0.1},
+                    "messages": messages,
+                }
+                if "qwen3" in self.model.lower():
+                    payload["think"] = False
+                if self._runtime is None:
+                    resp = await self._client.post("/api/chat", json=payload)
+                    resp.raise_for_status()
+                    data_raw = resp.json()
+                else:
+                    async with self._runtime.lease(self.model):
+                        resp = await self._client.post("/api/chat", json=payload)
+                        resp.raise_for_status()
+                        data_raw = resp.json()
+                raw = data_raw.get("message", {}).get("content", "{}")
             data = json.loads(raw)
 
             route = data.get("ruta_seleccionada", "NIVEL_1_RAPIDO")

@@ -35,6 +35,9 @@ def _secret_or_setting(secret_name: str, fallback: str) -> str:
 _S = _load_settings()
 _OL = _S.get("ollama", {})
 _AR = _S.get("architect", {})
+_MR = _S.get("routing", {})
+if not isinstance(_MR, dict):
+    _MR = {}
 _ST = _S.get("stt", {})
 _TT = _S.get("tts", {})
 _WS = _S.get("ws", {})
@@ -59,9 +62,12 @@ class HardwareSummaryConfig:
 @dataclass(frozen=True)
 class OllamaConfig:
     base_url: str = os.environ.get("OLLAMA_BASE_URL", str(_OL.get("base_url", "http://127.0.0.1:11434")))
-    router_model: str = os.environ.get("SORA_ROUTER_MODEL", str(_OL.get("router_model", "qwen3:4b")))
-    model: str = os.environ.get("SORA_FAST_MODEL", str(_OL.get("model", "qwen3:4b")))
-    heavy_model: str = os.environ.get("SORA_HEAVY_MODEL", str(_OL.get("heavy_model", "qwen3:4b")))
+    router_model: str = os.environ.get("SORA_ROUTER_MODEL", str(_MR.get("fast_model", _OL.get("router_model", "qwen3:4b"))))
+    model: str = os.environ.get("SORA_FAST_MODEL", str(_MR.get("fast_model", _OL.get("model", "qwen3:4b"))))
+    heavy_model: str = os.environ.get(
+        "SORA_HEAVY_MODEL",
+        str(_MR.get("reasoning_model") if _MR.get("reasoning_provider") == "ollama" else _OL.get("heavy_model", "qwen3:4b")),
+    )
     vision_model: str = os.environ.get("SORA_VISION_MODEL", str(_OL.get("vision_model", "qwen2.5-vl:7b")))
     timeout_seconds: float = float(_OL.get("timeout_seconds", 180.0))
     keep_alive: str = os.environ.get("OLLAMA_KEEP_ALIVE", str(_OL.get("keep_alive", "5m")))
@@ -72,6 +78,30 @@ class OllamaConfig:
         "Responde siempre en español natural, directo y breve (máximo 2 o 3 frases cortas cuando converses), "
         "porque tus respuestas se leen en voz alta. No uses markdown, viñetas ni emojis."
     )
+
+
+@dataclass(frozen=True)
+class ModelRoutingConfig:
+    mode: str = (
+        str(_MR.get("mode", "hybrid")).strip().lower()
+        if str(_MR.get("mode", "hybrid")).strip().lower() in ("local", "hybrid", "cloud")
+        else "hybrid"
+    )
+    fast_model: str = os.environ.get("SORA_FAST_MODEL", str(_MR.get("fast_model", _OL.get("model", "qwen3:4b"))))
+    reasoning_provider: str = (
+        str(_MR.get("reasoning_provider", "")).strip().lower()
+        if str(_MR.get("reasoning_provider", "")).strip().lower() in ("", "ollama", "openai", "anthropic", "gemini", "openrouter")
+        else ""
+    )
+    reasoning_model: str = str(_MR.get("reasoning_model", "")).strip()
+    reasoning_base_url: str = str(_MR.get("reasoning_base_url", "")).strip()
+    fallback_provider: str = (
+        str(_MR.get("fallback_provider", "")).strip().lower()
+        if str(_MR.get("fallback_provider", "")).strip().lower() in ("", "ollama", "openai", "anthropic", "gemini", "openrouter")
+        else ""
+    )
+    fallback_model: str = str(_MR.get("fallback_model", "")).strip()
+    fallback_base_url: str = str(_MR.get("fallback_base_url", "")).strip()
 
 
 @dataclass(frozen=True)
@@ -244,6 +274,7 @@ class HardwareProfilerConfig:
 class AppConfig:
     hardware: HardwareSummaryConfig = field(default_factory=HardwareSummaryConfig)
     hardware_profiler: HardwareProfilerConfig = field(default_factory=HardwareProfilerConfig)
+    model_routing: ModelRoutingConfig = field(default_factory=ModelRoutingConfig)
     ollama: OllamaConfig = field(default_factory=OllamaConfig)
     architect: ArchitectConfig = field(default_factory=ArchitectConfig)
     stt: STTConfig = field(default_factory=STTConfig)

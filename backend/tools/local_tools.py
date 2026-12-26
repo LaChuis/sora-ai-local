@@ -45,6 +45,7 @@ from tools.self_healing import auto_heal_command
 from tools.system_guardian import inspect_system_and_ports
 from tools.task_planner import ComplexTaskPlanner
 from tools.vision_mss import capturar_y_analizar_pantalla
+from brain.model_runtime import ModelRuntime
 from tools.web_agent import run_web_task
 
 logger = logging.getLogger(__name__)
@@ -114,6 +115,7 @@ class LocalTools:
         preferred_browser: str = "auto",
         enabled_features: dict[str, bool] | None = None,
         integrations: Any = None,
+        model_runtime: ModelRuntime | None = None,
     ) -> None:
         self.memory = memory
         self.reminders = reminders or ReminderManager(memory.memory_dir)
@@ -125,6 +127,7 @@ class LocalTools:
         self.ollama_base_url = ollama_base_url
         self.ollama_model = ollama_model
         self.vision_model = vision_model
+        self.model_runtime = model_runtime
         self.architect = architect
         self.workspace_dir.mkdir(parents=True, exist_ok=True)
         self.publish_state: Any = None
@@ -883,6 +886,7 @@ class LocalTools:
                     memory=self.memory,
                     ollama_base_url=self.ollama_base_url,
                     model=self.ollama_model,
+                    runtime=self.model_runtime,
                 )
             except Exception as exc:  # noqa: BLE001
                 logger.exception("Error ejecutando agendar_en_web")
@@ -895,6 +899,7 @@ class LocalTools:
                     ollama_base_url=self.ollama_base_url,
                     vision_model=self.vision_model,
                     monitor_id=int(arguments.get("monitor_id", 1) or 1),
+                    runtime=self.model_runtime,
                 )
             except Exception as exc:  # noqa: BLE001
                 logger.exception("Error ejecutando capturar_y_analizar_pantalla")
